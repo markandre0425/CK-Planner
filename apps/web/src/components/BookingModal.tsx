@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { X, Calendar, User, Globe, AlertTriangle, CheckCircle, FileText } from 'lucide-react';
 import { BookingPlatform, CreateBookingPayload } from '../types.js';
-import { checkDatesAvailability, createNewBooking } from '../api.js';
+import { checkDatesAvailability, createNewBooking, UnauthorizedError } from '../api.js';
 
 interface BookingModalProps {
   isOpen: boolean;
   onCloseModal: () => void;
   onBookingCreated: () => void;
+  onUnauthorized?: () => void;
 }
 
 const PLATFORM_OPTIONS: BookingPlatform[] = [
@@ -22,6 +23,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   isOpen,
   onCloseModal,
   onBookingCreated,
+  onUnauthorized,
 }) => {
   const [guestName, setGuestName] = useState('');
   const [platform, setPlatform] = useState<BookingPlatform>('Facebook');
@@ -66,6 +68,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       })
       .catch((checkError: Error) => {
         if (!isRequestCancelled) {
+          if (checkError instanceof UnauthorizedError) {
+            onUnauthorized?.();
+            return;
+          }
           console.error('Availability check error:', checkError);
         }
       })
@@ -123,6 +129,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setConflictErrorMessage(null);
       setIsDateRangeAvailable(null);
     } catch (creationError: unknown) {
+      if (creationError instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
       const errorText =
         creationError instanceof Error ? creationError.message : 'Failed to save booking.';
       setGeneralError(errorText);

@@ -1,0 +1,152 @@
+// shortcut: single env-var admin without brute-force rate limiting; switch to DB users + rate limiter if multiple admins are added
+import crypto from 'node:crypto';
+import { Request, Response, NextFunction } from 'express';
+
+const COOKIE_NAME = 'ck_session';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface AuthConfig {
+  adminUsername: string;
+  adminPassword: string;
+  sessionSecret: string;
+}
+
+export interface SessionPayload {
+  u: string;
+  exp: number;
+}
+
+export function getAuthConfig(): AuthConfig {
+  const adminUsername = process.env.ADMIN_USERNAME;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  const sessionSecret = process.env.SESSION_SECRET;
+
+  if (!adminUsername || !adminPassword || !sessionSecret) {
+    throw new Error(
+      'Missing required auth environment variables: ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET'
+    );
+  }
+
+  return { adminUsername, adminPassword, sessionSecret };
+}
+
+export function safeEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export function verifyCredentials(username: string, password: string): boolean {
+  const { adminUsername, adminPassword } = getAuthConfig();
+  const usernameMatches = safeEqual(username, adminUsername);
+  const passwordMatches = safeEqual(password, adminPassword);
+  return usernameMatches && passwordMatches;
+}
+
+export function createSessionToken(
+  username: string,
+  secret: string,
+  ttlMs = SESSION_TTL_MS
+): string {
+  const payload = Buffer.from(
+    JSON.stringify({ u: username, exp: Date.now() + ttlMs })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifySessionToken(
+  token: string | undefined,
+  secret: string
+): SessionPayload | null {
+  if (!token) return null;
+
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+
+  const [payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', secret)
+    .update(payload)
+    .digest('base64url');
+
+  if (!safeEqual(sig, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as unknown;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'u' in parsed &&
+      'exp' in parsed &&
+      typeof parsed.u === 'string' &&
+      typeof parsed.exp === 'number' &&
+      parsed.exp > Date.now()
+    ) {
+      return { u: parsed.u, exp: parsed.exp };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseCookie(cookieHeader: string | undefined, name: string): string | undefined {
+  if (!cookieHeader) return undefined;
+
+  for (const part of cookieHeader.split(';')) {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex === -1) continue;
+    const key = part.slice(0, eqIndex).trim();
+    if (key !== name) continue;
+    const rawVal = part.slice(eqIndex + 1).trim();
+    try {
+      return decodeURIComponent(rawVal);
+    } catch {
+      return rawVal;
+    }
+  }
+
+  return undefined;
+}
+
+function buildCookieHeader(value: string, maxAgeSeconds: number): string {
+  const parts = [
+    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'HttpOnly',
+    'Path=/',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function setSessionCookie(res: Response, token: string): void {
+  res.setHeader('Set-Cookie', buildCookieHeader(token, Math.floor(SESSION_TTL_MS / 1000)));
+}
+
+export function clearSessionCookie(res: Response): void {
+  res.setHeader('Set-Cookie', buildCookieHeader('', 0));
+}
+
+export function getAuthenticatedSession(req: Request): SessionPayload | null {
+  const { sessionSecret } = getAuthConfig();
+  const token = parseCookie(req.headers.cookie, COOKIE_NAME);
+  return verifySessionToken(token, sessionSecret);
+}
+
+export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+  try {
+    const session = getAuthenticatedSession(req);
+    if (!session) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}

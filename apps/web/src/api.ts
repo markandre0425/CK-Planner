@@ -6,8 +6,70 @@ import {
 
 const API_BASE_URL = '/api';
 
+export class UnauthorizedError extends Error {
+  constructor(message = 'Session expired. Please sign in again.') {
+    super(message);
+    this.name = 'UnauthorizedError';
+  }
+}
+
+export interface SessionStatus {
+  authenticated: boolean;
+  username?: string;
+}
+
+async function parseJsonSafe(response: Response): Promise<Record<string, unknown>> {
+  try {
+    return (await response.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchSession(): Promise<SessionStatus> {
+  const response = await fetch(`${API_BASE_URL}/auth/me`, {
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to check session: ${response.statusText}`);
+  }
+  return (await response.json()) as SessionStatus;
+}
+
+export async function loginAdmin(
+  username: string,
+  password: string
+): Promise<SessionStatus> {
+  const response = await fetch(`${API_BASE_URL}/auth/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Invalid username or password.'
+    );
+  }
+  return body as unknown as SessionStatus;
+}
+
+export async function logoutAdmin(): Promise<void> {
+  await fetch(`${API_BASE_URL}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+}
+
 export async function fetchAllBookings(): Promise<BookingRecord[]> {
-  const response = await fetch(`${API_BASE_URL}/bookings`);
+  const response = await fetch(`${API_BASE_URL}/bookings`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
   if (!response.ok) {
     throw new Error(`Failed to fetch bookings: ${response.statusText}`);
   }
@@ -20,29 +82,45 @@ export async function createNewBooking(
 ): Promise<BookingRecord> {
   const response = await fetch(`${API_BASE_URL}/bookings`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
 
-  const responseBody = await response.json();
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  const responseBody = await parseJsonSafe(response);
 
   if (!response.ok) {
     const errorMessage =
-      responseBody.message || responseBody.error || 'Failed to create booking';
+      (typeof responseBody.message === 'string' && responseBody.message) ||
+      (typeof responseBody.error === 'string' && responseBody.error) ||
+      'Failed to create booking';
     throw new Error(errorMessage);
   }
 
-  return responseBody.booking;
+  return responseBody.booking as BookingRecord;
 }
 
 export async function deleteBookingById(bookingId: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/bookings/${bookingId}`, {
     method: 'DELETE',
+    credentials: 'include',
   });
 
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
   if (!response.ok) {
-    const responseBody = await response.json();
-    throw new Error(responseBody.error || 'Failed to delete booking');
+    const responseBody = await parseJsonSafe(response);
+    throw new Error(
+      typeof responseBody.error === 'string'
+        ? responseBody.error
+        : 'Failed to delete booking'
+    );
   }
 }
 
@@ -57,8 +135,12 @@ export async function checkDatesAvailability(
   }
 
   const response = await fetch(
-    `${API_BASE_URL}/check-availability?${queryParams.toString()}`
+    `${API_BASE_URL}/check-availability?${queryParams.toString()}`,
+    { credentials: 'include' }
   );
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
   if (!response.ok) {
     throw new Error('Failed to verify dates availability');
   }

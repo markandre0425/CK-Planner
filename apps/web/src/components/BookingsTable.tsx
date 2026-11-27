@@ -3,16 +3,18 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { Search, Trash2, Calendar, Globe, User, Tag } from 'lucide-react';
 import { BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
-import { deleteBookingById } from '../api.js';
+import { deleteBookingById, UnauthorizedError } from '../api.js';
 
 interface BookingsTableProps {
   bookings: BookingRecord[];
   onBookingDeleted: () => void;
+  onUnauthorized?: () => void;
 }
 
 export const BookingsTable: React.FC<BookingsTableProps> = ({
   bookings,
   onBookingDeleted,
+  onUnauthorized,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [platformFilter, setPlatformFilter] = useState<string>('all');
@@ -45,6 +47,10 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
       await deleteBookingById(bookingId);
       onBookingDeleted();
     } catch (deleteError) {
+      if (deleteError instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
       console.error('Failed to delete booking:', deleteError);
       alert('Failed to delete reservation. Please try again.');
     } finally {
