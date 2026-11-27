@@ -1,13 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import router from './routes.js';
 
 if (!process.env.VERCEL) {
   try {
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
     for (const envPath of [
       path.resolve(__dirname, '../.env'),
       path.resolve(__dirname, '../../../.env'),
