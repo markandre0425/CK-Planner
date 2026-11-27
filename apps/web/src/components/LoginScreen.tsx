@@ -30,21 +30,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 space-y-6">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-[#111113] border border-zinc-800/80 rounded-xl shadow-2xl p-6 space-y-5">
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 shadow-lg shadow-blue-500/20 text-white">
-            <Home className="w-5 h-5" />
+          <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200">
+            <Home className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-white">CK-Planner</h1>
-            <p className="text-xs text-slate-400">Admin sign-in required</p>
+            <h1 className="text-lg font-semibold tracking-tight text-zinc-50">CK-Planner</h1>
+            <p className="text-xs text-zinc-400">Unit 4-224 · Admin sign-in</p>
           </div>
         </div>
 
         {errorMessage && (
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div
+            role="alert"
+            className="flex items-start gap-2 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         )}
@@ -53,7 +56,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
           <div>
             <label
               htmlFor="admin-username"
-              className="block text-xs font-medium text-slate-300 mb-1.5"
+              className="block text-xs font-medium text-zinc-300 mb-1.5"
             >
               Username
             </label>
@@ -64,14 +67,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
               autoComplete="username"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 text-sm"
             />
           </div>
 
           <div>
             <label
               htmlFor="admin-password"
-              className="block text-xs font-medium text-slate-300 mb-1.5"
+              className="block text-xs font-medium text-zinc-300 mb-1.5"
             >
               Password
             </label>
@@ -82,16 +85,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
               autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 text-sm"
             />
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold shadow-lg shadow-blue-600/25 transition-all flex items-center justify-center gap-2"
+            className="w-full py-2.5 px-4 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-zinc-950 text-sm font-medium transition-colors flex items-center justify-center gap-2"
           >
-            <Lock className="w-4 h-4" />
+            <Lock className="w-4 h-4" aria-hidden="true" />
             <span>{isSubmitting ? 'Signing in...' : 'Sign In'}</span>
           </button>
         </form>

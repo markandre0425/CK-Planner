@@ -1,5 +1,6 @@
 import {
   BookingRecord,
+  BookingStatus,
   CreateBookingPayload,
   AvailabilityCheckResponse,
 } from './types.js';
@@ -103,6 +104,33 @@ export async function createNewBooking(
       (typeof responseBody.message === 'string' && responseBody.message) ||
       (typeof responseBody.error === 'string' && responseBody.error) ||
       'Failed to create booking';
+    throw new Error(errorMessage);
+  }
+
+  return responseBody.booking as BookingRecord;
+}
+
+export async function updateBookingStatus(
+  bookingId: string,
+  status: BookingStatus
+): Promise<BookingRecord> {
+  const response = await fetch(`${API_BASE_URL}/bookings/${bookingId}`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  const responseBody = await parseJsonSafe(response);
+  if (!response.ok) {
+    const errorMessage =
+      (typeof responseBody.message === 'string' && responseBody.message) ||
+      (typeof responseBody.error === 'string' && responseBody.error) ||
+      'Failed to update booking';
     throw new Error(errorMessage);
   }
 

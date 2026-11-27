@@ -1,221 +1,218 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   format,
   startOfMonth,
   endOfMonth,
   eachDayOfInterval,
-  isSameMonth,
-  isSameDay,
+  getDay,
   addMonths,
   subMonths,
-  parseISO,
-  isWithinInterval,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { BookingRecord, BookingPlatform } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
 
 interface PlannerTimelineProps {
   bookings: BookingRecord[];
+  displayMonth: Date;
+  onChangeDisplayMonth: (month: Date) => void;
   onSelectBookingDate?: (selectedIsoDate: string) => void;
+  isLoading?: boolean;
 }
 
 const PLATFORMS_LIST: BookingPlatform[] = [
-  'Facebook',
   'Airbnb',
+  'Facebook',
   'Agoda',
   'Booking.com',
   'Walk-in',
   'Direct',
 ];
 
-export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({ bookings }) => {
-  const [currentDisplayMonth, setCurrentDisplayMonth] = useState<Date>(new Date(2026, 11, 1)); // Default to Dec 2026 or current
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-  const monthStart = startOfMonth(currentDisplayMonth);
-  const monthEnd = endOfMonth(currentDisplayMonth);
+export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
+  bookings,
+  displayMonth,
+  onChangeDisplayMonth,
+  onSelectBookingDate,
+  isLoading = false,
+}) => {
+  const monthStart = startOfMonth(displayMonth);
+  const monthEnd = endOfMonth(displayMonth);
   const calendarDays = eachDayOfInterval({ start: monthStart, end: monthEnd });
+  const leadingBlanks = getDay(monthStart);
+  const trailingBlanks = (7 - ((leadingBlanks + calendarDays.length) % 7)) % 7;
+  const todayIso = format(new Date(), 'yyyy-MM-dd');
 
-  // Get active non-cancelled bookings
-  const activeBookings = bookings.filter(
-    (bookingItem) => bookingItem.status !== 'cancelled'
-  );
+  const activeBookings = bookings.filter((b) => b.status !== 'cancelled');
 
-  const handlePreviousMonth = () => {
-    setCurrentDisplayMonth((previousDate) => subMonths(previousDate, 1));
-  };
+  const getBookingsForDay = (dayIso: string): BookingRecord[] =>
+    activeBookings.filter((b) => dayIso >= b.when && dayIso <= b.untilWhen);
 
-  const handleNextMonth = () => {
-    setCurrentDisplayMonth((previousDate) => addMonths(previousDate, 1));
-  };
-
-  const handleResetToToday = () => {
-    setCurrentDisplayMonth(new Date());
-  };
-
-  // Find bookings occupying a specific day
-  const getBookingsForDay = (calendarDay: Date): BookingRecord[] => {
-    return activeBookings.filter((bookingItem) => {
-      const checkInDate = parseISO(bookingItem.when);
-      const checkOutDate = parseISO(bookingItem.untilWhen);
-
-      // In transient rental, a guest occupies from check-in up until the morning of check-out
-      // Day is considered booked if calendarDay >= checkIn && calendarDay < checkOut
-      return (
-        isWithinInterval(calendarDay, { start: checkInDate, end: checkOutDate })
-      );
-    });
-  };
+  const hasOvernightStay = (dayIso: string): boolean =>
+    activeBookings.some((b) => dayIso >= b.when && dayIso < b.untilWhen);
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4 sm:space-y-6">
-      {/* Month Navigation Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400">
-            <CalendarIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-white">
-              {format(currentDisplayMonth, 'MMMM yyyy')}
-            </h2>
-            <p className="text-xs text-slate-400">
-              Interactive timeline of occupied vs available dates
-            </p>
-          </div>
-        </div>
+    <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 sm:p-5 space-y-4">
+      {/* Month Navigation & Legend */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-zinc-800/80">
+        <div className="flex items-center justify-between sm:justify-start gap-3">
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-50">
+            {format(displayMonth, 'MMMM yyyy')}
+          </h2>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleResetToToday}
-            className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors"
-          >
-            Current Month
-          </button>
-          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+          <div className="flex items-center gap-1.5">
             <button
-              onClick={handlePreviousMonth}
-              className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              type="button"
+              onClick={() => onChangeDisplayMonth(startOfMonth(new Date()))}
+              className="px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:text-zinc-50 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors"
             >
-              <ChevronLeft className="w-4 h-4" />
+              Today
             </button>
-            <button
-              onClick={handleNextMonth}
-              className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Platform Legend */}
-      <div className="flex flex-wrap items-center gap-3 text-xs">
-        <span className="text-slate-400 font-medium">Platforms:</span>
-        {PLATFORMS_LIST.map((platformName) => {
-          const config = getPlatformVisualConfig(platformName);
-          return (
-            <div key={platformName} className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950 border border-slate-800">
-              <span className={`w-2 h-2 rounded-full ${config.dotColor}`} />
-              <span className="text-slate-300">{platformName}</span>
+            <div className="flex items-center bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => onChangeDisplayMonth(subMonths(displayMonth, 1))}
+                className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => onChangeDisplayMonth(addMonths(displayMonth, 1))}
+                className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
             </div>
-          );
-        })}
+          </div>
+        </div>
+
+        {/* Quiet inline legend */}
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs text-zinc-400">
+          {PLATFORMS_LIST.map((platformName) => {
+            const config = getPlatformVisualConfig(platformName);
+            return (
+              <div key={platformName} className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full ${config.dotColor}`} aria-hidden="true" />
+                <span>{platformName}</span>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Calendar Grid (horizontally swipeable on narrow screens) */}
       <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-        <div className="min-w-[640px] space-y-2">
+        <div className="min-w-[640px] space-y-1.5">
           {/* Day of Week Headers */}
-          <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-slate-400 uppercase tracking-wider">
-            <span>Sun</span>
-            <span>Mon</span>
-            <span>Tue</span>
-            <span>Wed</span>
-            <span>Thu</span>
-            <span>Fri</span>
-            <span>Sat</span>
+          <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium text-zinc-500 uppercase tracking-wider pb-1">
+            {WEEKDAYS.map((day) => (
+              <span key={day}>{day}</span>
+            ))}
           </div>
 
           {/* Calendar Cells */}
-          <div className="grid grid-cols-7 gap-2">
+          <div className="grid grid-cols-7 gap-1.5">
+            {Array.from({ length: leadingBlanks }).map((_, idx) => (
+              <div
+                key={`lead-${idx}`}
+                className="min-h-[86px] md:min-h-[100px] rounded-lg bg-zinc-950/30 border border-zinc-900/60"
+                aria-hidden="true"
+              />
+            ))}
+
             {calendarDays.map((dayItem) => {
-              const bookingsOnThisDay = getBookingsForDay(dayItem);
-              const hasBooking = bookingsOnThisDay.length > 0;
-              const isTodayDate = isSameDay(dayItem, new Date());
+              const dayIso = format(dayItem, 'yyyy-MM-dd');
+              const bookingsOnThisDay = getBookingsForDay(dayIso);
+              const isOccupiedNight = hasOvernightStay(dayIso);
+              const isTodayDate = dayIso === todayIso;
 
               return (
-                <div
-                  key={dayItem.toISOString()}
-                  className={`min-h-[88px] md:min-h-[105px] p-2 sm:p-2.5 rounded-xl border transition-all flex flex-col justify-between ${
-                    hasBooking
-                      ? 'bg-slate-950/80 border-slate-700/80'
-                      : 'bg-slate-950/40 border-slate-800/60 hover:border-slate-700'
-                  } ${isTodayDate ? 'ring-2 ring-blue-500/50' : ''}`}
+                <button
+                  key={dayIso}
+                  type="button"
+                  onClick={() => onSelectBookingDate?.(dayIso)}
+                  aria-label={`Add reservation starting ${format(dayItem, 'MMMM d, yyyy')}`}
+                  className={`group text-left min-h-[86px] md:min-h-[100px] p-2 rounded-lg border transition-colors flex flex-col justify-between ${
+                    isOccupiedNight
+                      ? 'bg-zinc-900/90 border-zinc-700/80 hover:border-zinc-600'
+                      : 'bg-zinc-950/60 border-zinc-800/60 hover:border-zinc-700 hover:bg-zinc-900/40'
+                  } ${isTodayDate ? 'ring-1 ring-emerald-500/70' : ''}`}
                 >
-              <div className="flex items-center justify-between">
-                <span
-                  className={`text-xs font-bold ${
-                    isTodayDate
-                      ? 'text-blue-400'
-                      : isSameMonth(dayItem, currentDisplayMonth)
-                      ? 'text-slate-300'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  {format(dayItem, 'd')}
-                </span>
-                {isTodayDate && (
-                  <span className="text-[10px] uppercase font-bold text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded">
-                    Today
-                  </span>
-                )}
-              </div>
-
-              {/* Booking chips on this day */}
-              <div className="space-y-1 mt-1.5">
-                {bookingsOnThisDay.map((bookingEntry) => {
-                  const visualConfig = getPlatformVisualConfig(bookingEntry.where);
-                  const isCheckInDay = isSameDay(dayItem, parseISO(bookingEntry.when));
-                  const isCheckOutDay = isSameDay(dayItem, parseISO(bookingEntry.untilWhen));
-
-                  return (
-                    <div
-                      key={bookingEntry.id}
-                      title={`${bookingEntry.who} (${bookingEntry.where}): ${bookingEntry.when} to ${bookingEntry.untilWhen}`}
-                      className={`px-2 py-1 rounded text-[11px] font-medium leading-tight truncate shadow-sm ${visualConfig.barColor}`}
+                  <div className="flex items-center justify-between w-full">
+                    <span
+                      className={`text-xs font-medium tabular-nums ${
+                        isTodayDate
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-zinc-300'
+                      }`}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate">{bookingEntry.who}</span>
-                        {isCheckInDay && (
-                          <span className="text-[9px] font-bold bg-black/30 px-1 rounded shrink-0">
-                            IN
-                          </span>
-                        )}
-                        {isCheckOutDay && (
-                          <span className="text-[9px] font-bold bg-black/30 px-1 rounded shrink-0">
-                            OUT
-                          </span>
-                        )}
-                      </div>
+                      {format(dayItem, 'd')}
+                    </span>
+
+                    <div className="flex items-center gap-1">
+                      {isTodayDate && (
+                        <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                          Today
+                        </span>
+                      )}
+                      <Plus
+                        className="w-3 h-3 text-zinc-600 opacity-0 group-hover:opacity-100 transition-opacity"
+                        aria-hidden="true"
+                      />
                     </div>
-                  );
-                })}
-
-                {!hasBooking && (
-                  <div className="text-[11px] text-slate-600 font-mono italic">
-                    Available
                   </div>
-                )}
-              </div>
 
-              <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-1">
-                <Clock className="w-2.5 h-2.5" />
-                <span>{hasBooking ? 'Reserved' : 'Vacant'}</span>
-              </div>
-            </div>
-          );
-        })}
+                  {/* Booking chips */}
+                  <div className="space-y-1 mt-1.5 w-full">
+                    {isLoading && bookings.length === 0 ? (
+                      <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
+                    ) : (
+                      bookingsOnThisDay.map((bookingEntry) => {
+                        const visualConfig = getPlatformVisualConfig(bookingEntry.where);
+                        const isCheckInDay = dayIso === bookingEntry.when;
+                        const isCheckOutDay = dayIso === bookingEntry.untilWhen;
+
+                        return (
+                          <div
+                            key={bookingEntry.id}
+                            title={`${bookingEntry.who} (${bookingEntry.where}, ${bookingEntry.status}): ${bookingEntry.when} to ${bookingEntry.untilWhen}`}
+                            className={`px-1.5 py-1 rounded text-[11px] font-medium leading-tight flex items-center justify-between gap-1 ${visualConfig.barColor}`}
+                          >
+                            <span className="truncate">
+                              {bookingEntry.who}
+                              {bookingEntry.status === 'pending' ? ' · Pending' : ''}
+                            </span>
+                            {isCheckInDay && (
+                              <span className="text-[9px] font-semibold bg-black/30 px-1 rounded shrink-0">
+                                IN
+                              </span>
+                            )}
+                            {isCheckOutDay && (
+                              <span className="text-[9px] font-semibold bg-black/30 px-1 rounded shrink-0">
+                                OUT
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+
+            {Array.from({ length: trailingBlanks }).map((_, idx) => (
+              <div
+                key={`trail-${idx}`}
+                className="min-h-[86px] md:min-h-[100px] rounded-lg bg-zinc-950/30 border border-zinc-900/60"
+                aria-hidden="true"
+              />
+            ))}
           </div>
         </div>
       </div>

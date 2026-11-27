@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { startOfMonth } from 'date-fns';
 import { Plus, Calendar, ListFilter, RefreshCw, Home, LogOut } from 'lucide-react';
 import { BookingRecord } from './types.js';
 import {
@@ -21,8 +22,11 @@ export function App() {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [isLoadingBookings, setIsLoadingBookings] = useState(true);
   const [fetchErrorMessage, setFetchErrorMessage] = useState<string | null>(null);
+  const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [prefillCheckInDate, setPrefillCheckInDate] = useState<string | undefined>(undefined);
   const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table'>('timeline');
+  const [tableStatusFilter, setTableStatusFilter] = useState<string>('all');
 
   const handleUnauthorized = useCallback(() => {
     setAuthStatus('unauthenticated');
@@ -85,9 +89,14 @@ export function App() {
     handleUnauthorized();
   };
 
+  const openModalWithDate = (isoDate?: string) => {
+    setPrefillCheckInDate(isoDate);
+    setIsModalOpen(true);
+  };
+
   if (authStatus === 'checking') {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center text-sm">
+      <div className="min-h-screen bg-[#09090b] text-zinc-400 flex items-center justify-center text-sm">
         Checking session...
       </div>
     );
@@ -105,50 +114,57 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 max-w-7xl mx-auto">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-5 max-w-7xl mx-auto">
       {/* Top Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 sm:pb-6 border-b border-slate-800/80">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-800/80">
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 shadow-lg shadow-blue-500/20 text-white">
-            <Home className="w-6 h-6" />
+          <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200">
+            <Home className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-white">CK-Planner</h1>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">
+              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-50">
+                CK-Planner
+              </h1>
+              <span className="text-[11px] px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
                 Unit 4-224
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Reservation schedule, channel intake, and conflict-free planner
-            </p>
+            <p className="text-xs text-zinc-500">The Courtyards · Baguio City</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
           <button
+            type="button"
             onClick={loadAllBookings}
             disabled={isLoadingBookings}
-            className="p-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white hover:bg-slate-900 transition-colors disabled:opacity-50"
+            className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors disabled:opacity-50"
+            aria-label="Refresh schedule"
             title="Refresh schedule"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoadingBookings ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`w-4 h-4 ${isLoadingBookings ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
           </button>
 
           <button
-            onClick={() => setIsModalOpen(true)}
-            className="flex-1 sm:flex-none justify-center px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-sm font-semibold shadow-lg shadow-blue-600/25 transition-all flex items-center gap-2"
+            type="button"
+            onClick={() => openModalWithDate(undefined)}
+            className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Add Reservation</span>
           </button>
 
           <button
+            type="button"
             onClick={handleLogout}
-            className="px-3 py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white hover:bg-slate-900 transition-colors flex items-center gap-1.5 text-xs font-medium"
+            className="px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors flex items-center gap-1.5 text-xs font-medium"
             title={adminUsername ? `Signed in as ${adminUsername}` : 'Log out'}
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Log out</span>
           </button>
         </div>
@@ -156,11 +172,15 @@ export function App() {
 
       {/* Error Banner */}
       {fetchErrorMessage && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center justify-between">
+        <div
+          role="alert"
+          className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs sm:text-sm flex items-center justify-between gap-3"
+        >
           <span>{fetchErrorMessage}</span>
           <button
+            type="button"
             onClick={loadAllBookings}
-            className="text-xs underline hover:text-rose-100"
+            className="text-xs font-medium underline hover:text-rose-100 shrink-0"
           >
             Retry
           </button>
@@ -168,45 +188,76 @@ export function App() {
       )}
 
       {/* Key Metric Stats */}
-      <StatCards bookings={bookings} />
+      <StatCards
+        bookings={bookings}
+        displayMonth={displayMonth}
+        isLoading={isLoadingBookings}
+        onSelectPending={() => {
+          setTableStatusFilter('pending');
+          setActiveViewTab('table');
+        }}
+      />
 
       {/* View Switcher Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 sm:pt-2">
-        <div className="flex items-center p-1 rounded-xl bg-slate-900 border border-slate-800 w-full sm:w-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Schedule view"
+          className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
+        >
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeViewTab === 'timeline'}
             onClick={() => setActiveViewTab('timeline')}
-            className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeViewTab === 'timeline'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-white'
-              }`}
+            className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              activeViewTab === 'timeline'
+                ? 'bg-zinc-800 text-zinc-50'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
           >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Timeline Calendar</span>
+            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Calendar</span>
           </button>
           <button
-            onClick={() => setActiveViewTab('table')}
-            className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeViewTab === 'table'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-white'
-              }`}
+            type="button"
+            role="tab"
+            aria-selected={activeViewTab === 'table'}
+            onClick={() => {
+              setTableStatusFilter('all');
+              setActiveViewTab('table');
+            }}
+            className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              activeViewTab === 'table'
+                ? 'bg-zinc-800 text-zinc-50'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
           >
-            <ListFilter className="w-3.5 h-3.5" />
-            <span>Bookings Table</span>
+            <ListFilter className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Bookings</span>
           </button>
         </div>
 
-        <span className="text-xs text-slate-500">
-          Showing {bookings.length} reservations
+        <span className="text-xs text-zinc-500 tabular-nums">
+          {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
         </span>
       </div>
 
       {/* Main View Area */}
       {activeViewTab === 'timeline' ? (
-        <PlannerTimeline bookings={bookings} />
+        <PlannerTimeline
+          bookings={bookings}
+          displayMonth={displayMonth}
+          onChangeDisplayMonth={setDisplayMonth}
+          onSelectBookingDate={openModalWithDate}
+          isLoading={isLoadingBookings}
+        />
       ) : (
         <BookingsTable
           bookings={bookings}
-          onBookingDeleted={loadAllBookings}
+          isLoading={isLoadingBookings}
+          initialStatusFilter={tableStatusFilter}
+          onBookingsChanged={loadAllBookings}
           onUnauthorized={handleUnauthorized}
         />
       )}
@@ -214,7 +265,11 @@ export function App() {
       {/* Booking Intake Modal */}
       <BookingModal
         isOpen={isModalOpen}
-        onCloseModal={() => setIsModalOpen(false)}
+        initialCheckIn={prefillCheckInDate}
+        onCloseModal={() => {
+          setIsModalOpen(false);
+          setPrefillCheckInDate(undefined);
+        }}
         onBookingCreated={loadAllBookings}
         onUnauthorized={handleUnauthorized}
       />
