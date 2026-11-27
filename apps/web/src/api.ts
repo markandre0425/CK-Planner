@@ -49,8 +49,13 @@ export async function loginAdmin(
 
   const body = await parseJsonSafe(response);
   if (!response.ok) {
+    if (typeof body.error === 'string') {
+      throw new Error(body.error);
+    }
     throw new Error(
-      typeof body.error === 'string' ? body.error : 'Invalid username or password.'
+      response.status >= 500
+        ? 'Server error. Check Vercel runtime logs.'
+        : 'Invalid username or password.'
     );
   }
   return body as unknown as SessionStatus;
