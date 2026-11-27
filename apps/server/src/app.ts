@@ -52,11 +52,11 @@ if (corsOrigins.length > 0) {
 app.use(express.json());
 
 // Routes
-app.use('/api', router);
-
 app.get(['/health', '/api/health'], (_req, res) => {
   res.json({ status: 'ok', service: 'CK-Planner API' });
 });
+
+app.use('/api', router);
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error('[CK-Planner API Error]', err);

@@ -4,7 +4,8 @@
     "server": {
       "root": "apps/server",
       "framework": "express",
-      "entrypoint": "src/app.ts"
+      "buildCommand": "pnpm build",
+      "entrypoint": "dist/app.js"
     },
     "web": {
       "root": "apps/web",
