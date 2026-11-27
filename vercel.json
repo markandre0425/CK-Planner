@@ -4,7 +4,7 @@
     "server": {
       "root": "apps/server",
       "framework": "express",
-      "entrypoint": "src/app.ts"
+      "entrypoint": "vercel-entry.js"
     },
     "web": {
       "root": "apps/web",

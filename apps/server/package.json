@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
+    "bundle": "esbuild src/app.ts --bundle --platform=node --target=node22 --format=cjs --outfile=vercel-entry.js --external:kerberos --external:@mongodb-js/zstd --external:snappy --external:socks --external:mongodb-client-encryption --external:@aws-sdk/credential-providers --external:gcp-metadata",
     "test": "tsx src/testIntegration.ts",
     "start": "node dist/index.js"
   },
@@ -17,6 +18,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.7",
+    "esbuild": "^0.28.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   }
