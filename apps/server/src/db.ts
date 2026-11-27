@@ -56,9 +56,9 @@ function ensureDataFile(): void {
 export function getAllBookings(): Booking[] {
   ensureDataFile();
   try {
-    const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-    const data = JSON.parse(raw);
-    return Array.isArray(data) ? data : [];
+    const rawJson = fs.readFileSync(DATA_FILE, 'utf-8');
+    const parsedBookings = JSON.parse(rawJson);
+    return Array.isArray(parsedBookings) ? parsedBookings : [];
   } catch (err) {
     console.error('Error reading bookings.json:', err);
     return [];
