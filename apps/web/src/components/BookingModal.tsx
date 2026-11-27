@@ -142,10 +142,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl animate-in fade-in zoom-in-95 duration-200">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/40">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-slate-800 bg-slate-950/40">
           <div>
             <h2 className="text-lg font-semibold text-white">Append New Reservation</h2>
             <p className="text-xs text-slate-400">Record guest booking and reserve calendar dates</p>
@@ -159,7 +159,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleFormSubmission} className="p-6 space-y-4">
+        <form onSubmit={handleFormSubmission} className="p-4 sm:p-6 space-y-4">
           {generalError && (
             <div className="flex items-start gap-2.5 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -207,7 +207,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           </div>
 
           {/* Stay Dates (When & Until When) */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 <span className="flex items-center gap-1.5">

@@ -61,7 +61,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
       {/* Table Controls */}
-      <div className="p-5 border-b border-slate-800 flex flex-col md:flex-row gap-3 items-center justify-between">
+      <div className="p-3.5 sm:p-5 border-b border-slate-800 flex flex-col md:flex-row gap-3 items-center justify-between">
         <div className="relative w-full md:w-80">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -73,7 +73,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-3 w-full md:w-auto">
           {/* Platform Filter */}
           <select
             value={platformFilter}
@@ -157,7 +157,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                 return (
                   <tr key={bookingEntry.id} className="hover:bg-slate-800/30 transition-colors">
                     {/* Who */}
-                    <td className="px-5 py-4 font-medium text-white">
+                    <td className="px-3 sm:px-5 py-3 sm:py-4 font-medium text-white">
                       <div>{bookingEntry.who}</div>
                       {bookingEntry.notes && (
                         <div className="text-xs text-slate-400 mt-0.5 line-clamp-1">
@@ -167,7 +167,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                     </td>
 
                     {/* Where (Platform) */}
-                    <td className="px-5 py-4">
+                    <td className="px-3 sm:px-5 py-3 sm:py-4 whitespace-nowrap">
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${config.badgeBg} ${config.badgeText} border ${config.borderAccent}`}
                       >
@@ -177,7 +177,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                     </td>
 
                     {/* When & Until When */}
-                    <td className="px-5 py-4 text-slate-300">
+                    <td className="px-3 sm:px-5 py-3 sm:py-4 text-slate-300 whitespace-nowrap">
                       <div className="font-mono text-xs">
                         {bookingEntry.when} <span className="text-slate-500">→</span>{' '}
                         {bookingEntry.untilWhen}
@@ -188,12 +188,12 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                     </td>
 
                     {/* Nights */}
-                    <td className="px-5 py-4 text-slate-300 text-xs font-mono">
+                    <td className="px-3 sm:px-5 py-3 sm:py-4 text-slate-300 text-xs font-mono whitespace-nowrap">
                       {nightsCount} {nightsCount === 1 ? 'night' : 'nights'}
                     </td>
 
                     {/* Status */}
-                    <td className="px-5 py-4">
+                    <td className="px-3 sm:px-5 py-3 sm:py-4 whitespace-nowrap">
                       <span
                         className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold uppercase ${
                           bookingEntry.status === 'confirmed'
@@ -208,7 +208,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                     </td>
 
                     {/* Actions */}
-                    <td className="px-5 py-4 text-right">
+                    <td className="px-3 sm:px-5 py-3 sm:py-4 text-right whitespace-nowrap">
                       <button
                         onClick={() => handleDeleteBooking(bookingEntry.id, bookingEntry.who)}
                         disabled={deletingBookingId === bookingEntry.id}

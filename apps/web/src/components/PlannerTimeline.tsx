@@ -68,7 +68,7 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({ bookings }) =>
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4 sm:space-y-6">
       {/* Month Navigation Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div className="flex items-center gap-3">
@@ -123,33 +123,36 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({ bookings }) =>
         })}
       </div>
 
-      {/* Day of Week Headers */}
-      <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-slate-400 uppercase tracking-wider">
-        <span>Sun</span>
-        <span>Mon</span>
-        <span>Tue</span>
-        <span>Wed</span>
-        <span>Thu</span>
-        <span>Fri</span>
-        <span>Sat</span>
-      </div>
+      {/* Calendar Grid (horizontally swipeable on narrow screens) */}
+      <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+        <div className="min-w-[640px] space-y-2">
+          {/* Day of Week Headers */}
+          <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <span>Sun</span>
+            <span>Mon</span>
+            <span>Tue</span>
+            <span>Wed</span>
+            <span>Thu</span>
+            <span>Fri</span>
+            <span>Sat</span>
+          </div>
 
-      {/* Calendar Grid */}
-      <div className="grid grid-cols-7 gap-2">
-        {calendarDays.map((dayItem) => {
-          const bookingsOnThisDay = getBookingsForDay(dayItem);
-          const hasBooking = bookingsOnThisDay.length > 0;
-          const isTodayDate = isSameDay(dayItem, new Date());
+          {/* Calendar Cells */}
+          <div className="grid grid-cols-7 gap-2">
+            {calendarDays.map((dayItem) => {
+              const bookingsOnThisDay = getBookingsForDay(dayItem);
+              const hasBooking = bookingsOnThisDay.length > 0;
+              const isTodayDate = isSameDay(dayItem, new Date());
 
-          return (
-            <div
-              key={dayItem.toISOString()}
-              className={`min-h-[105px] p-2.5 rounded-xl border transition-all flex flex-col justify-between ${
-                hasBooking
-                  ? 'bg-slate-950/80 border-slate-700/80'
-                  : 'bg-slate-950/40 border-slate-800/60 hover:border-slate-700'
-              } ${isTodayDate ? 'ring-2 ring-blue-500/50' : ''}`}
-            >
+              return (
+                <div
+                  key={dayItem.toISOString()}
+                  className={`min-h-[88px] md:min-h-[105px] p-2 sm:p-2.5 rounded-xl border transition-all flex flex-col justify-between ${
+                    hasBooking
+                      ? 'bg-slate-950/80 border-slate-700/80'
+                      : 'bg-slate-950/40 border-slate-800/60 hover:border-slate-700'
+                  } ${isTodayDate ? 'ring-2 ring-blue-500/50' : ''}`}
+                >
               <div className="flex items-center justify-between">
                 <span
                   className={`text-xs font-bold ${
@@ -213,6 +216,8 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({ bookings }) =>
             </div>
           );
         })}
+          </div>
+        </div>
       </div>
     </div>
   );
