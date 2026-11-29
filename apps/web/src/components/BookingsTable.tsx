@@ -121,27 +121,27 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
             aria-label="Filter by platform"
             value={platformFilter}
             onChange={(event) => setPlatformFilter(event.target.value)}
-            className="px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 focus:outline-none focus:border-emerald-500"
+            className="min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 focus:outline-none focus:border-emerald-500"
           >
-            <option value="all">All Platforms</option>
-            <option value="Airbnb">Airbnb</option>
-            <option value="Facebook">Facebook</option>
-            <option value="Agoda">Agoda</option>
-            <option value="Booking.com">Booking.com</option>
-            <option value="Walk-in">Walk-in</option>
-            <option value="Direct">Direct</option>
+            <option value="all" className="bg-zinc-950 text-zinc-100">All Platforms</option>
+            <option value="Airbnb" className="bg-zinc-950 text-zinc-100">Airbnb</option>
+            <option value="Facebook" className="bg-zinc-950 text-zinc-100">Facebook</option>
+            <option value="Agoda" className="bg-zinc-950 text-zinc-100">Agoda</option>
+            <option value="Booking.com" className="bg-zinc-950 text-zinc-100">Booking.com</option>
+            <option value="Walk-in" className="bg-zinc-950 text-zinc-100">Walk-in</option>
+            <option value="Direct" className="bg-zinc-950 text-zinc-100">Direct</option>
           </select>
 
           <select
             aria-label="Filter by status"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
-            className="px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 focus:outline-none focus:border-emerald-500"
+            className="min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 focus:outline-none focus:border-emerald-500"
           >
-            <option value="all">All Statuses</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="pending">Pending</option>
-            <option value="cancelled">Cancelled</option>
+            <option value="all" className="bg-zinc-950 text-zinc-100">All Statuses</option>
+            <option value="confirmed" className="bg-zinc-950 text-zinc-100">Confirmed</option>
+            <option value="pending" className="bg-zinc-950 text-zinc-100">Pending</option>
+            <option value="cancelled" className="bg-zinc-950 text-zinc-100">Cancelled</option>
           </select>
         </div>
       </div>

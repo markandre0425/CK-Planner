@@ -3,6 +3,7 @@ import { addDays, format, parseISO } from 'date-fns';
 import { X, AlertTriangle, CheckCircle } from 'lucide-react';
 import { BookingPlatform, BookingStatus, CreateBookingPayload } from '../types.js';
 import { checkDatesAvailability, createNewBooking, UnauthorizedError } from '../api.js';
+import { getPlatformVisualConfig } from '../utils/platformColors.js';
 
 interface BookingModalProps {
   isOpen: boolean;
@@ -181,10 +182,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="booking-modal-title"
-        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl"
+        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overflow-x-hidden bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-zinc-800">
+        <div className="sticky top-0 z-10 bg-[#111113] flex items-center justify-between px-4 sm:px-6 py-4 border-b border-zinc-800">
           <div>
             <h2 id="booking-modal-title" className="text-base font-semibold text-zinc-50">
               New Reservation
@@ -232,55 +233,91 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             />
           </div>
 
-          {/* Platform & Status */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="booking-platform"
-                className="block text-xs font-medium text-zinc-300 mb-1.5"
-              >
-                Platform
-              </label>
-              <select
-                id="booking-platform"
-                value={platform}
-                onChange={(changeEvent) =>
-                  setPlatform(changeEvent.target.value as BookingPlatform)
-                }
-                className="w-full px-3.5 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 text-sm"
-              >
-                {PLATFORM_OPTIONS.map((platformOption) => (
-                  <option key={platformOption} value={platformOption}>
-                    {platformOption}
-                  </option>
-                ))}
-              </select>
+          {/* Platform */}
+          <div>
+            <span
+              id="booking-platform-label"
+              className="block text-xs font-medium text-zinc-300 mb-1.5"
+            >
+              Platform
+            </span>
+            <div
+              role="radiogroup"
+              aria-labelledby="booking-platform-label"
+              className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+            >
+              {PLATFORM_OPTIONS.map((platformOption) => {
+                const isSelected = platform === platformOption;
+                const config = getPlatformVisualConfig(platformOption);
+                return (
+                  <button
+                    key={platformOption}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => setPlatform(platformOption)}
+                    className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-medium transition-colors flex items-center gap-2 min-w-0 ${
+                      isSelected
+                        ? 'bg-zinc-800 border-emerald-500/70 text-zinc-50'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${config.dotColor}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{platformOption}</span>
+                  </button>
+                );
+              })}
             </div>
+          </div>
 
-            <div>
-              <label
-                htmlFor="booking-status"
-                className="block text-xs font-medium text-zinc-300 mb-1.5"
+          {/* Status */}
+          <div>
+            <span
+              id="booking-status-label"
+              className="block text-xs font-medium text-zinc-300 mb-1.5"
+            >
+              Status
+            </span>
+            <div
+              role="radiogroup"
+              aria-labelledby="booking-status-label"
+              className="grid grid-cols-2 gap-2"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={status === 'confirmed'}
+                onClick={() => setStatus('confirmed')}
+                className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                  status === 'confirmed'
+                    ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-200'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                }`}
               >
-                Status
-              </label>
-              <select
-                id="booking-status"
-                value={status}
-                onChange={(changeEvent) =>
-                  setStatus(changeEvent.target.value as 'confirmed' | 'pending')
-                }
-                className="w-full px-3.5 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 text-sm"
+                Confirmed
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={status === 'pending'}
+                onClick={() => setStatus('pending')}
+                className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                  status === 'pending'
+                    ? 'bg-amber-500/15 border-amber-500/60 text-amber-200'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                }`}
               >
-                <option value="confirmed">Confirmed</option>
-                <option value="pending">Pending Deposit</option>
-              </select>
+                Pending Deposit
+              </button>
             </div>
           </div>
 
           {/* Stay Dates */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="booking-checkin"
                 className="block text-xs font-medium text-zinc-300 mb-1.5"
@@ -293,11 +330,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 required
                 value={checkInDate}
                 onChange={(changeEvent) => setCheckInDate(changeEvent.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 text-sm"
+                className="min-w-0 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 text-sm"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="booking-checkout"
                 className="block text-xs font-medium text-zinc-300 mb-1.5"
@@ -310,7 +347,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 required
                 value={checkOutDate}
                 onChange={(changeEvent) => setCheckOutDate(changeEvent.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 text-sm"
+                className="min-w-0 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 text-sm"
               />
             </div>
           </div>

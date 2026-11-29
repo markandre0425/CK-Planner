@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { startOfMonth } from 'date-fns';
-import { Plus, Calendar, ListFilter, RefreshCw, Home, LogOut } from 'lucide-react';
+import { Plus, Calendar, ListFilter, RefreshCw, LogOut } from 'lucide-react';
 import { BookingRecord } from './types.js';
 import {
   fetchAllBookings,
@@ -14,6 +14,7 @@ import { BookingsTable } from './components/BookingsTable.js';
 import { StatCards } from './components/StatCards.js';
 import { LoginScreen } from './components/LoginScreen.js';
 import salaBg from './assets/backgrounds/sala.webp';
+import logoImg from './assets/icons/logo.webp';
 
 export function App() {
   const [authStatus, setAuthStatus] = useState<'checking' | 'unauthenticated' | 'authenticated'>(
@@ -130,9 +131,11 @@ export function App() {
         {/* Top Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-800/80">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200">
-            <Home className="w-5 h-5" aria-hidden="true" />
-          </div>
+          <img
+            src={logoImg}
+            alt="CK Transient Inn"
+            className="w-10 h-10 rounded-xl object-cover border border-zinc-800 shrink-0"
+          />
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-50">

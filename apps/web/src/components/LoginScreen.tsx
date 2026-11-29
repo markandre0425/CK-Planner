@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Home, Lock, AlertTriangle } from 'lucide-react';
+import { Lock, AlertTriangle } from 'lucide-react';
 import { loginAdmin } from '../api.js';
 import livingroomBg from '../assets/backgrounds/livingroom.webp';
+import logoImg from '../assets/icons/logo.webp';
 
 interface LoginScreenProps {
   onLoggedIn: (username: string) => void;
@@ -44,9 +45,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
       />
       <div className="relative z-10 w-full max-w-sm bg-[#111113]/90 backdrop-blur-md border border-zinc-800/90 rounded-xl shadow-2xl p-6 space-y-5">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200">
-            <Home className="w-5 h-5" aria-hidden="true" />
-          </div>
+          <img
+            src={logoImg}
+            alt="CK Transient Inn"
+            className="w-11 h-11 rounded-xl object-cover border border-zinc-800 shrink-0"
+          />
           <div>
             <h1 className="text-lg font-semibold tracking-tight text-zinc-50">CK-Planner</h1>
             <p className="text-xs text-zinc-400">Unit 4-224 · Admin sign-in</p>
