@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Home, Lock, AlertTriangle } from 'lucide-react';
 import { loginAdmin } from '../api.js';
+import livingroomBg from '../assets/backgrounds/livingroom.webp';
 
 interface LoginScreenProps {
   onLoggedIn: (username: string) => void;
@@ -30,8 +31,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-[#111113] border border-zinc-800/80 rounded-xl shadow-2xl p-6 space-y-5">
+    <div className="relative min-h-screen bg-[#09090b] text-zinc-100 flex items-center justify-center p-4 overflow-hidden">
+      <img
+        src={livingroomBg}
+        alt=""
+        aria-hidden="true"
+        className="fixed inset-0 w-full h-full object-cover object-center opacity-35 scale-105 blur-[2px] pointer-events-none select-none"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 bg-gradient-to-b from-[#09090b]/75 via-[#09090b]/70 to-[#09090b]/90 pointer-events-none"
+      />
+      <div className="relative z-10 w-full max-w-sm bg-[#111113]/90 backdrop-blur-md border border-zinc-800/90 rounded-xl shadow-2xl p-6 space-y-5">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200">
             <Home className="w-5 h-5" aria-hidden="true" />

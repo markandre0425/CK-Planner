@@ -13,6 +13,7 @@ import { PlannerTimeline } from './components/PlannerTimeline.js';
 import { BookingsTable } from './components/BookingsTable.js';
 import { StatCards } from './components/StatCards.js';
 import { LoginScreen } from './components/LoginScreen.js';
+import salaBg from './assets/backgrounds/sala.webp';
 
 export function App() {
   const [authStatus, setAuthStatus] = useState<'checking' | 'unauthenticated' | 'authenticated'>(
@@ -114,8 +115,19 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-5 max-w-7xl mx-auto">
-      {/* Top Header */}
+    <div className="relative min-h-screen bg-[#09090b] text-zinc-100">
+      <img
+        src={salaBg}
+        alt=""
+        aria-hidden="true"
+        className="fixed inset-0 w-full h-full object-cover object-center opacity-[0.12] pointer-events-none select-none"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 bg-gradient-to-b from-[#09090b]/70 via-[#09090b]/85 to-[#09090b]/95 pointer-events-none"
+      />
+      <div className="relative z-10 p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-5 max-w-7xl mx-auto">
+        {/* Top Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-800/80">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200">
@@ -273,6 +285,7 @@ export function App() {
         onBookingCreated={loadAllBookings}
         onUnauthorized={handleUnauthorized}
       />
+      </div>
     </div>
   );
 }
