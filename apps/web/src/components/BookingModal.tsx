@@ -4,6 +4,7 @@ import { X, AlertTriangle, CheckCircle } from 'lucide-react';
 import { BookingPlatform, BookingStatus, CreateBookingPayload } from '../types.js';
 import { checkDatesAvailability, createNewBooking, UnauthorizedError } from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
+import { PlatformIcon } from './PlatformIcon.js';
 
 interface BookingModalProps {
   isOpen: boolean;
@@ -262,9 +263,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                         : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
                     }`}
                   >
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${config.dotColor}`}
-                      aria-hidden="true"
+                    <PlatformIcon
+                      platform={platformOption}
+                      className={`w-4 h-4 shrink-0 ${config.iconColor}`}
                     />
                     <span className="truncate">{platformOption}</span>
                   </button>

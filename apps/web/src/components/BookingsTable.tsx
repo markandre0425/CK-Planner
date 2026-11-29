@@ -3,6 +3,7 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { Search, Trash2, Check, AlertTriangle, X } from 'lucide-react';
 import { BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
+import { PlatformIcon } from './PlatformIcon.js';
 import {
   deleteBookingById,
   updateBookingStatus,
@@ -246,9 +247,9 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${config.badgeBg} ${config.badgeText} border ${config.borderAccent}`}
                       >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${config.dotColor}`}
-                          aria-hidden="true"
+                        <PlatformIcon
+                          platform={bookingEntry.where}
+                          className="w-3.5 h-3.5 shrink-0"
                         />
                         {bookingEntry.where}
                       </span>

@@ -11,6 +11,7 @@ import {
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { BookingRecord, BookingPlatform } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
+import { PlatformIcon } from './PlatformIcon.js';
 
 interface PlannerTimelineProps {
   bookings: BookingRecord[];
@@ -97,7 +98,10 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
             const config = getPlatformVisualConfig(platformName);
             return (
               <div key={platformName} className="flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full ${config.dotColor}`} aria-hidden="true" />
+                <PlatformIcon
+                  platform={platformName}
+                  className={`w-3.5 h-3.5 shrink-0 ${config.iconColor}`}
+                />
                 <span>{platformName}</span>
               </div>
             );
