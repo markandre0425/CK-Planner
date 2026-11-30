@@ -717,7 +717,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                     {editBondError && (
                       <p className="text-[11px] text-rose-400">{editBondError}</p>
                     )}
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
                         <label
                           htmlFor={`edit-bond-${driver.id}`}
@@ -782,7 +782,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                     {deductError && (
                       <p className="text-[11px] text-rose-400">{deductError}</p>
                     )}
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
                         type="number"
                         min="0.01"
@@ -897,7 +897,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteKey(null)}
-                                    className="p-0.5 text-zinc-400 hover:text-zinc-200"
+                                    className="p-1.5 sm:p-0.5 text-zinc-400 hover:text-zinc-200"
                                     aria-label="Cancel delete entry"
                                   >
                                     <X className="w-3 h-3" aria-hidden="true" />
@@ -907,7 +907,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteKey(key)}
-                                  className="p-1 text-zinc-500 hover:text-rose-400 transition-colors"
+                                  className="p-2 sm:p-1 text-zinc-500 hover:text-rose-400 transition-colors"
                                   aria-label={`Remove entry ${item.reason}`}
                                 >
                                   <Trash2 className="w-3 h-3" aria-hidden="true" />

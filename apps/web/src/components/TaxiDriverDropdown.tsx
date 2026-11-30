@@ -258,20 +258,20 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
                 <label
                   htmlFor="taxi-new-driver-cashbond"
                   className="text-[11px] font-medium text-zinc-400"
                 >
                   Cashbond Amount (₱)
                 </label>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {[0, 1000, 2000, 5000].map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       onClick={() => setInitialCashbond(String(preset))}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                      className={`px-2 py-1 sm:px-1.5 sm:py-0.5 rounded text-[10px] font-medium border transition-colors ${
                         initialCashbond === String(preset)
                           ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
                           : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -283,7 +283,7 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
                 <div className="relative flex-1 min-w-0">
                   <span
                     className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500 pointer-events-none"
@@ -305,7 +305,7 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
                 <button
                   type="submit"
                   disabled={isAdding}
-                  className="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium transition-colors disabled:opacity-50 inline-flex items-center gap-1 shrink-0"
+                  className="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{isAdding ? 'Adding...' : 'Add Driver'}</span>

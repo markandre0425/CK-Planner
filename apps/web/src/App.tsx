@@ -180,18 +180,18 @@ export function App() {
           </div>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           <div
             role="tablist"
             aria-label="Planner switcher"
-            className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80"
+            className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activePlanner === 'unit'}
               onClick={() => switchPlanner('unit')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 activePlanner === 'unit'
                   ? 'bg-zinc-800 text-zinc-50'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -205,7 +205,7 @@ export function App() {
               role="tab"
               aria-selected={activePlanner === 'taxi'}
               onClick={() => switchPlanner('taxi')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 activePlanner === 'taxi'
                   ? 'bg-zinc-800 text-zinc-50'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -216,57 +216,59 @@ export function App() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              activePlanner === 'taxi'
-                ? setTaxiRefreshKey((k) => k + 1)
-                : loadAllBookings()
-            }
-            disabled={activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings}
-            className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors disabled:opacity-50"
-            aria-label="Refresh schedule"
-            title="Refresh schedule"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${
-                (activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings)
-                  ? 'animate-spin'
-                  : ''
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-
-          {activePlanner === 'unit' ? (
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
-              onClick={() => openModalWithDate(undefined)}
-              className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+              onClick={() =>
+                activePlanner === 'taxi'
+                  ? setTaxiRefreshKey((k) => k + 1)
+                  : loadAllBookings()
+              }
+              disabled={activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings}
+              className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors disabled:opacity-50 shrink-0"
+              aria-label="Refresh schedule"
+              title="Refresh schedule"
             >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Add Reservation</span>
+              <RefreshCw
+                className={`w-4 h-4 ${
+                  (activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings)
+                    ? 'animate-spin'
+                    : ''
+                }`}
+                aria-hidden="true"
+              />
             </button>
-          ) : (
+
+            {activePlanner === 'unit' ? (
+              <button
+                type="button"
+                onClick={() => openModalWithDate(undefined)}
+                className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Add Reservation</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAddDriverModalOpen(true)}
+                className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Add Driver</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setIsAddDriverModalOpen(true)}
-              className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+              onClick={handleLogout}
+              className="px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors flex items-center gap-1.5 text-xs font-medium shrink-0"
+              title={adminUsername ? `Signed in as ${adminUsername}` : 'Log out'}
             >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Add Driver</span>
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Log out</span>
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors flex items-center gap-1.5 text-xs font-medium"
-            title={adminUsername ? `Signed in as ${adminUsername}` : 'Log out'}
-          >
-            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Log out</span>
-          </button>
+          </div>
         </div>
       </header>
 

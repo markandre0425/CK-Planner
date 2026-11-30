@@ -308,7 +308,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                         </span>
                       ) : (
                         <Plus
-                          className="w-3 h-3 text-zinc-600 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="w-3 h-3 text-zinc-600 opacity-40 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                           aria-hidden="true"
                         />
                       )}
@@ -326,7 +326,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                             {entry.note}
                           </div>
                         ) : dayExpensesTotal === 0 ? (
-                          <span className="text-[10px] text-rose-400/50 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <span className="text-[10px] text-rose-400/50 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                             + note
                           </span>
                         ) : null}

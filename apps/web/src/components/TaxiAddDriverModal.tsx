@@ -151,20 +151,20 @@ export const TaxiAddDriverModal: React.FC<TaxiAddDriverModalProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
               <label
                 htmlFor="taxi-modal-driver-cashbond"
                 className="text-xs font-medium text-zinc-300"
               >
                 Starting Cashbond (₱)
               </label>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 {CASHBOND_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setInitialCashbond(String(preset))}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                    className={`px-2 py-1 sm:px-1.5 sm:py-0.5 rounded text-[10px] font-medium border transition-colors ${
                       initialCashbond === String(preset)
                         ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
                         : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
