@@ -8,9 +8,9 @@ import {
   startOfMonth,
   subMonths,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, X } from 'lucide-react';
 import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
-import { fetchTaxiState, UnauthorizedError } from '../api.js';
+import { fetchTaxiState, UnauthorizedError, updateTaxiSettings } from '../api.js';
 import {
   computeDriverCashbond,
   formatPhp,
@@ -43,6 +43,11 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [selectedDriverId, setSelectedDriverId] = useState<string | 'all'>('all');
   const [editingDateIso, setEditingDateIso] = useState<string | null>(null);
+  const [defaultBoundary, setDefaultBoundary] = useState<number>(1700);
+  const [isEditingDefaultBoundary, setIsEditingDefaultBoundary] = useState(false);
+  const [defaultBoundaryInput, setDefaultBoundaryInput] = useState('1700');
+  const [isSavingDefaultBoundary, setIsSavingDefaultBoundary] = useState(false);
+  const [defaultBoundaryError, setDefaultBoundaryError] = useState<string | null>(null);
 
   const loadTaxiState = useCallback(
     async (signal?: AbortSignal) => {
@@ -55,6 +60,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         setDrivers(state.drivers);
         setDays(state.days);
         setExpenses(state.expenses);
+        setDefaultBoundary(state.settings.defaultBoundary);
       } catch (err) {
         if (
           signal?.aborted ||
@@ -114,6 +120,35 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
     }
     return map;
   }, [drivers, days]);
+
+  const handleSaveDefaultBoundary = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setDefaultBoundaryError(null);
+
+    const parsedRate =
+      defaultBoundaryInput.trim() === '' ? NaN : Number(defaultBoundaryInput);
+    if (!Number.isFinite(parsedRate) || parsedRate < 0) {
+      setDefaultBoundaryError('Enter 0 or greater.');
+      return;
+    }
+
+    try {
+      setIsSavingDefaultBoundary(true);
+      const savedSettings = await updateTaxiSettings(parsedRate);
+      setDefaultBoundary(savedSettings.defaultBoundary);
+      setIsEditingDefaultBoundary(false);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setDefaultBoundaryError(
+        err instanceof Error ? err.message : 'Failed to save default boundary.'
+      );
+    } finally {
+      setIsSavingDefaultBoundary(false);
+    }
+  };
 
   const monthStart = startOfMonth(displayMonth);
   const monthEnd = endOfMonth(displayMonth);
@@ -211,14 +246,91 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
               </span>
             </div>
 
-            <TaxiDriverDropdown
-              drivers={drivers}
-              driverBalances={driverBalances}
-              selectedDriverId={selectedDriverId}
-              onSelectDriver={setSelectedDriverId}
-              onDriversChanged={() => loadTaxiState()}
-              onUnauthorized={onUnauthorized}
-            />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              {isEditingDefaultBoundary ? (
+                <div className="space-y-1">
+                  <form
+                    onSubmit={handleSaveDefaultBoundary}
+                    className="flex items-center gap-1.5 w-full sm:w-auto"
+                  >
+                    <div className="relative flex-1 sm:flex-none">
+                      <span
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500 pointer-events-none"
+                        aria-hidden="true"
+                      >
+                        ₱
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        autoFocus
+                        aria-label="Default boundary rate"
+                        value={defaultBoundaryInput}
+                        onChange={(e) => setDefaultBoundaryInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape' && !isSavingDefaultBoundary) {
+                            setIsEditingDefaultBoundary(false);
+                            setDefaultBoundaryError(null);
+                          }
+                        }}
+                        className="w-full sm:w-28 pl-6 pr-2.5 py-1.5 rounded-lg bg-zinc-950 border border-emerald-500/60 text-xs text-zinc-100 focus:outline-none focus:border-emerald-400 tabular-nums"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSavingDefaultBoundary}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium transition-colors disabled:opacity-50 shrink-0"
+                    >
+                      {isSavingDefaultBoundary ? '...' : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingDefaultBoundary}
+                      aria-label="Cancel editing default boundary"
+                      onClick={() => {
+                        setIsEditingDefaultBoundary(false);
+                        setDefaultBoundaryError(null);
+                      }}
+                      className="p-2 sm:p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </form>
+                  {defaultBoundaryError && (
+                    <p className="text-[11px] text-rose-400">{defaultBoundaryError}</p>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDefaultBoundaryInput(String(defaultBoundary));
+                    setDefaultBoundaryError(null);
+                    setIsEditingDefaultBoundary(true);
+                  }}
+                  title="Change default daily boundary for new days"
+                  className="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 transition-colors flex items-center justify-between sm:justify-start gap-2"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-zinc-400">Default:</span>
+                    <span className="text-emerald-400 font-semibold tabular-nums">
+                      {formatPhp(defaultBoundary)}
+                    </span>
+                  </span>
+                  <Pencil className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+
+              <TaxiDriverDropdown
+                drivers={drivers}
+                driverBalances={driverBalances}
+                selectedDriverId={selectedDriverId}
+                onSelectDriver={setSelectedDriverId}
+                onDriversChanged={() => loadTaxiState()}
+                onUnauthorized={onUnauthorized}
+              />
+            </div>
           </div>
         </div>
 
@@ -410,6 +522,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
           drivers={drivers}
           driverBalances={driverBalances}
           dayExpenses={expensesByDate.get(editingDateIso) ?? []}
+          defaultBoundary={defaultBoundary}
           onClose={() => setEditingDateIso(null)}
           onSaved={() => loadTaxiState()}
           onUnauthorized={onUnauthorized}

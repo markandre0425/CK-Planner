@@ -9,6 +9,7 @@ import {
   TaxiDeductionType,
   TaxiDriver,
   TaxiExpense,
+  TaxiSettings,
   TaxiStateResponse,
 } from './types.js';
 
@@ -221,20 +222,34 @@ async function requestTaxiJson<T>(
 }
 
 export async function fetchTaxiState(signal?: AbortSignal): Promise<TaxiStateResponse> {
-  const data = await requestTaxiJson<{
+  const statePayload = await requestTaxiJson<{
     drivers?: TaxiDriver[];
     days?: TaxiDayEntry[];
     expenses?: TaxiExpense[];
+    settings?: TaxiSettings;
   }>(
     '/taxi/state',
     signal ? { signal } : undefined,
     'Failed to load taxi planner'
   );
   return {
-    drivers: data.drivers || [],
-    days: data.days || [],
-    expenses: data.expenses || [],
+    drivers: statePayload.drivers || [],
+    days: statePayload.days || [],
+    expenses: statePayload.expenses || [],
+    settings: statePayload.settings ?? { defaultBoundary: 1700 },
   };
+}
+
+export async function updateTaxiSettings(defaultBoundary: number): Promise<TaxiSettings> {
+  const responsePayload = await requestTaxiJson<{ settings: TaxiSettings }>(
+    '/taxi/settings',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ defaultBoundary }),
+    },
+    'Failed to update default boundary'
+  );
+  return responsePayload.settings;
 }
 
 export async function createTaxiDriver(

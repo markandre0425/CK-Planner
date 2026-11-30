@@ -11,9 +11,11 @@ import {
   calculateBoundarySummary,
   calculateDriverCashbond,
   calculateExpenseSummary,
+  DEFAULT_TAXI_BOUNDARY,
   getDayBoundaryShort,
   isValidIsoDate,
   isWednesdayIso,
+  parseDefaultBoundary,
 } from './taxiUtils.js';
 
 const mockBookings: Booking[] = [
@@ -203,5 +205,13 @@ assert.equal(decDriverOneBoundary.monthLoggedDays, 2);
 assert.equal(decDriverOneBoundary.totalIncome, 3300);
 assert.equal(decDriverOneBoundary.totalLoggedDays, 3);
 assert.equal(decDriverOneBoundary.avgDailyIncome, 1100);
+
+assert.equal(DEFAULT_TAXI_BOUNDARY, 1700);
+assert.equal(parseDefaultBoundary(1800), 1800);
+assert.equal(parseDefaultBoundary(0), 0);
+assert.equal(parseDefaultBoundary(1650.556), 1650.56);
+assert.equal(parseDefaultBoundary(-100), 'invalid');
+assert.equal(parseDefaultBoundary(''), 'invalid');
+assert.equal(parseDefaultBoundary('abc'), 'invalid');
 
 console.log('--- All Conflict, Auth & Taxi Assertions Passed ---');

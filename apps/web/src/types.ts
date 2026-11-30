@@ -95,10 +95,16 @@ export interface CreateTaxiExpensePayload {
   description: string;
 }
 
+export interface TaxiSettings {
+  defaultBoundary: number;
+  updatedAt?: string;
+}
+
 export interface TaxiStateResponse {
   drivers: TaxiDriver[];
   days: TaxiDayEntry[];
   expenses: TaxiExpense[];
+  settings: TaxiSettings;
 }
 
 export interface SaveTaxiDayPayload {

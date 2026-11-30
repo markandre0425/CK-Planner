@@ -56108,6 +56108,41 @@ var import_node_crypto2 = __toESM(require("node:crypto"));
 
 // src/db.ts
 var import_mongodb = __toESM(require_lib6());
+
+// src/taxiUtils.ts
+var DEFAULT_TAXI_BOUNDARY = 1700;
+var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function roundCurrency(amount) {
+  return Math.round(amount * 100) / 100;
+}
+function parseDefaultBoundary(rawInput) {
+  if (rawInput === void 0 || rawInput === null || rawInput === "") {
+    return "invalid";
+  }
+  const parsedAmount = Number(rawInput);
+  if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+    return "invalid";
+  }
+  return roundCurrency(parsedAmount);
+}
+function parseUtcDateParts(date) {
+  if (!ISO_DATE_RE.test(date)) return null;
+  const [y, m, d] = date.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return dt;
+}
+function isValidIsoDate(date) {
+  return parseUtcDateParts(date) !== null;
+}
+function isWednesdayIso(date) {
+  const dt = parseUtcDateParts(date);
+  return dt !== null && dt.getUTCDay() === 3;
+}
+
+// src/db.ts
 function toBooking(doc) {
   const { _id, ...rest } = doc;
   return { id: _id, ...rest };
@@ -56189,6 +56224,10 @@ async function getTaxiDaysCollection() {
 async function getTaxiExpensesCollection() {
   const db = await getDb();
   return db.collection("taxi_expenses");
+}
+async function getTaxiSettingsCollection() {
+  const db = await getDb();
+  return db.collection("taxi_settings");
 }
 async function getAllBookings() {
   const col = await getBookingsCollection();
@@ -56295,6 +56334,26 @@ async function deleteTaxiExpense(id) {
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
 }
+async function getTaxiSettings() {
+  const settingsCollection = await getTaxiSettingsCollection();
+  const doc = await settingsCollection.findOne({ _id: "default" });
+  if (doc && Number.isFinite(doc.defaultBoundary) && doc.defaultBoundary >= 0) {
+    return {
+      defaultBoundary: doc.defaultBoundary,
+      updatedAt: doc.updatedAt
+    };
+  }
+  return { defaultBoundary: DEFAULT_TAXI_BOUNDARY };
+}
+async function saveTaxiSettings(defaultBoundary, updatedAt) {
+  const settingsCollection = await getTaxiSettingsCollection();
+  await settingsCollection.updateOne(
+    { _id: "default" },
+    { $set: { defaultBoundary, updatedAt } },
+    { upsert: true }
+  );
+  return { defaultBoundary, updatedAt };
+}
 
 // src/conflictEngine.ts
 function checkBookingConflict(when, untilWhen, existingBookings, excludeId) {
@@ -56337,25 +56396,6 @@ function checkBookingConflict(when, untilWhen, existingBookings, excludeId) {
     }
   }
   return { hasConflict: false };
-}
-
-// src/taxiUtils.ts
-var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-function parseUtcDateParts(date) {
-  if (!ISO_DATE_RE.test(date)) return null;
-  const [y, m, d] = date.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
-    return null;
-  }
-  return dt;
-}
-function isValidIsoDate(date) {
-  return parseUtcDateParts(date) !== null;
-}
-function isWednesdayIso(date) {
-  const dt = parseUtcDateParts(date);
-  return dt !== null && dt.getUTCDay() === 3;
 }
 
 // src/auth.ts
@@ -56652,7 +56692,7 @@ router.delete("/bookings/:id", async (req, res, next) => {
     next(err);
   }
 });
-function roundCurrency(amount) {
+function roundCurrency2(amount) {
   return Math.round(amount * 100) / 100;
 }
 var VALID_EXPENSE_CATEGORIES = [
@@ -56667,16 +56707,31 @@ function parseOptionalCashbondCap(raw) {
   if (raw === void 0 || raw === null || raw === "") return null;
   const num = Number(raw);
   if (!Number.isFinite(num) || num < 0) return "invalid";
-  return num === 0 ? null : roundCurrency(num);
+  return num === 0 ? null : roundCurrency2(num);
 }
 router.get("/taxi/state", async (_req, res, next) => {
   try {
-    const [drivers, days, expenses] = await Promise.all([
+    const [drivers, days, expenses, settings] = await Promise.all([
       getAllTaxiDrivers(),
       getAllTaxiDays(),
-      getAllTaxiExpenses()
+      getAllTaxiExpenses(),
+      getTaxiSettings()
     ]);
-    res.json({ drivers, days, expenses });
+    res.json({ drivers, days, expenses, settings });
+  } catch (err) {
+    next(err);
+  }
+});
+router.patch("/taxi/settings", async (req, res, next) => {
+  try {
+    const body = req.body;
+    const parsedBoundary = parseDefaultBoundary(body?.defaultBoundary);
+    if (parsedBoundary === "invalid") {
+      res.status(400).json({ error: "Default boundary must be 0 or greater." });
+      return;
+    }
+    const settings = await saveTaxiSettings(parsedBoundary, (/* @__PURE__ */ new Date()).toISOString());
+    res.json({ success: true, settings });
   } catch (err) {
     next(err);
   }
@@ -56708,7 +56763,7 @@ router.post("/taxi/drivers", async (req, res, next) => {
     const driver = {
       id: `drv-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
       name: trimmedName,
-      initialCashbond: roundCurrency(rawInitial),
+      initialCashbond: roundCurrency2(rawInitial),
       cashbondCap: parsedCap,
       deductions: [],
       createdAt: now,
@@ -56731,7 +56786,7 @@ router.patch("/taxi/drivers/:id", async (req, res, next) => {
         res.status(400).json({ error: "Starting cashbond must be 0 or greater." });
         return;
       }
-      updates.initialCashbond = roundCurrency(rawInitial);
+      updates.initialCashbond = roundCurrency2(rawInitial);
     }
     if (body.cashbondCap !== void 0) {
       const parsedCap = parseOptionalCashbondCap(body.cashbondCap);
@@ -56801,7 +56856,7 @@ router.post(
       const deduction = {
         id: `ded-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
         date: body.date,
-        amount: roundCurrency(amount),
+        amount: roundCurrency2(amount),
         reason,
         type: entryType,
         createdAt: now
@@ -56852,12 +56907,14 @@ router.put("/taxi/days/:date", async (req, res, next) => {
       return;
     }
     const rawDriverId = typeof body.driverId === "string" && body.driverId.trim() ? body.driverId.trim() : null;
-    const boundary = body.boundary === void 0 || body.boundary === null ? rawDriverId ? 1700 : 0 : typeof body.boundary === "string" && body.boundary === "" ? 0 : Number(body.boundary);
+    const needsDefaultBoundary = Boolean(rawDriverId) && (body.boundary === void 0 || body.boundary === null || body.expectedBoundary === void 0 || body.expectedBoundary === null);
+    const defaultBoundaryRate = needsDefaultBoundary ? (await getTaxiSettings()).defaultBoundary : 0;
+    const boundary = body.boundary === void 0 || body.boundary === null ? rawDriverId ? defaultBoundaryRate : 0 : typeof body.boundary === "string" && body.boundary === "" ? 0 : Number(body.boundary);
     if (!Number.isFinite(boundary) || boundary < 0) {
       res.status(400).json({ error: "Boundary income must be 0 or greater." });
       return;
     }
-    const expectedBoundary = body.expectedBoundary === void 0 || body.expectedBoundary === null ? rawDriverId ? 1700 : 0 : typeof body.expectedBoundary === "string" && body.expectedBoundary === "" ? 0 : Number(body.expectedBoundary);
+    const expectedBoundary = body.expectedBoundary === void 0 || body.expectedBoundary === null ? rawDriverId ? defaultBoundaryRate : 0 : typeof body.expectedBoundary === "string" && body.expectedBoundary === "" ? 0 : Number(body.expectedBoundary);
     if (!Number.isFinite(expectedBoundary) || expectedBoundary < 0) {
       res.status(400).json({ error: "Target boundary must be 0 or greater." });
       return;
@@ -56918,10 +56975,10 @@ router.put("/taxi/days/:date", async (req, res, next) => {
       date,
       driverId: rawDriverId,
       driverName,
-      boundary: roundCurrency(boundary),
-      expectedBoundary: rawDriverId ? roundCurrency(expectedBoundary) : 0,
+      boundary: roundCurrency2(boundary),
+      expectedBoundary: rawDriverId ? roundCurrency2(expectedBoundary) : 0,
       shortSettled: rawDriverId ? shortSettled : false,
-      cashbond: roundCurrency(cashbond),
+      cashbond: roundCurrency2(cashbond),
       note,
       updatedAt: now
     };
@@ -56956,7 +57013,7 @@ router.post("/taxi/expenses", async (req, res, next) => {
       id: `exp-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
       date: body.date,
       category: body.category,
-      amount: roundCurrency(amount),
+      amount: roundCurrency2(amount),
       description,
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };

@@ -5,7 +5,6 @@ import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
 import { saveTaxiDay, UnauthorizedError } from '../api.js';
 import { formatPhp, isWednesdayIso } from './TaxiCashbondPanel.js';
 
-const DEFAULT_BOUNDARY = 1700;
 const DEFAULT_CASHBOND = 100;
 
 interface TaxiDayModalProps {
@@ -15,6 +14,7 @@ interface TaxiDayModalProps {
   drivers: TaxiDriver[];
   driverBalances: Map<string, number>;
   dayExpenses: TaxiExpense[];
+  defaultBoundary: number;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   onUnauthorized?: () => void;
@@ -27,6 +27,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   drivers,
   driverBalances,
   dayExpenses,
+  defaultBoundary,
   onClose,
   onSaved,
   onUnauthorized,
@@ -45,7 +46,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     existingEntry && existingEntry.expectedBoundary && existingEntry.expectedBoundary > 0
       ? String(existingEntry.expectedBoundary)
       : initialActiveDriverId
-      ? String(DEFAULT_BOUNDARY)
+      ? String(defaultBoundary)
       : ''
   );
   const [shortSettled, setShortSettled] = useState(Boolean(existingEntry?.shortSettled));
@@ -82,7 +83,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
       existingEntry && existingEntry.expectedBoundary && existingEntry.expectedBoundary > 0
         ? String(existingEntry.expectedBoundary)
         : activeDriverId
-        ? String(DEFAULT_BOUNDARY)
+        ? String(defaultBoundary)
         : ''
     );
     setShortSettled(Boolean(existingEntry?.shortSettled));
@@ -94,7 +95,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
         : ''
     );
     setNote(existingEntry?.note ?? '');
-  }, [isOpen, dateIso, existingEntry, drivers]);
+  }, [isOpen, dateIso, existingEntry, drivers, defaultBoundary]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -141,7 +142,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
       setCashbondInput('');
       setExpectedBoundaryInput('');
       setShortSettled(false);
-      if (!existingEntry && boundaryInput === String(DEFAULT_BOUNDARY)) {
+      if (!existingEntry && boundaryInput === String(defaultBoundary)) {
         setBoundaryInput('');
       }
       return;
@@ -160,10 +161,10 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     if (!driverId) {
       setCashbondInput(nextCapped ? '0' : String(DEFAULT_CASHBOND));
       if (boundaryInput.trim() === '') {
-        setBoundaryInput(String(DEFAULT_BOUNDARY));
+        setBoundaryInput(String(defaultBoundary));
       }
       if (expectedBoundaryInput.trim() === '') {
-        setExpectedBoundaryInput(String(DEFAULT_BOUNDARY));
+        setExpectedBoundaryInput(String(defaultBoundary));
       }
     } else if (!existingEntry) {
       setCashbondInput(nextCapped ? '0' : String(DEFAULT_CASHBOND));
@@ -384,7 +385,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
                     type="number"
                     min="0"
                     step="any"
-                    placeholder={`e.g., ${DEFAULT_BOUNDARY}`}
+                    placeholder={`e.g., ${defaultBoundary}`}
                     value={boundaryInput}
                     onChange={(e) => setBoundaryInput(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 tabular-nums"
@@ -404,7 +405,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
                     min="0"
                     step="any"
                     disabled={!driverId}
-                    placeholder={driverId ? String(DEFAULT_BOUNDARY) : '—'}
+                    placeholder={driverId ? String(defaultBoundary) : '—'}
                     value={driverId ? expectedBoundaryInput : ''}
                     onChange={(e) => setExpectedBoundaryInput(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed tabular-nums"

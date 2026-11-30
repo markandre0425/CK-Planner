@@ -14,6 +14,7 @@ import {
   TaxiExpense,
   TaxiExpenseCategory,
   UpdateBookingInput,
+  UpdateTaxiSettingsInput,
   UpsertTaxiDayInput,
 } from './types.js';
 import {
@@ -35,9 +36,11 @@ import {
   getAllTaxiExpenses,
   insertTaxiExpense,
   deleteTaxiExpense,
+  getTaxiSettings,
+  saveTaxiSettings,
 } from './db.js';
 import { checkBookingConflict } from './conflictEngine.js';
-import { isValidIsoDate, isWednesdayIso } from './taxiUtils.js';
+import { isValidIsoDate, isWednesdayIso, parseDefaultBoundary } from './taxiUtils.js';
 import {
   clearSessionCookie,
   createSessionToken,
@@ -313,12 +316,30 @@ function parseOptionalCashbondCap(raw: unknown): number | null | 'invalid' {
 // GET /api/taxi/state
 router.get('/taxi/state', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const [drivers, days, expenses] = await Promise.all([
+    const [drivers, days, expenses, settings] = await Promise.all([
       getAllTaxiDrivers(),
       getAllTaxiDays(),
       getAllTaxiExpenses(),
+      getTaxiSettings(),
     ]);
-    res.json({ drivers, days, expenses });
+    res.json({ drivers, days, expenses, settings });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/taxi/settings
+router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const body = req.body as UpdateTaxiSettingsInput;
+    const parsedBoundary = parseDefaultBoundary(body?.defaultBoundary);
+    if (parsedBoundary === 'invalid') {
+      res.status(400).json({ error: 'Default boundary must be 0 or greater.' });
+      return;
+    }
+
+    const settings = await saveTaxiSettings(parsedBoundary, new Date().toISOString());
+    res.json({ success: true, settings });
   } catch (err) {
     next(err);
   }
@@ -537,10 +558,20 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
         ? body.driverId.trim()
         : null;
 
+    const needsDefaultBoundary =
+      Boolean(rawDriverId) &&
+      (body.boundary === undefined ||
+        body.boundary === null ||
+        body.expectedBoundary === undefined ||
+        body.expectedBoundary === null);
+    const defaultBoundaryRate = needsDefaultBoundary
+      ? (await getTaxiSettings()).defaultBoundary
+      : 0;
+
     const boundary =
       body.boundary === undefined || body.boundary === null
         ? rawDriverId
-          ? 1700
+          ? defaultBoundaryRate
           : 0
         : typeof body.boundary === 'string' && body.boundary === ''
           ? 0
@@ -554,7 +585,7 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
     const expectedBoundary =
       body.expectedBoundary === undefined || body.expectedBoundary === null
         ? rawDriverId
-          ? 1700
+          ? defaultBoundaryRate
           : 0
         : typeof body.expectedBoundary === 'string' && body.expectedBoundary === ''
           ? 0

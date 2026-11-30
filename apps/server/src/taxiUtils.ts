@@ -1,9 +1,22 @@
 import { TaxiDayEntry, TaxiDriver, TaxiExpense } from './types.js';
 
+export const DEFAULT_TAXI_BOUNDARY = 1700;
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function roundCurrency(amount: number): number {
   return Math.round(amount * 100) / 100;
+}
+
+export function parseDefaultBoundary(rawInput: unknown): number | 'invalid' {
+  if (rawInput === undefined || rawInput === null || rawInput === '') {
+    return 'invalid';
+  }
+  const parsedAmount = Number(rawInput);
+  if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+    return 'invalid';
+  }
+  return roundCurrency(parsedAmount);
 }
 
 function parseUtcDateParts(date: string): Date | null {

@@ -116,3 +116,12 @@ export interface CreateTaxiExpenseInput {
   amount: number;
   description: string;
 }
+
+export interface TaxiSettings {
+  defaultBoundary: number;
+  updatedAt?: string;
+}
+
+export interface UpdateTaxiSettingsInput {
+  defaultBoundary: number;
+}

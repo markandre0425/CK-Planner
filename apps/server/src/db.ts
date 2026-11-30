@@ -1,10 +1,19 @@
 import { MongoClient, Collection, Db } from 'mongodb';
-import { Booking, TaxiDayEntry, TaxiDeduction, TaxiDriver, TaxiExpense } from './types.js';
+import {
+  Booking,
+  TaxiDayEntry,
+  TaxiDeduction,
+  TaxiDriver,
+  TaxiExpense,
+  TaxiSettings,
+} from './types.js';
+import { DEFAULT_TAXI_BOUNDARY } from './taxiUtils.js';
 
 type BookingDoc = Omit<Booking, 'id'> & { _id: string };
 type TaxiDriverDoc = Omit<TaxiDriver, 'id'> & { _id: string };
 type TaxiDayDoc = Omit<TaxiDayEntry, 'date'> & { _id: string };
 type TaxiExpenseDoc = Omit<TaxiExpense, 'id'> & { _id: string };
+type TaxiSettingsDoc = { _id: string; defaultBoundary: number; updatedAt: string };
 
 declare global {
   var __ckMongoClientPromise: Promise<MongoClient> | undefined;
@@ -105,6 +114,11 @@ async function getTaxiDaysCollection(): Promise<Collection<TaxiDayDoc>> {
 async function getTaxiExpensesCollection(): Promise<Collection<TaxiExpenseDoc>> {
   const db = await getDb();
   return db.collection<TaxiExpenseDoc>('taxi_expenses');
+}
+
+async function getTaxiSettingsCollection(): Promise<Collection<TaxiSettingsDoc>> {
+  const db = await getDb();
+  return db.collection<TaxiSettingsDoc>('taxi_settings');
 }
 
 export async function getAllBookings(): Promise<Booking[]> {
@@ -240,4 +254,29 @@ export async function deleteTaxiExpense(id: string): Promise<boolean> {
   const col = await getTaxiExpensesCollection();
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
+}
+
+export async function getTaxiSettings(): Promise<TaxiSettings> {
+  const settingsCollection = await getTaxiSettingsCollection();
+  const doc = await settingsCollection.findOne({ _id: 'default' });
+  if (doc && Number.isFinite(doc.defaultBoundary) && doc.defaultBoundary >= 0) {
+    return {
+      defaultBoundary: doc.defaultBoundary,
+      updatedAt: doc.updatedAt,
+    };
+  }
+  return { defaultBoundary: DEFAULT_TAXI_BOUNDARY };
+}
+
+export async function saveTaxiSettings(
+  defaultBoundary: number,
+  updatedAt: string
+): Promise<TaxiSettings> {
+  const settingsCollection = await getTaxiSettingsCollection();
+  await settingsCollection.updateOne(
+    { _id: 'default' },
+    { $set: { defaultBoundary, updatedAt } },
+    { upsert: true }
+  );
+  return { defaultBoundary, updatedAt };
 }
