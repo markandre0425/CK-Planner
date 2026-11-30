@@ -1,0 +1,420 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  format,
+  getDay,
+  startOfMonth,
+  subMonths,
+} from 'date-fns';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
+import { fetchTaxiState, UnauthorizedError } from '../api.js';
+import {
+  computeDriverCashbond,
+  formatPhp,
+  getDayBoundaryShort,
+  isWednesdayIso,
+  TaxiCashbondPanel,
+} from './TaxiCashbondPanel.js';
+import { TaxiDriverDropdown } from './TaxiDriverDropdown.js';
+import { TaxiDayModal } from './TaxiDayModal.js';
+import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
+
+interface TaxiPlannerProps {
+  refreshKey: number;
+  onLoadingChange?: (loading: boolean) => void;
+  onUnauthorized?: () => void;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
+  refreshKey,
+  onLoadingChange,
+  onUnauthorized,
+}) => {
+  const [drivers, setDrivers] = useState<TaxiDriver[]>([]);
+  const [days, setDays] = useState<TaxiDayEntry[]>([]);
+  const [expenses, setExpenses] = useState<TaxiExpense[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
+  const [selectedDriverId, setSelectedDriverId] = useState<string | 'all'>('all');
+  const [editingDateIso, setEditingDateIso] = useState<string | null>(null);
+
+  const loadTaxiState = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        setIsLoading(true);
+        onLoadingChange?.(true);
+        setErrorMessage(null);
+        const state = await fetchTaxiState(signal);
+        if (signal?.aborted) return;
+        setDrivers(state.drivers);
+        setDays(state.days);
+        setExpenses(state.expenses);
+      } catch (err) {
+        if (
+          signal?.aborted ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
+          return;
+        }
+        if (err instanceof UnauthorizedError) {
+          onUnauthorized?.();
+          return;
+        }
+        console.error('Failed to load taxi planner:', err);
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Failed to load taxi planner.'
+        );
+      } finally {
+        if (!signal?.aborted) {
+          setIsLoading(false);
+          onLoadingChange?.(false);
+        }
+      }
+    },
+    [onLoadingChange, onUnauthorized]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadTaxiState(controller.signal);
+    return () => controller.abort();
+  }, [loadTaxiState, refreshKey]);
+
+  const daysByDate = useMemo(() => {
+    const map = new Map<string, TaxiDayEntry>();
+    for (const day of days) {
+      map.set(day.date, day);
+    }
+    return map;
+  }, [days]);
+
+  const expensesByDate = useMemo(() => {
+    const map = new Map<string, TaxiExpense[]>();
+    for (const exp of expenses) {
+      const list = map.get(exp.date);
+      if (list) {
+        list.push(exp);
+      } else {
+        map.set(exp.date, [exp]);
+      }
+    }
+    return map;
+  }, [expenses]);
+
+  const driverBalances = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const driver of drivers) {
+      map.set(driver.id, computeDriverCashbond(driver, days).balance);
+    }
+    return map;
+  }, [drivers, days]);
+
+  const monthStart = startOfMonth(displayMonth);
+  const monthEnd = endOfMonth(displayMonth);
+  const calendarDays = eachDayOfInterval({ start: monthStart, end: monthEnd });
+  const leadingBlanks = getDay(monthStart);
+  const trailingBlanks = (7 - ((leadingBlanks + calendarDays.length) % 7)) % 7;
+  const todayIso = format(new Date(), 'yyyy-MM-dd');
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {errorMessage && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs sm:text-sm flex items-center justify-between gap-3"
+        >
+          <span>{errorMessage}</span>
+          <button
+            type="button"
+            onClick={() => void loadTaxiState()}
+            className="text-xs font-medium underline hover:text-rose-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      <TaxiCashbondPanel
+        drivers={drivers}
+        days={days}
+        expenses={expenses}
+        displayMonth={displayMonth}
+        selectedDriverId={selectedDriverId}
+        isLoading={isLoading}
+        onStateChanged={() => loadTaxiState()}
+        onUnauthorized={onUnauthorized}
+      />
+
+      <TaxiExpensesPanel
+        expenses={expenses}
+        displayMonth={displayMonth}
+        onStateChanged={() => loadTaxiState()}
+        onUnauthorized={onUnauthorized}
+      />
+
+      <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 sm:p-5 space-y-4">
+        {/* Month Nav, Legend & Driver Dropdown */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-zinc-800/80">
+          <div className="flex items-center justify-between sm:justify-start gap-3">
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-50">
+              {format(displayMonth, 'MMMM yyyy')}
+            </h2>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDisplayMonth(startOfMonth(new Date()))}
+                className="px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:text-zinc-50 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors"
+              >
+                Today
+              </button>
+              <div className="flex items-center bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  onClick={() => setDisplayMonth(subMonths(displayMonth, 1))}
+                  className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  onClick={() => setDisplayMonth(addMonths(displayMonth, 1))}
+                  className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between lg:justify-end gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-rose-400" aria-hidden="true" />
+                Blocked (Wed) / Exp
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
+                Boundary
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />
+                Cashbond / Short
+              </span>
+            </div>
+
+            <TaxiDriverDropdown
+              drivers={drivers}
+              driverBalances={driverBalances}
+              selectedDriverId={selectedDriverId}
+              onSelectDriver={setSelectedDriverId}
+              onDriversChanged={() => loadTaxiState()}
+              onUnauthorized={onUnauthorized}
+            />
+          </div>
+        </div>
+
+        {/* 7-Column Calendar Grid */}
+        <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="min-w-[640px] space-y-1.5">
+            <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium uppercase tracking-wider pb-1">
+              {WEEKDAYS.map((day) => (
+                <span
+                  key={day}
+                  className={day === 'Wed' ? 'text-rose-400/80' : 'text-zinc-500'}
+                >
+                  {day}
+                </span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1.5">
+              {Array.from({ length: leadingBlanks }).map((_, idx) => (
+                <div
+                  key={`lead-${idx}`}
+                  className="min-h-[94px] md:min-h-[108px] rounded-lg bg-zinc-950/30 border border-zinc-900/60"
+                  aria-hidden="true"
+                />
+              ))}
+
+              {calendarDays.map((dayItem) => {
+                const dayIso = format(dayItem, 'yyyy-MM-dd');
+                const entry = daysByDate.get(dayIso) ?? null;
+                const dayExpenses = expensesByDate.get(dayIso) ?? [];
+                const dayExpensesTotal = dayExpenses.reduce(
+                  (sum, e) => sum + Math.max(0, e.amount || 0),
+                  0
+                );
+                const dayShort = entry ? getDayBoundaryShort(entry) : 0;
+                const isWednesday = isWednesdayIso(dayIso);
+                const isTodayDate = dayIso === todayIso;
+                const isDimmedByFilter =
+                  !isWednesday &&
+                  selectedDriverId !== 'all' &&
+                  entry !== null &&
+                  entry.driverId !== selectedDriverId;
+
+                const hasContent =
+                  !isWednesday &&
+                  entry !== null &&
+                  (Boolean(entry.driverName) || entry.boundary > 0 || Boolean(entry.note));
+
+                return (
+                  <button
+                    key={dayIso}
+                    type="button"
+                    onClick={() => setEditingDateIso(dayIso)}
+                    aria-label={
+                      isWednesday
+                        ? `${format(dayItem, 'MMMM d, yyyy')} (Wednesday blocked, edit note)`
+                        : `Edit taxi log for ${format(dayItem, 'MMMM d, yyyy')}`
+                    }
+                    className={`group text-left min-h-[94px] md:min-h-[108px] p-2 rounded-lg border transition-colors flex flex-col justify-between ${
+                      isWednesday
+                        ? 'bg-rose-950/20 border-rose-500/25 hover:border-rose-500/50'
+                        : hasContent
+                        ? 'bg-zinc-900/90 border-zinc-700/80 hover:border-zinc-600'
+                        : 'bg-zinc-950/60 border-zinc-800/60 hover:border-zinc-700 hover:bg-zinc-900/40'
+                    } ${isTodayDate ? 'ring-1 ring-emerald-500/70' : ''}`}
+                  >
+                    <div className="flex items-center justify-between gap-1 w-full">
+                      <span
+                        className={`text-xs font-medium tabular-nums ${
+                          isTodayDate
+                            ? 'text-emerald-400 font-semibold'
+                            : isWednesday
+                            ? 'text-rose-300'
+                            : 'text-zinc-300'
+                        }`}
+                      >
+                        {format(dayItem, 'd')}
+                      </span>
+
+                      {isWednesday ? (
+                        <span className="text-[9px] font-semibold uppercase tracking-wider bg-rose-500/15 text-rose-300 px-1.5 py-0.5 rounded">
+                          Blocked
+                        </span>
+                      ) : isTodayDate ? (
+                        <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                          Today
+                        </span>
+                      ) : (
+                        <Plus
+                          className="w-3 h-3 text-zinc-600 opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+
+                    {isWednesday ? (
+                      <div className="mt-1.5 w-full space-y-1">
+                        {dayExpensesTotal > 0 && (
+                          <div className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
+                            -{formatPhp(dayExpensesTotal)} exp
+                          </div>
+                        )}
+                        {entry?.note ? (
+                          <div className="px-1.5 py-1 rounded bg-zinc-950/70 border border-rose-500/20 text-[11px] text-zinc-300 line-clamp-2 leading-snug">
+                            {entry.note}
+                          </div>
+                        ) : dayExpensesTotal === 0 ? (
+                          <span className="text-[10px] text-rose-400/50 opacity-0 group-hover:opacity-100 transition-opacity">
+                            + note
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div
+                        className={`space-y-1 mt-1.5 w-full ${
+                          isDimmedByFilter ? 'opacity-35' : ''
+                        }`}
+                      >
+                        {isLoading && days.length === 0 ? (
+                          <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
+                        ) : (
+                          <>
+                            {entry?.driverName && (
+                              <div className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-200 text-[11px] font-medium truncate">
+                                {entry.driverName}
+                              </div>
+                            )}
+
+                            {(entry?.boundary || entry?.cashbond) ? (
+                              <div className="flex items-center justify-between gap-1 text-[10px] font-medium tabular-nums">
+                                {entry.boundary > 0 ? (
+                                  <span className="text-emerald-400 truncate">
+                                    {formatPhp(entry.boundary)}
+                                  </span>
+                                ) : (
+                                  <span />
+                                )}
+                                {entry.cashbond > 0 && (
+                                  <span className="px-1 py-0.2 rounded bg-amber-500/15 text-amber-300 shrink-0">
+                                    +{formatPhp(entry.cashbond)}
+                                  </span>
+                                )}
+                              </div>
+                            ) : null}
+
+                            {dayShort > 0 && (
+                              <div className="px-1 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200 text-[10px] font-medium tabular-nums truncate">
+                                Short {formatPhp(dayShort)}
+                              </div>
+                            )}
+
+                            {dayExpensesTotal > 0 && (
+                              <div className="px-1 py-0.2 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
+                                -{formatPhp(dayExpensesTotal)} exp
+                              </div>
+                            )}
+
+                            {entry?.note && (
+                              <div className="text-[10px] text-zinc-400 line-clamp-1 leading-tight">
+                                {entry.note}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+
+              {Array.from({ length: trailingBlanks }).map((_, idx) => (
+                <div
+                  key={`trail-${idx}`}
+                  className="min-h-[94px] md:min-h-[108px] rounded-lg bg-zinc-950/30 border border-zinc-900/60"
+                  aria-hidden="true"
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {editingDateIso !== null && (
+        <TaxiDayModal
+          key={editingDateIso}
+          isOpen
+          dateIso={editingDateIso}
+          existingEntry={daysByDate.get(editingDateIso) ?? null}
+          drivers={drivers}
+          driverBalances={driverBalances}
+          dayExpenses={expensesByDate.get(editingDateIso) ?? []}
+          onClose={() => setEditingDateIso(null)}
+          onSaved={() => loadTaxiState()}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+    </div>
+  );
+};

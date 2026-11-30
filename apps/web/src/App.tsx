@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { startOfMonth } from 'date-fns';
-import { Plus, Calendar, ListFilter, RefreshCw, LogOut } from 'lucide-react';
+import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car } from 'lucide-react';
 import { BookingRecord } from './types.js';
 import {
   fetchAllBookings,
@@ -13,8 +13,12 @@ import { PlannerTimeline } from './components/PlannerTimeline.js';
 import { BookingsTable } from './components/BookingsTable.js';
 import { StatCards } from './components/StatCards.js';
 import { LoginScreen } from './components/LoginScreen.js';
+import { TaxiPlanner } from './components/TaxiPlanner.js';
+import { TaxiAddDriverModal } from './components/TaxiAddDriverModal.js';
 import salaBg from './assets/backgrounds/sala.webp';
 import logoImg from './assets/icons/logo.webp';
+
+type ActivePlanner = 'unit' | 'taxi';
 
 export function App() {
   const [authStatus, setAuthStatus] = useState<'checking' | 'unauthenticated' | 'authenticated'>(
@@ -29,12 +33,35 @@ export function App() {
   const [prefillCheckInDate, setPrefillCheckInDate] = useState<string | undefined>(undefined);
   const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table'>('timeline');
   const [tableStatusFilter, setTableStatusFilter] = useState<string>('all');
+  const [activePlanner, setActivePlanner] = useState<ActivePlanner>(() =>
+    window.location.hash === '#taxi' ? 'taxi' : 'unit'
+  );
+  const [taxiRefreshKey, setTaxiRefreshKey] = useState(0);
+  const [isLoadingTaxi, setIsLoadingTaxi] = useState(false);
+  const [isAddDriverModalOpen, setIsAddDriverModalOpen] = useState(false);
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      setActivePlanner(window.location.hash === '#taxi' ? 'taxi' : 'unit');
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
+
+  const switchPlanner = (nextPlanner: ActivePlanner) => {
+    setActivePlanner(nextPlanner);
+    const targetHash = nextPlanner === 'taxi' ? '#taxi' : '#unit';
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  };
 
   const handleUnauthorized = useCallback(() => {
     setAuthStatus('unauthenticated');
     setAdminUsername(null);
     setBookings([]);
     setIsModalOpen(false);
+    setIsAddDriverModalOpen(false);
   }, []);
 
   const loadAllBookings = useCallback(async () => {
@@ -142,36 +169,94 @@ export function App() {
                 CK-Planner
               </h1>
               <span className="text-[11px] px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
-                Unit 4-224
+                {activePlanner === 'taxi' ? 'Taxi' : 'Unit 4-224'}
               </span>
             </div>
-            <p className="text-xs text-zinc-500">The Courtyards · Baguio City</p>
+            <p className="text-xs text-zinc-500">
+              {activePlanner === 'taxi'
+                ? 'Taxi Operations · Baguio City'
+                : 'The Courtyards · Baguio City'}
+            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
+          <div
+            role="tablist"
+            aria-label="Planner switcher"
+            className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activePlanner === 'unit'}
+              onClick={() => switchPlanner('unit')}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                activePlanner === 'unit'
+                  ? 'bg-zinc-800 text-zinc-50'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Unit 4-224</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activePlanner === 'taxi'}
+              onClick={() => switchPlanner('taxi')}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                activePlanner === 'taxi'
+                  ? 'bg-zinc-800 text-zinc-50'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Car className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Taxi</span>
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={loadAllBookings}
-            disabled={isLoadingBookings}
+            onClick={() =>
+              activePlanner === 'taxi'
+                ? setTaxiRefreshKey((k) => k + 1)
+                : loadAllBookings()
+            }
+            disabled={activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings}
             className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors disabled:opacity-50"
             aria-label="Refresh schedule"
             title="Refresh schedule"
           >
             <RefreshCw
-              className={`w-4 h-4 ${isLoadingBookings ? 'animate-spin' : ''}`}
+              className={`w-4 h-4 ${
+                (activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings)
+                  ? 'animate-spin'
+                  : ''
+              }`}
               aria-hidden="true"
             />
           </button>
 
-          <button
-            type="button"
-            onClick={() => openModalWithDate(undefined)}
-            className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>Add Reservation</span>
-          </button>
+          {activePlanner === 'unit' ? (
+            <button
+              type="button"
+              onClick={() => openModalWithDate(undefined)}
+              className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Add Reservation</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsAddDriverModalOpen(true)}
+              className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Add Driver</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -185,109 +270,127 @@ export function App() {
         </div>
       </header>
 
-      {/* Error Banner */}
-      {fetchErrorMessage && (
-        <div
-          role="alert"
-          className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs sm:text-sm flex items-center justify-between gap-3"
-        >
-          <span>{fetchErrorMessage}</span>
-          <button
-            type="button"
-            onClick={loadAllBookings}
-            className="text-xs font-medium underline hover:text-rose-100 shrink-0"
-          >
-            Retry
-          </button>
-        </div>
-      )}
+      {activePlanner === 'taxi' ? (
+        <>
+          <TaxiPlanner
+            refreshKey={taxiRefreshKey}
+            onLoadingChange={setIsLoadingTaxi}
+            onUnauthorized={handleUnauthorized}
+          />
+          <TaxiAddDriverModal
+            isOpen={isAddDriverModalOpen}
+            onClose={() => setIsAddDriverModalOpen(false)}
+            onDriverCreated={() => setTaxiRefreshKey((k) => k + 1)}
+            onUnauthorized={handleUnauthorized}
+          />
+        </>
+      ) : (
+        <>
+          {/* Error Banner */}
+          {fetchErrorMessage && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs sm:text-sm flex items-center justify-between gap-3"
+            >
+              <span>{fetchErrorMessage}</span>
+              <button
+                type="button"
+                onClick={loadAllBookings}
+                className="text-xs font-medium underline hover:text-rose-100 shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
-      {/* Key Metric Stats */}
-      <StatCards
-        bookings={bookings}
-        displayMonth={displayMonth}
-        isLoading={isLoadingBookings}
-        onSelectPending={() => {
-          setTableStatusFilter('pending');
-          setActiveViewTab('table');
-        }}
-      />
-
-      {/* View Switcher Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="Schedule view"
-          className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeViewTab === 'timeline'}
-            onClick={() => setActiveViewTab('timeline')}
-            className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              activeViewTab === 'timeline'
-                ? 'bg-zinc-800 text-zinc-50'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Calendar</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeViewTab === 'table'}
-            onClick={() => {
-              setTableStatusFilter('all');
+          {/* Key Metric Stats */}
+          <StatCards
+            bookings={bookings}
+            displayMonth={displayMonth}
+            isLoading={isLoadingBookings}
+            onSelectPending={() => {
+              setTableStatusFilter('pending');
               setActiveViewTab('table');
             }}
-            className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              activeViewTab === 'table'
-                ? 'bg-zinc-800 text-zinc-50'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <ListFilter className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Bookings</span>
-          </button>
-        </div>
+          />
 
-        <span className="text-xs text-zinc-500 tabular-nums">
-          {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
-        </span>
-      </div>
+          {/* View Switcher Controls */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Schedule view"
+              className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeViewTab === 'timeline'}
+                onClick={() => setActiveViewTab('timeline')}
+                className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeViewTab === 'timeline'
+                    ? 'bg-zinc-800 text-zinc-50'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Calendar</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeViewTab === 'table'}
+                onClick={() => {
+                  setTableStatusFilter('all');
+                  setActiveViewTab('table');
+                }}
+                className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeViewTab === 'table'
+                    ? 'bg-zinc-800 text-zinc-50'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <ListFilter className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Bookings</span>
+              </button>
+            </div>
 
-      {/* Main View Area */}
-      {activeViewTab === 'timeline' ? (
-        <PlannerTimeline
-          bookings={bookings}
-          displayMonth={displayMonth}
-          onChangeDisplayMonth={setDisplayMonth}
-          onSelectBookingDate={openModalWithDate}
-          isLoading={isLoadingBookings}
-        />
-      ) : (
-        <BookingsTable
-          bookings={bookings}
-          isLoading={isLoadingBookings}
-          initialStatusFilter={tableStatusFilter}
-          onBookingsChanged={loadAllBookings}
-          onUnauthorized={handleUnauthorized}
-        />
+            <span className="text-xs text-zinc-500 tabular-nums">
+              {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
+            </span>
+          </div>
+
+          {/* Main View Area */}
+          {activeViewTab === 'timeline' ? (
+            <PlannerTimeline
+              bookings={bookings}
+              displayMonth={displayMonth}
+              onChangeDisplayMonth={setDisplayMonth}
+              onSelectBookingDate={openModalWithDate}
+              isLoading={isLoadingBookings}
+            />
+          ) : (
+            <BookingsTable
+              bookings={bookings}
+              isLoading={isLoadingBookings}
+              initialStatusFilter={tableStatusFilter}
+              onBookingsChanged={loadAllBookings}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
+
+          {/* Booking Intake Modal */}
+          <BookingModal
+            isOpen={isModalOpen}
+            initialCheckIn={prefillCheckInDate}
+            onCloseModal={() => {
+              setIsModalOpen(false);
+              setPrefillCheckInDate(undefined);
+            }}
+            onBookingCreated={loadAllBookings}
+            onUnauthorized={handleUnauthorized}
+          />
+        </>
       )}
-
-      {/* Booking Intake Modal */}
-      <BookingModal
-        isOpen={isModalOpen}
-        initialCheckIn={prefillCheckInDate}
-        onCloseModal={() => {
-          setIsModalOpen(false);
-          setPrefillCheckInDate(undefined);
-        }}
-        onBookingCreated={loadAllBookings}
-        onUnauthorized={handleUnauthorized}
-      />
       </div>
     </div>
   );

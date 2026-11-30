@@ -6,7 +6,15 @@ import {
   verifyCredentials,
   verifySessionToken,
 } from './auth.js';
-import { Booking } from './types.js';
+import { Booking, TaxiDayEntry, TaxiDriver, TaxiExpense } from './types.js';
+import {
+  calculateBoundarySummary,
+  calculateDriverCashbond,
+  calculateExpenseSummary,
+  getDayBoundaryShort,
+  isValidIsoDate,
+  isWednesdayIso,
+} from './taxiUtils.js';
 
 const mockBookings: Booking[] = [
   {
@@ -76,4 +84,124 @@ try {
   process.env.SESSION_SECRET = prevEnv.SESSION_SECRET;
 }
 
-console.log('--- All Conflict & Auth Assertions Passed ---');
+// Taxi date, Wednesday blocking, cashbond & boundary assertions
+assert.equal(isValidIsoDate('2026-12-02'), true);
+assert.equal(isValidIsoDate('2026-02-30'), false, 'Impossible calendar date should fail');
+assert.equal(isValidIsoDate('12-02-2026'), false, 'Non-ISO format should fail');
+
+assert.equal(isWednesdayIso('2026-12-02'), true, 'Dec 2, 2026 is a Wednesday');
+assert.equal(isWednesdayIso('2026-12-30'), true, 'Dec 30, 2026 is a Wednesday');
+assert.equal(isWednesdayIso('2026-12-01'), false, 'Dec 1, 2026 is Tuesday');
+assert.equal(isWednesdayIso('2026-12-03'), false, 'Dec 3, 2026 is Thursday');
+
+const testDriver: TaxiDriver = {
+  id: 'drv-1',
+  name: 'Juan Dela Cruz',
+  initialCashbond: 500,
+  deductions: [
+    {
+      id: 'ded-1',
+      date: '2026-12-05',
+      amount: 150,
+      reason: 'Headlight bulb replacement',
+      createdAt: '2026-12-05T10:00:00.000Z',
+    },
+  ],
+  createdAt: '2026-11-01T00:00:00.000Z',
+  updatedAt: '2026-12-05T10:00:00.000Z',
+};
+
+const testDays: TaxiDayEntry[] = [
+  { date: '2026-11-30', driverId: 'drv-1', driverName: 'Juan Dela Cruz', boundary: 1200, cashbond: 100, note: '', updatedAt: '' },
+  { date: '2026-12-01', driverId: 'drv-1', driverName: 'Juan Dela Cruz', boundary: 1000, cashbond: 100, note: '', updatedAt: '' },
+  // Defensive Wednesday entry should be ignored by cashbond/boundary calculations
+  { date: '2026-12-02', driverId: 'drv-1', driverName: 'Juan Dela Cruz', boundary: 999, cashbond: 100, note: 'Coding', updatedAt: '' },
+  { date: '2026-12-03', driverId: 'drv-1', driverName: 'Juan Dela Cruz', boundary: 1100, cashbond: 100, note: '', updatedAt: '' },
+  { date: '2026-12-04', driverId: 'drv-2', driverName: 'Pedro Reyes', boundary: 900, cashbond: 100, note: '', updatedAt: '' },
+];
+
+const cashbondSummary = calculateDriverCashbond(testDriver, testDays);
+assert.equal(cashbondSummary.daysDriven, 3);
+assert.equal(cashbondSummary.earned, 300);
+assert.equal(cashbondSummary.deducted, 150);
+assert.equal(cashbondSummary.refunded, 0);
+assert.equal(cashbondSummary.balance, 650);
+assert.equal(cashbondSummary.unsettledShort, 0);
+assert.equal(cashbondSummary.capReached, false);
+
+// Boundary short, cap, refund & expense assertions
+const cappedDriverWithRefund: TaxiDriver = {
+  ...testDriver,
+  cashbondCap: 500,
+  deductions: [
+    ...testDriver.deductions,
+    {
+      id: 'ref-1',
+      date: '2026-12-06',
+      amount: 150,
+      reason: 'Partial refund',
+      type: 'refund',
+      createdAt: '2026-12-06T10:00:00.000Z',
+    },
+  ],
+};
+const shortDays: TaxiDayEntry[] = [
+  ...testDays,
+  {
+    date: '2026-12-07',
+    driverId: 'drv-1',
+    driverName: 'Juan Dela Cruz',
+    boundary: 1200,
+    expectedBoundary: 1700,
+    shortSettled: false,
+    cashbond: 100,
+    note: 'Half day',
+    updatedAt: '',
+  },
+  {
+    date: '2026-12-08',
+    driverId: 'drv-1',
+    driverName: 'Juan Dela Cruz',
+    boundary: 1300,
+    expectedBoundary: 1700,
+    shortSettled: true,
+    cashbond: 0,
+    note: 'Paid cash',
+    updatedAt: '',
+  },
+];
+assert.equal(getDayBoundaryShort(shortDays[5]), 500);
+assert.equal(getDayBoundaryShort(shortDays[6]), 0);
+const cappedSummary = calculateDriverCashbond(cappedDriverWithRefund, shortDays);
+assert.equal(cappedSummary.deducted, 150);
+assert.equal(cappedSummary.refunded, 150);
+assert.equal(cappedSummary.balance, 600);
+assert.equal(cappedSummary.capReached, true);
+assert.equal(cappedSummary.unsettledShort, 500);
+
+const testExpenses: TaxiExpense[] = [
+  { id: 'e1', date: '2026-12-02', category: 'Oil & Fluids', amount: 850, description: 'Oil change', createdAt: '' },
+  { id: 'e2', date: '2026-12-09', category: 'Tires & Brakes', amount: 1200, description: 'Brake pads', createdAt: '' },
+  { id: 'e3', date: '2026-11-25', category: 'Maintenance', amount: 500, description: 'Wiper blade', createdAt: '' },
+];
+const expSummary = calculateExpenseSummary(testExpenses, '2026-12');
+assert.equal(expSummary.monthExpenses, 2050);
+assert.equal(expSummary.monthCount, 2);
+assert.equal(expSummary.totalExpenses, 2550);
+assert.equal(expSummary.totalCount, 3);
+
+const decAllBoundary = calculateBoundarySummary(testDays, '2026-12');
+assert.equal(decAllBoundary.monthIncome, 3000);
+assert.equal(decAllBoundary.monthLoggedDays, 3);
+assert.equal(decAllBoundary.totalIncome, 4200);
+assert.equal(decAllBoundary.totalLoggedDays, 4);
+assert.equal(decAllBoundary.avgDailyIncome, 1050);
+
+const decDriverOneBoundary = calculateBoundarySummary(testDays, '2026-12', 'drv-1');
+assert.equal(decDriverOneBoundary.monthIncome, 2100);
+assert.equal(decDriverOneBoundary.monthLoggedDays, 2);
+assert.equal(decDriverOneBoundary.totalIncome, 3300);
+assert.equal(decDriverOneBoundary.totalLoggedDays, 3);
+assert.equal(decDriverOneBoundary.avgDailyIncome, 1100);
+
+console.log('--- All Conflict, Auth & Taxi Assertions Passed ---');

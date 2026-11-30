@@ -3,6 +3,13 @@ import {
   BookingStatus,
   CreateBookingPayload,
   AvailabilityCheckResponse,
+  CreateTaxiExpensePayload,
+  SaveTaxiDayPayload,
+  TaxiDayEntry,
+  TaxiDeductionType,
+  TaxiDriver,
+  TaxiExpense,
+  TaxiStateResponse,
 } from './types.js';
 
 const API_BASE_URL = '/api';
@@ -181,4 +188,154 @@ export async function checkDatesAvailability(
   const availabilityResult =
     (await response.json()) as AvailabilityCheckResponse;
   return availabilityResult;
+}
+
+async function requestTaxiJson<T>(
+  path: string,
+  init?: RequestInit,
+  fallbackError = 'Taxi request failed'
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    credentials: 'include',
+    ...init,
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init?.headers,
+    },
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    const errorMessage =
+      (typeof body.message === 'string' && body.message) ||
+      (typeof body.error === 'string' && body.error) ||
+      fallbackError;
+    throw new Error(errorMessage);
+  }
+
+  return body as T;
+}
+
+export async function fetchTaxiState(signal?: AbortSignal): Promise<TaxiStateResponse> {
+  const data = await requestTaxiJson<{
+    drivers?: TaxiDriver[];
+    days?: TaxiDayEntry[];
+    expenses?: TaxiExpense[];
+  }>(
+    '/taxi/state',
+    signal ? { signal } : undefined,
+    'Failed to load taxi planner'
+  );
+  return {
+    drivers: data.drivers || [],
+    days: data.days || [],
+    expenses: data.expenses || [],
+  };
+}
+
+export async function createTaxiDriver(
+  name: string,
+  initialCashbond = 0,
+  cashbondCap: number | null = null
+): Promise<TaxiDriver> {
+  const data = await requestTaxiJson<{ driver: TaxiDriver }>(
+    '/taxi/drivers',
+    {
+      method: 'POST',
+      body: JSON.stringify({ name, initialCashbond, cashbondCap }),
+    },
+    'Failed to add driver'
+  );
+  return data.driver;
+}
+
+export async function updateTaxiDriverCashbond(
+  driverId: string,
+  payload: { initialCashbond?: number; cashbondCap?: number | null }
+): Promise<TaxiDriver> {
+  const data = await requestTaxiJson<{ driver: TaxiDriver }>(
+    `/taxi/drivers/${encodeURIComponent(driverId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    'Failed to update driver cashbond'
+  );
+  return data.driver;
+}
+
+export async function deleteTaxiDriver(driverId: string): Promise<void> {
+  await requestTaxiJson<Record<string, unknown>>(
+    `/taxi/drivers/${encodeURIComponent(driverId)}`,
+    { method: 'DELETE' },
+    'Failed to remove driver'
+  );
+}
+
+export async function addTaxiDeduction(
+  driverId: string,
+  payload: { date: string; amount: number; reason: string; type?: TaxiDeductionType }
+): Promise<TaxiDriver> {
+  const data = await requestTaxiJson<{ driver: TaxiDriver }>(
+    `/taxi/drivers/${encodeURIComponent(driverId)}/deductions`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to record cashbond entry'
+  );
+  return data.driver;
+}
+
+export async function deleteTaxiDeduction(
+  driverId: string,
+  deductionId: string
+): Promise<TaxiDriver> {
+  const data = await requestTaxiJson<{ driver: TaxiDriver }>(
+    `/taxi/drivers/${encodeURIComponent(driverId)}/deductions/${encodeURIComponent(deductionId)}`,
+    { method: 'DELETE' },
+    'Failed to remove cashbond entry'
+  );
+  return data.driver;
+}
+
+export async function saveTaxiDay(
+  date: string,
+  payload: SaveTaxiDayPayload
+): Promise<TaxiDayEntry | null> {
+  const data = await requestTaxiJson<{ day: TaxiDayEntry | null }>(
+    `/taxi/days/${encodeURIComponent(date)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    'Failed to save taxi day'
+  );
+  return data.day ?? null;
+}
+
+export async function createTaxiExpense(
+  payload: CreateTaxiExpensePayload
+): Promise<TaxiExpense> {
+  const data = await requestTaxiJson<{ expense: TaxiExpense }>(
+    '/taxi/expenses',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to save expense'
+  );
+  return data.expense;
+}
+
+export async function deleteTaxiExpense(expenseId: string): Promise<void> {
+  await requestTaxiJson<Record<string, unknown>>(
+    `/taxi/expenses/${encodeURIComponent(expenseId)}`,
+    { method: 'DELETE' },
+    'Failed to delete expense'
+  );
 }

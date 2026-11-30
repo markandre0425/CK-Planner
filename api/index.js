@@ -39658,7 +39658,7 @@ var require_db2 = __commonJS({
       "compression",
       "retryWrites"
     ];
-    var Db = class {
+    var Db2 = class {
       static {
         this.SYSTEM_NAMESPACE_COLLECTION = CONSTANTS.SYSTEM_NAMESPACE_COLLECTION;
       }
@@ -39955,7 +39955,7 @@ var require_db2 = __commonJS({
         return new run_command_cursor_1.RunCommandCursor(this, command, { ...options });
       }
     };
-    exports2.Db = Db;
+    exports2.Db = Db2;
   }
 });
 
@@ -56116,7 +56116,50 @@ function toDoc(booking) {
   const { id, ...rest } = booking;
   return { _id: id, ...rest };
 }
-async function getBookingsCollection() {
+function toTaxiDriver(doc) {
+  const { _id, ...rest } = doc;
+  return {
+    id: _id,
+    ...rest,
+    initialCashbond: rest.initialCashbond ?? 0,
+    cashbondCap: rest.cashbondCap ?? null,
+    deductions: (rest.deductions ?? []).map((item) => ({
+      ...item,
+      type: item.type ?? "deduction"
+    }))
+  };
+}
+function toTaxiDriverDoc(driver) {
+  const { id, ...rest } = driver;
+  return { _id: id, ...rest };
+}
+function toTaxiDay(doc) {
+  const { _id, ...rest } = doc;
+  return {
+    date: _id,
+    driverId: rest.driverId ?? null,
+    driverName: rest.driverName ?? null,
+    boundary: rest.boundary ?? 0,
+    expectedBoundary: rest.expectedBoundary ?? 0,
+    shortSettled: Boolean(rest.shortSettled),
+    cashbond: rest.cashbond ?? 0,
+    note: rest.note ?? "",
+    updatedAt: rest.updatedAt
+  };
+}
+function toTaxiDayDoc(entry) {
+  const { date, ...rest } = entry;
+  return { _id: date, ...rest };
+}
+function toTaxiExpense(doc) {
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest };
+}
+function toTaxiExpenseDoc(expense) {
+  const { id, ...rest } = expense;
+  return { _id: id, ...rest };
+}
+async function getDb() {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
     throw new Error("MONGODB_URI environment variable is required.");
@@ -56129,7 +56172,23 @@ async function getBookingsCollection() {
   }
   const client = await globalThis.__ckMongoClientPromise;
   const dbName = process.env.MONGODB_DB || "ck_planner";
-  return client.db(dbName).collection("bookings");
+  return client.db(dbName);
+}
+async function getBookingsCollection() {
+  const db = await getDb();
+  return db.collection("bookings");
+}
+async function getTaxiDriversCollection() {
+  const db = await getDb();
+  return db.collection("taxi_drivers");
+}
+async function getTaxiDaysCollection() {
+  const db = await getDb();
+  return db.collection("taxi_days");
+}
+async function getTaxiExpensesCollection() {
+  const db = await getDb();
+  return db.collection("taxi_expenses");
 }
 async function getAllBookings() {
   const col = await getBookingsCollection();
@@ -56152,6 +56211,87 @@ async function updateBooking(booking) {
 }
 async function deleteBooking(id) {
   const col = await getBookingsCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+async function getAllTaxiDrivers() {
+  const col = await getTaxiDriversCollection();
+  const docs = await col.find({}).sort({ name: 1 }).toArray();
+  return docs.map(toTaxiDriver);
+}
+async function getTaxiDriverById(id) {
+  const col = await getTaxiDriversCollection();
+  const doc = await col.findOne({ _id: id });
+  return doc ? toTaxiDriver(doc) : null;
+}
+async function insertTaxiDriver(driver) {
+  const col = await getTaxiDriversCollection();
+  await col.insertOne(toTaxiDriverDoc(driver));
+}
+async function deleteTaxiDriver(id) {
+  const col = await getTaxiDriversCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+async function updateTaxiDriverBondSettings(id, updates, updatedAt) {
+  const col = await getTaxiDriversCollection();
+  const setFields = { updatedAt };
+  if (updates.initialCashbond !== void 0) {
+    setFields.initialCashbond = updates.initialCashbond;
+  }
+  if (updates.cashbondCap !== void 0) {
+    setFields.cashbondCap = updates.cashbondCap;
+  }
+  const updated = await col.findOneAndUpdate(
+    { _id: id },
+    { $set: setFields },
+    { returnDocument: "after" }
+  );
+  return updated ? toTaxiDriver(updated) : null;
+}
+async function addTaxiDriverDeduction(driverId, deduction, updatedAt) {
+  const col = await getTaxiDriversCollection();
+  const updated = await col.findOneAndUpdate(
+    { _id: driverId },
+    { $push: { deductions: deduction }, $set: { updatedAt } },
+    { returnDocument: "after" }
+  );
+  return updated ? toTaxiDriver(updated) : null;
+}
+async function removeTaxiDriverDeduction(driverId, deductionId, updatedAt) {
+  const col = await getTaxiDriversCollection();
+  const updated = await col.findOneAndUpdate(
+    { _id: driverId, "deductions.id": deductionId },
+    { $pull: { deductions: { id: deductionId } }, $set: { updatedAt } },
+    { returnDocument: "after" }
+  );
+  return updated ? toTaxiDriver(updated) : null;
+}
+async function getAllTaxiDays() {
+  const col = await getTaxiDaysCollection();
+  const docs = await col.find({}).sort({ _id: 1 }).toArray();
+  return docs.map(toTaxiDay);
+}
+async function upsertTaxiDay(entry) {
+  const col = await getTaxiDaysCollection();
+  await col.replaceOne({ _id: entry.date }, toTaxiDayDoc(entry), { upsert: true });
+}
+async function deleteTaxiDay(date) {
+  const col = await getTaxiDaysCollection();
+  const res = await col.deleteOne({ _id: date });
+  return res.deletedCount > 0;
+}
+async function getAllTaxiExpenses() {
+  const col = await getTaxiExpensesCollection();
+  const docs = await col.find({}).sort({ date: -1, createdAt: -1 }).toArray();
+  return docs.map(toTaxiExpense);
+}
+async function insertTaxiExpense(expense) {
+  const col = await getTaxiExpensesCollection();
+  await col.insertOne(toTaxiExpenseDoc(expense));
+}
+async function deleteTaxiExpense(id) {
+  const col = await getTaxiExpensesCollection();
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
 }
@@ -56197,6 +56337,25 @@ function checkBookingConflict(when, untilWhen, existingBookings, excludeId) {
     }
   }
   return { hasConflict: false };
+}
+
+// src/taxiUtils.ts
+var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function parseUtcDateParts(date) {
+  if (!ISO_DATE_RE.test(date)) return null;
+  const [y, m, d] = date.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return dt;
+}
+function isValidIsoDate(date) {
+  return parseUtcDateParts(date) !== null;
+}
+function isWednesdayIso(date) {
+  const dt = parseUtcDateParts(date);
+  return dt !== null && dt.getUTCDay() === 3;
 }
 
 // src/auth.ts
@@ -56489,6 +56648,333 @@ router.delete("/bookings/:id", async (req, res, next) => {
       return;
     }
     res.json({ success: true, message: `Booking ${id} deleted.` });
+  } catch (err) {
+    next(err);
+  }
+});
+function roundCurrency(amount) {
+  return Math.round(amount * 100) / 100;
+}
+var VALID_EXPENSE_CATEGORIES = [
+  "Maintenance",
+  "Oil & Fluids",
+  "Tires & Brakes",
+  "Registration / LTO",
+  "Fuel",
+  "Other"
+];
+function parseOptionalCashbondCap(raw) {
+  if (raw === void 0 || raw === null || raw === "") return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return "invalid";
+  return num === 0 ? null : roundCurrency(num);
+}
+router.get("/taxi/state", async (_req, res, next) => {
+  try {
+    const [drivers, days, expenses] = await Promise.all([
+      getAllTaxiDrivers(),
+      getAllTaxiDays(),
+      getAllTaxiExpenses()
+    ]);
+    res.json({ drivers, days, expenses });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post("/taxi/drivers", async (req, res, next) => {
+  try {
+    const body = req.body;
+    const trimmedName = typeof body.name === "string" ? body.name.trim() : "";
+    if (!trimmedName || trimmedName.length > 80) {
+      res.status(400).json({ error: "Driver name is required (max 80 characters)." });
+      return;
+    }
+    const rawInitial = body.initialCashbond === void 0 || body.initialCashbond === null ? 0 : Number(body.initialCashbond);
+    if (!Number.isFinite(rawInitial) || rawInitial < 0) {
+      res.status(400).json({ error: "Starting cashbond must be 0 or greater." });
+      return;
+    }
+    const parsedCap = parseOptionalCashbondCap(body.cashbondCap);
+    if (parsedCap === "invalid") {
+      res.status(400).json({ error: "Cashbond cap must be 0 or greater." });
+      return;
+    }
+    const existingDrivers = await getAllTaxiDrivers();
+    if (existingDrivers.some((d) => d.name.toLowerCase() === trimmedName.toLowerCase())) {
+      res.status(409).json({ error: "A driver with that name already exists." });
+      return;
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const driver = {
+      id: `drv-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+      name: trimmedName,
+      initialCashbond: roundCurrency(rawInitial),
+      cashbondCap: parsedCap,
+      deductions: [],
+      createdAt: now,
+      updatedAt: now
+    };
+    await insertTaxiDriver(driver);
+    res.status(201).json({ success: true, driver });
+  } catch (err) {
+    next(err);
+  }
+});
+router.patch("/taxi/drivers/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const body = req.body;
+    const updates = {};
+    if (body.initialCashbond !== void 0) {
+      const rawInitial = body.initialCashbond === null ? NaN : Number(body.initialCashbond);
+      if (!Number.isFinite(rawInitial) || rawInitial < 0) {
+        res.status(400).json({ error: "Starting cashbond must be 0 or greater." });
+        return;
+      }
+      updates.initialCashbond = roundCurrency(rawInitial);
+    }
+    if (body.cashbondCap !== void 0) {
+      const parsedCap = parseOptionalCashbondCap(body.cashbondCap);
+      if (parsedCap === "invalid") {
+        res.status(400).json({ error: "Cashbond cap must be 0 or greater." });
+        return;
+      }
+      updates.cashbondCap = parsedCap;
+    }
+    if (updates.initialCashbond === void 0 && updates.cashbondCap === void 0) {
+      res.status(400).json({ error: "Provide initialCashbond or cashbondCap to update." });
+      return;
+    }
+    const driver = await updateTaxiDriverBondSettings(
+      id,
+      updates,
+      (/* @__PURE__ */ new Date()).toISOString()
+    );
+    if (!driver) {
+      res.status(404).json({ error: "Driver not found." });
+      return;
+    }
+    res.json({ success: true, driver });
+  } catch (err) {
+    next(err);
+  }
+});
+router.delete("/taxi/drivers/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const deleted = await deleteTaxiDriver(id);
+    if (!deleted) {
+      res.status(404).json({ error: "Driver not found." });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post(
+  "/taxi/drivers/:id/deductions",
+  async (req, res, next) => {
+    try {
+      const id = req.params.id;
+      const body = req.body;
+      if (typeof body.date !== "string" || !isValidIsoDate(body.date)) {
+        res.status(400).json({ error: "Valid date (YYYY-MM-DD) is required." });
+        return;
+      }
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: "Amount must be greater than 0." });
+        return;
+      }
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (!reason || reason.length > 200) {
+        res.status(400).json({ error: "Reason is required (max 200 characters)." });
+        return;
+      }
+      const entryType = body.type === "refund" ? "refund" : "deduction";
+      if (body.type !== void 0 && body.type !== "deduction" && body.type !== "refund") {
+        res.status(400).json({ error: 'Type must be "deduction" or "refund".' });
+        return;
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const deduction = {
+        id: `ded-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+        date: body.date,
+        amount: roundCurrency(amount),
+        reason,
+        type: entryType,
+        createdAt: now
+      };
+      const driver = await addTaxiDriverDeduction(id, deduction, now);
+      if (!driver) {
+        res.status(404).json({ error: "Driver not found." });
+        return;
+      }
+      res.status(201).json({ success: true, driver, deduction });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.delete(
+  "/taxi/drivers/:id/deductions/:deductionId",
+  async (req, res, next) => {
+    try {
+      const id = req.params.id;
+      const deductionId = req.params.deductionId;
+      const driver = await removeTaxiDriverDeduction(
+        id,
+        deductionId,
+        (/* @__PURE__ */ new Date()).toISOString()
+      );
+      if (!driver) {
+        res.status(404).json({ error: "Driver or entry not found." });
+        return;
+      }
+      res.json({ success: true, driver });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.put("/taxi/days/:date", async (req, res, next) => {
+  try {
+    const date = req.params.date;
+    if (!isValidIsoDate(date)) {
+      res.status(400).json({ error: "Invalid date. Use YYYY-MM-DD." });
+      return;
+    }
+    const body = req.body;
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    if (note.length > 500) {
+      res.status(400).json({ error: "Note must be 500 characters or fewer." });
+      return;
+    }
+    const rawDriverId = typeof body.driverId === "string" && body.driverId.trim() ? body.driverId.trim() : null;
+    const boundary = body.boundary === void 0 || body.boundary === null ? rawDriverId ? 1700 : 0 : typeof body.boundary === "string" && body.boundary === "" ? 0 : Number(body.boundary);
+    if (!Number.isFinite(boundary) || boundary < 0) {
+      res.status(400).json({ error: "Boundary income must be 0 or greater." });
+      return;
+    }
+    const expectedBoundary = body.expectedBoundary === void 0 || body.expectedBoundary === null ? rawDriverId ? 1700 : 0 : typeof body.expectedBoundary === "string" && body.expectedBoundary === "" ? 0 : Number(body.expectedBoundary);
+    if (!Number.isFinite(expectedBoundary) || expectedBoundary < 0) {
+      res.status(400).json({ error: "Target boundary must be 0 or greater." });
+      return;
+    }
+    const cashbond = body.cashbond === void 0 || body.cashbond === null ? rawDriverId ? 100 : 0 : Number(body.cashbond);
+    if (!Number.isFinite(cashbond) || cashbond < 0) {
+      res.status(400).json({ error: "Cashbond must be 0 or greater." });
+      return;
+    }
+    const shortSettled = Boolean(body.shortSettled);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    if (isWednesdayIso(date)) {
+      if (rawDriverId !== null || boundary > 0 || cashbond > 0) {
+        res.status(400).json({
+          error: "Wednesdays are blocked out. Only notes can be saved on Wednesdays."
+        });
+        return;
+      }
+      if (!note) {
+        await deleteTaxiDay(date);
+        res.json({ success: true, day: null });
+        return;
+      }
+      const wedEntry = {
+        date,
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note,
+        updatedAt: now
+      };
+      await upsertTaxiDay(wedEntry);
+      res.json({ success: true, day: wedEntry });
+      return;
+    }
+    if (cashbond > 0 && !rawDriverId) {
+      res.status(400).json({ error: "Assign a driver before recording cashbond." });
+      return;
+    }
+    let driverName = null;
+    if (rawDriverId) {
+      const driver = await getTaxiDriverById(rawDriverId);
+      if (!driver) {
+        res.status(404).json({ error: "Selected driver not found." });
+        return;
+      }
+      driverName = driver.name;
+    }
+    if (rawDriverId === null && boundary === 0 && cashbond === 0 && !note) {
+      await deleteTaxiDay(date);
+      res.json({ success: true, day: null });
+      return;
+    }
+    const day = {
+      date,
+      driverId: rawDriverId,
+      driverName,
+      boundary: roundCurrency(boundary),
+      expectedBoundary: rawDriverId ? roundCurrency(expectedBoundary) : 0,
+      shortSettled: rawDriverId ? shortSettled : false,
+      cashbond: roundCurrency(cashbond),
+      note,
+      updatedAt: now
+    };
+    await upsertTaxiDay(day);
+    res.json({ success: true, day });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post("/taxi/expenses", async (req, res, next) => {
+  try {
+    const body = req.body;
+    if (typeof body.date !== "string" || !isValidIsoDate(body.date)) {
+      res.status(400).json({ error: "Valid expense date (YYYY-MM-DD) is required." });
+      return;
+    }
+    if (!VALID_EXPENSE_CATEGORIES.includes(body.category)) {
+      res.status(400).json({ error: "Select a valid expense category." });
+      return;
+    }
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      res.status(400).json({ error: "Expense amount must be greater than 0." });
+      return;
+    }
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    if (!description || description.length > 200) {
+      res.status(400).json({ error: "Description is required (max 200 characters)." });
+      return;
+    }
+    const expense = {
+      id: `exp-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+      date: body.date,
+      category: body.category,
+      amount: roundCurrency(amount),
+      description,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await insertTaxiExpense(expense);
+    res.status(201).json({ success: true, expense });
+  } catch (err) {
+    next(err);
+  }
+});
+router.delete("/taxi/expenses/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const deleted = await deleteTaxiExpense(id);
+    if (!deleted) {
+      res.status(404).json({ error: "Expense not found." });
+      return;
+    }
+    res.json({ success: true });
   } catch (err) {
     next(err);
   }

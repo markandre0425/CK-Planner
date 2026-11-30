@@ -37,3 +37,75 @@ export interface AvailabilityCheckResponse {
     conflictingBooking?: BookingRecord;
   } | null;
 }
+
+export type TaxiDeductionType = 'deduction' | 'refund';
+
+export interface TaxiDeduction {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number;
+  reason: string;
+  type?: TaxiDeductionType;
+  createdAt: string;
+}
+
+export interface TaxiDriver {
+  id: string;
+  name: string;
+  initialCashbond: number;
+  cashbondCap?: number | null;
+  deductions: TaxiDeduction[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaxiDayEntry {
+  date: string; // YYYY-MM-DD
+  driverId: string | null;
+  driverName: string | null;
+  boundary: number;
+  expectedBoundary?: number;
+  shortSettled?: boolean;
+  cashbond: number;
+  note: string;
+  updatedAt: string;
+}
+
+export type TaxiExpenseCategory =
+  | 'Maintenance'
+  | 'Oil & Fluids'
+  | 'Tires & Brakes'
+  | 'Registration / LTO'
+  | 'Fuel'
+  | 'Other';
+
+export interface TaxiExpense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  category: TaxiExpenseCategory;
+  amount: number;
+  description: string;
+  createdAt: string;
+}
+
+export interface CreateTaxiExpensePayload {
+  date: string;
+  category: TaxiExpenseCategory;
+  amount: number;
+  description: string;
+}
+
+export interface TaxiStateResponse {
+  drivers: TaxiDriver[];
+  days: TaxiDayEntry[];
+  expenses: TaxiExpense[];
+}
+
+export interface SaveTaxiDayPayload {
+  driverId?: string | null;
+  boundary?: number;
+  expectedBoundary?: number;
+  shortSettled?: boolean;
+  cashbond?: number;
+  note?: string;
+}

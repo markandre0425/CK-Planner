@@ -1,0 +1,167 @@
+import { TaxiDayEntry, TaxiDriver, TaxiExpense } from './types.js';
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function roundCurrency(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
+function parseUtcDateParts(date: string): Date | null {
+  if (!ISO_DATE_RE.test(date)) return null;
+  const [y, m, d] = date.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return dt;
+}
+
+export function isValidIsoDate(date: string): boolean {
+  return parseUtcDateParts(date) !== null;
+}
+
+export function isWednesdayIso(date: string): boolean {
+  const dt = parseUtcDateParts(date);
+  return dt !== null && dt.getUTCDay() === 3;
+}
+
+export function getDayBoundaryShort(day: TaxiDayEntry): number {
+  if (isWednesdayIso(day.date) || !day.driverId || day.shortSettled) {
+    return 0;
+  }
+  const target = day.expectedBoundary ?? 0;
+  if (target <= 0) return 0;
+  return Math.max(0, roundCurrency(target - (day.boundary || 0)));
+}
+
+export interface DriverCashbondSummary {
+  daysDriven: number;
+  earned: number;
+  deducted: number;
+  refunded: number;
+  balance: number;
+  unsettledShort: number;
+  capReached: boolean;
+}
+
+export function calculateDriverCashbond(
+  driver: TaxiDriver,
+  days: TaxiDayEntry[]
+): DriverCashbondSummary {
+  const matchingDays = days.filter(
+    (day) => !isWednesdayIso(day.date) && day.driverId === driver.id
+  );
+  const daysDriven = matchingDays.length;
+  const earned = roundCurrency(
+    matchingDays.reduce((sum, d) => sum + Math.max(0, d.cashbond || 0), 0)
+  );
+  const entries = driver.deductions || [];
+  const deducted = roundCurrency(
+    entries
+      .filter((d) => d.type !== 'refund')
+      .reduce((sum, d) => sum + Math.max(0, d.amount || 0), 0)
+  );
+  const refunded = roundCurrency(
+    entries
+      .filter((d) => d.type === 'refund')
+      .reduce((sum, d) => sum + Math.max(0, d.amount || 0), 0)
+  );
+  const balance = roundCurrency(
+    (driver.initialCashbond || 0) + earned - deducted - refunded
+  );
+  const unsettledShort = roundCurrency(
+    matchingDays.reduce((sum, d) => sum + getDayBoundaryShort(d), 0)
+  );
+  const capReached = Boolean(
+    driver.cashbondCap && driver.cashbondCap > 0 && balance >= driver.cashbondCap
+  );
+
+  return {
+    daysDriven,
+    earned,
+    deducted,
+    refunded,
+    balance,
+    unsettledShort,
+    capReached,
+  };
+}
+
+export interface BoundarySummary {
+  monthIncome: number;
+  monthLoggedDays: number;
+  totalIncome: number;
+  totalLoggedDays: number;
+  avgDailyIncome: number;
+}
+
+export function calculateBoundarySummary(
+  days: TaxiDayEntry[],
+  monthPrefix: string,
+  driverId?: string | null
+): BoundarySummary {
+  const activeDays = days.filter(
+    (day) =>
+      !isWednesdayIso(day.date) && (!driverId || day.driverId === driverId)
+  );
+
+  let monthIncome = 0;
+  let monthLoggedDays = 0;
+  let totalIncome = 0;
+  let totalLoggedDays = 0;
+
+  for (const day of activeDays) {
+    const amount = Math.max(0, day.boundary || 0);
+    if (amount > 0) {
+      totalIncome += amount;
+      totalLoggedDays += 1;
+      if (day.date.startsWith(monthPrefix)) {
+        monthIncome += amount;
+        monthLoggedDays += 1;
+      }
+    }
+  }
+
+  const avgDailyIncome = totalLoggedDays > 0 ? totalIncome / totalLoggedDays : 0;
+
+  return {
+    monthIncome,
+    monthLoggedDays,
+    totalIncome,
+    totalLoggedDays,
+    avgDailyIncome,
+  };
+}
+
+export interface ExpenseSummary {
+  monthExpenses: number;
+  monthCount: number;
+  totalExpenses: number;
+  totalCount: number;
+}
+
+export function calculateExpenseSummary(
+  expenses: TaxiExpense[],
+  monthPrefix: string
+): ExpenseSummary {
+  let monthExpenses = 0;
+  let monthCount = 0;
+  let totalExpenses = 0;
+  let totalCount = 0;
+
+  for (const expense of expenses) {
+    const amount = Math.max(0, expense.amount || 0);
+    totalExpenses = roundCurrency(totalExpenses + amount);
+    totalCount += 1;
+    if (expense.date.startsWith(monthPrefix)) {
+      monthExpenses = roundCurrency(monthExpenses + amount);
+      monthCount += 1;
+    }
+  }
+
+  return { monthExpenses, monthCount, totalExpenses, totalCount };
+}

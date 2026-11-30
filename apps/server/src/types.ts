@@ -37,3 +37,82 @@ export interface UpdateBookingInput {
   status?: BookingStatus;
   notes?: string;
 }
+
+export type TaxiDeductionType = 'deduction' | 'refund';
+
+export interface TaxiDeduction {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number;
+  reason: string;
+  type?: TaxiDeductionType;
+  createdAt: string;
+}
+
+export interface TaxiDriver {
+  id: string;
+  name: string;
+  initialCashbond: number;
+  cashbondCap?: number | null;
+  deductions: TaxiDeduction[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaxiDayEntry {
+  date: string; // YYYY-MM-DD
+  driverId: string | null;
+  driverName: string | null;
+  boundary: number;
+  expectedBoundary?: number;
+  shortSettled?: boolean;
+  cashbond: number;
+  note: string;
+  updatedAt: string;
+}
+
+export type TaxiExpenseCategory =
+  | 'Maintenance'
+  | 'Oil & Fluids'
+  | 'Tires & Brakes'
+  | 'Registration / LTO'
+  | 'Fuel'
+  | 'Other';
+
+export interface TaxiExpense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  category: TaxiExpenseCategory;
+  amount: number;
+  description: string;
+  createdAt: string;
+}
+
+export interface CreateTaxiDriverInput {
+  name: string;
+  initialCashbond?: number;
+  cashbondCap?: number | null;
+}
+
+export interface CreateTaxiDeductionInput {
+  date: string;
+  amount: number;
+  reason: string;
+  type?: TaxiDeductionType;
+}
+
+export interface UpsertTaxiDayInput {
+  driverId?: string | null;
+  boundary?: number;
+  expectedBoundary?: number;
+  shortSettled?: boolean;
+  cashbond?: number;
+  note?: string;
+}
+
+export interface CreateTaxiExpenseInput {
+  date: string;
+  category: TaxiExpenseCategory;
+  amount: number;
+  description: string;
+}

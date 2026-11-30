@@ -1,7 +1,10 @@
-import { MongoClient, Collection } from 'mongodb';
-import { Booking } from './types.js';
+import { MongoClient, Collection, Db } from 'mongodb';
+import { Booking, TaxiDayEntry, TaxiDeduction, TaxiDriver, TaxiExpense } from './types.js';
 
 type BookingDoc = Omit<Booking, 'id'> & { _id: string };
+type TaxiDriverDoc = Omit<TaxiDriver, 'id'> & { _id: string };
+type TaxiDayDoc = Omit<TaxiDayEntry, 'date'> & { _id: string };
+type TaxiExpenseDoc = Omit<TaxiExpense, 'id'> & { _id: string };
 
 declare global {
   var __ckMongoClientPromise: Promise<MongoClient> | undefined;
@@ -17,7 +20,56 @@ function toDoc(booking: Booking): BookingDoc {
   return { _id: id, ...rest };
 }
 
-async function getBookingsCollection(): Promise<Collection<BookingDoc>> {
+function toTaxiDriver(doc: TaxiDriverDoc): TaxiDriver {
+  const { _id, ...rest } = doc;
+  return {
+    id: _id,
+    ...rest,
+    initialCashbond: rest.initialCashbond ?? 0,
+    cashbondCap: rest.cashbondCap ?? null,
+    deductions: (rest.deductions ?? []).map((item) => ({
+      ...item,
+      type: item.type ?? 'deduction',
+    })),
+  };
+}
+
+function toTaxiDriverDoc(driver: TaxiDriver): TaxiDriverDoc {
+  const { id, ...rest } = driver;
+  return { _id: id, ...rest };
+}
+
+function toTaxiDay(doc: TaxiDayDoc): TaxiDayEntry {
+  const { _id, ...rest } = doc;
+  return {
+    date: _id,
+    driverId: rest.driverId ?? null,
+    driverName: rest.driverName ?? null,
+    boundary: rest.boundary ?? 0,
+    expectedBoundary: rest.expectedBoundary ?? 0,
+    shortSettled: Boolean(rest.shortSettled),
+    cashbond: rest.cashbond ?? 0,
+    note: rest.note ?? '',
+    updatedAt: rest.updatedAt,
+  };
+}
+
+function toTaxiDayDoc(entry: TaxiDayEntry): TaxiDayDoc {
+  const { date, ...rest } = entry;
+  return { _id: date, ...rest };
+}
+
+function toTaxiExpense(doc: TaxiExpenseDoc): TaxiExpense {
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest };
+}
+
+function toTaxiExpenseDoc(expense: TaxiExpense): TaxiExpenseDoc {
+  const { id, ...rest } = expense;
+  return { _id: id, ...rest };
+}
+
+async function getDb(): Promise<Db> {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
     throw new Error('MONGODB_URI environment variable is required.');
@@ -32,7 +84,27 @@ async function getBookingsCollection(): Promise<Collection<BookingDoc>> {
 
   const client = await globalThis.__ckMongoClientPromise;
   const dbName = process.env.MONGODB_DB || 'ck_planner';
-  return client.db(dbName).collection<BookingDoc>('bookings');
+  return client.db(dbName);
+}
+
+async function getBookingsCollection(): Promise<Collection<BookingDoc>> {
+  const db = await getDb();
+  return db.collection<BookingDoc>('bookings');
+}
+
+async function getTaxiDriversCollection(): Promise<Collection<TaxiDriverDoc>> {
+  const db = await getDb();
+  return db.collection<TaxiDriverDoc>('taxi_drivers');
+}
+
+async function getTaxiDaysCollection(): Promise<Collection<TaxiDayDoc>> {
+  const db = await getDb();
+  return db.collection<TaxiDayDoc>('taxi_days');
+}
+
+async function getTaxiExpensesCollection(): Promise<Collection<TaxiExpenseDoc>> {
+  const db = await getDb();
+  return db.collection<TaxiExpenseDoc>('taxi_expenses');
 }
 
 export async function getAllBookings(): Promise<Booking[]> {
@@ -60,6 +132,112 @@ export async function updateBooking(booking: Booking): Promise<boolean> {
 
 export async function deleteBooking(id: string): Promise<boolean> {
   const col = await getBookingsCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+
+export async function getAllTaxiDrivers(): Promise<TaxiDriver[]> {
+  const col = await getTaxiDriversCollection();
+  const docs = await col.find({}).sort({ name: 1 }).toArray();
+  return docs.map(toTaxiDriver);
+}
+
+export async function getTaxiDriverById(id: string): Promise<TaxiDriver | null> {
+  const col = await getTaxiDriversCollection();
+  const doc = await col.findOne({ _id: id });
+  return doc ? toTaxiDriver(doc) : null;
+}
+
+export async function insertTaxiDriver(driver: TaxiDriver): Promise<void> {
+  const col = await getTaxiDriversCollection();
+  await col.insertOne(toTaxiDriverDoc(driver));
+}
+
+export async function deleteTaxiDriver(id: string): Promise<boolean> {
+  const col = await getTaxiDriversCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+
+export async function updateTaxiDriverBondSettings(
+  id: string,
+  updates: { initialCashbond?: number; cashbondCap?: number | null },
+  updatedAt: string
+): Promise<TaxiDriver | null> {
+  const col = await getTaxiDriversCollection();
+  const setFields: Partial<TaxiDriverDoc> = { updatedAt };
+  if (updates.initialCashbond !== undefined) {
+    setFields.initialCashbond = updates.initialCashbond;
+  }
+  if (updates.cashbondCap !== undefined) {
+    setFields.cashbondCap = updates.cashbondCap;
+  }
+  const updated = await col.findOneAndUpdate(
+    { _id: id },
+    { $set: setFields },
+    { returnDocument: 'after' }
+  );
+  return updated ? toTaxiDriver(updated) : null;
+}
+
+export async function addTaxiDriverDeduction(
+  driverId: string,
+  deduction: TaxiDeduction,
+  updatedAt: string
+): Promise<TaxiDriver | null> {
+  const col = await getTaxiDriversCollection();
+  const updated = await col.findOneAndUpdate(
+    { _id: driverId },
+    { $push: { deductions: deduction }, $set: { updatedAt } },
+    { returnDocument: 'after' }
+  );
+  return updated ? toTaxiDriver(updated) : null;
+}
+
+export async function removeTaxiDriverDeduction(
+  driverId: string,
+  deductionId: string,
+  updatedAt: string
+): Promise<TaxiDriver | null> {
+  const col = await getTaxiDriversCollection();
+  const updated = await col.findOneAndUpdate(
+    { _id: driverId, 'deductions.id': deductionId },
+    { $pull: { deductions: { id: deductionId } }, $set: { updatedAt } },
+    { returnDocument: 'after' }
+  );
+  return updated ? toTaxiDriver(updated) : null;
+}
+
+export async function getAllTaxiDays(): Promise<TaxiDayEntry[]> {
+  const col = await getTaxiDaysCollection();
+  const docs = await col.find({}).sort({ _id: 1 }).toArray();
+  return docs.map(toTaxiDay);
+}
+
+export async function upsertTaxiDay(entry: TaxiDayEntry): Promise<void> {
+  const col = await getTaxiDaysCollection();
+  await col.replaceOne({ _id: entry.date }, toTaxiDayDoc(entry), { upsert: true });
+}
+
+export async function deleteTaxiDay(date: string): Promise<boolean> {
+  const col = await getTaxiDaysCollection();
+  const res = await col.deleteOne({ _id: date });
+  return res.deletedCount > 0;
+}
+
+export async function getAllTaxiExpenses(): Promise<TaxiExpense[]> {
+  const col = await getTaxiExpensesCollection();
+  const docs = await col.find({}).sort({ date: -1, createdAt: -1 }).toArray();
+  return docs.map(toTaxiExpense);
+}
+
+export async function insertTaxiExpense(expense: TaxiExpense): Promise<void> {
+  const col = await getTaxiExpensesCollection();
+  await col.insertOne(toTaxiExpenseDoc(expense));
+}
+
+export async function deleteTaxiExpense(id: string): Promise<boolean> {
+  const col = await getTaxiExpensesCollection();
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
 }

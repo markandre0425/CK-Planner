@@ -1,14 +1,43 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
-import { Booking, BookingPlatform, CreateBookingInput, UpdateBookingInput } from './types.js';
+import {
+  Booking,
+  BookingPlatform,
+  CreateBookingInput,
+  CreateTaxiDeductionInput,
+  CreateTaxiDriverInput,
+  CreateTaxiExpenseInput,
+  TaxiDayEntry,
+  TaxiDeduction,
+  TaxiDeductionType,
+  TaxiDriver,
+  TaxiExpense,
+  TaxiExpenseCategory,
+  UpdateBookingInput,
+  UpsertTaxiDayInput,
+} from './types.js';
 import {
   getAllBookings,
   getBookingById,
   insertBooking,
   updateBooking,
   deleteBooking,
+  getAllTaxiDrivers,
+  getTaxiDriverById,
+  insertTaxiDriver,
+  deleteTaxiDriver,
+  updateTaxiDriverBondSettings,
+  addTaxiDriverDeduction,
+  removeTaxiDriverDeduction,
+  getAllTaxiDays,
+  upsertTaxiDay,
+  deleteTaxiDay,
+  getAllTaxiExpenses,
+  insertTaxiExpense,
+  deleteTaxiExpense,
 } from './db.js';
 import { checkBookingConflict } from './conflictEngine.js';
+import { isValidIsoDate, isWednesdayIso } from './taxiUtils.js';
 import {
   clearSessionCookie,
   createSessionToken,
@@ -256,6 +285,422 @@ router.delete('/bookings/:id', async (req: Request, res: Response, next: NextFun
     }
 
     res.json({ success: true, message: `Booking ${id} deleted.` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function roundCurrency(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
+const VALID_EXPENSE_CATEGORIES: TaxiExpenseCategory[] = [
+  'Maintenance',
+  'Oil & Fluids',
+  'Tires & Brakes',
+  'Registration / LTO',
+  'Fuel',
+  'Other',
+];
+
+function parseOptionalCashbondCap(raw: unknown): number | null | 'invalid' {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return 'invalid';
+  return num === 0 ? null : roundCurrency(num);
+}
+
+// GET /api/taxi/state
+router.get('/taxi/state', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const [drivers, days, expenses] = await Promise.all([
+      getAllTaxiDrivers(),
+      getAllTaxiDays(),
+      getAllTaxiExpenses(),
+    ]);
+    res.json({ drivers, days, expenses });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/taxi/drivers
+router.post('/taxi/drivers', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const body = req.body as CreateTaxiDriverInput;
+    const trimmedName = typeof body.name === 'string' ? body.name.trim() : '';
+
+    if (!trimmedName || trimmedName.length > 80) {
+      res.status(400).json({ error: 'Driver name is required (max 80 characters).' });
+      return;
+    }
+
+    const rawInitial =
+      body.initialCashbond === undefined || body.initialCashbond === null
+        ? 0
+        : Number(body.initialCashbond);
+
+    if (!Number.isFinite(rawInitial) || rawInitial < 0) {
+      res.status(400).json({ error: 'Starting cashbond must be 0 or greater.' });
+      return;
+    }
+
+    const parsedCap = parseOptionalCashbondCap(body.cashbondCap);
+    if (parsedCap === 'invalid') {
+      res.status(400).json({ error: 'Cashbond cap must be 0 or greater.' });
+      return;
+    }
+
+    const existingDrivers = await getAllTaxiDrivers();
+    if (existingDrivers.some((d) => d.name.toLowerCase() === trimmedName.toLowerCase())) {
+      res.status(409).json({ error: 'A driver with that name already exists.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const driver: TaxiDriver = {
+      id: `drv-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      name: trimmedName,
+      initialCashbond: roundCurrency(rawInitial),
+      cashbondCap: parsedCap,
+      deductions: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await insertTaxiDriver(driver);
+    res.status(201).json({ success: true, driver });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/taxi/drivers/:id
+router.patch('/taxi/drivers/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const body = req.body as { initialCashbond?: unknown; cashbondCap?: unknown };
+
+    const updates: { initialCashbond?: number; cashbondCap?: number | null } = {};
+
+    if (body.initialCashbond !== undefined) {
+      const rawInitial =
+        body.initialCashbond === null ? NaN : Number(body.initialCashbond);
+      if (!Number.isFinite(rawInitial) || rawInitial < 0) {
+        res.status(400).json({ error: 'Starting cashbond must be 0 or greater.' });
+        return;
+      }
+      updates.initialCashbond = roundCurrency(rawInitial);
+    }
+
+    if (body.cashbondCap !== undefined) {
+      const parsedCap = parseOptionalCashbondCap(body.cashbondCap);
+      if (parsedCap === 'invalid') {
+        res.status(400).json({ error: 'Cashbond cap must be 0 or greater.' });
+        return;
+      }
+      updates.cashbondCap = parsedCap;
+    }
+
+    if (updates.initialCashbond === undefined && updates.cashbondCap === undefined) {
+      res.status(400).json({ error: 'Provide initialCashbond or cashbondCap to update.' });
+      return;
+    }
+
+    const driver = await updateTaxiDriverBondSettings(
+      id,
+      updates,
+      new Date().toISOString()
+    );
+    if (!driver) {
+      res.status(404).json({ error: 'Driver not found.' });
+      return;
+    }
+
+    res.json({ success: true, driver });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/taxi/drivers/:id
+router.delete('/taxi/drivers/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const deleted = await deleteTaxiDriver(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Driver not found.' });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/taxi/drivers/:id/deductions
+router.post(
+  '/taxi/drivers/:id/deductions',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const id = req.params.id as string;
+      const body = req.body as CreateTaxiDeductionInput;
+
+      if (typeof body.date !== 'string' || !isValidIsoDate(body.date)) {
+        res.status(400).json({ error: 'Valid date (YYYY-MM-DD) is required.' });
+        return;
+      }
+
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: 'Amount must be greater than 0.' });
+        return;
+      }
+
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (!reason || reason.length > 200) {
+        res.status(400).json({ error: 'Reason is required (max 200 characters).' });
+        return;
+      }
+
+      const entryType: TaxiDeductionType =
+        body.type === 'refund' ? 'refund' : 'deduction';
+      if (body.type !== undefined && body.type !== 'deduction' && body.type !== 'refund') {
+        res.status(400).json({ error: 'Type must be "deduction" or "refund".' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const deduction: TaxiDeduction = {
+        id: `ded-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        date: body.date,
+        amount: roundCurrency(amount),
+        reason,
+        type: entryType,
+        createdAt: now,
+      };
+
+      const driver = await addTaxiDriverDeduction(id, deduction, now);
+      if (!driver) {
+        res.status(404).json({ error: 'Driver not found.' });
+        return;
+      }
+
+      res.status(201).json({ success: true, driver, deduction });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /api/taxi/drivers/:id/deductions/:deductionId
+router.delete(
+  '/taxi/drivers/:id/deductions/:deductionId',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const id = req.params.id as string;
+      const deductionId = req.params.deductionId as string;
+      const driver = await removeTaxiDriverDeduction(
+        id,
+        deductionId,
+        new Date().toISOString()
+      );
+      if (!driver) {
+        res.status(404).json({ error: 'Driver or entry not found.' });
+        return;
+      }
+      res.json({ success: true, driver });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// PUT /api/taxi/days/:date
+router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const date = req.params.date as string;
+    if (!isValidIsoDate(date)) {
+      res.status(400).json({ error: 'Invalid date. Use YYYY-MM-DD.' });
+      return;
+    }
+
+    const body = req.body as UpsertTaxiDayInput;
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    if (note.length > 500) {
+      res.status(400).json({ error: 'Note must be 500 characters or fewer.' });
+      return;
+    }
+
+    const rawDriverId =
+      typeof body.driverId === 'string' && body.driverId.trim()
+        ? body.driverId.trim()
+        : null;
+
+    const boundary =
+      body.boundary === undefined || body.boundary === null
+        ? rawDriverId
+          ? 1700
+          : 0
+        : typeof body.boundary === 'string' && body.boundary === ''
+          ? 0
+          : Number(body.boundary);
+
+    if (!Number.isFinite(boundary) || boundary < 0) {
+      res.status(400).json({ error: 'Boundary income must be 0 or greater.' });
+      return;
+    }
+
+    const expectedBoundary =
+      body.expectedBoundary === undefined || body.expectedBoundary === null
+        ? rawDriverId
+          ? 1700
+          : 0
+        : typeof body.expectedBoundary === 'string' && body.expectedBoundary === ''
+          ? 0
+          : Number(body.expectedBoundary);
+
+    if (!Number.isFinite(expectedBoundary) || expectedBoundary < 0) {
+      res.status(400).json({ error: 'Target boundary must be 0 or greater.' });
+      return;
+    }
+
+    const cashbond =
+      body.cashbond === undefined || body.cashbond === null
+        ? rawDriverId
+          ? 100
+          : 0
+        : Number(body.cashbond);
+
+    if (!Number.isFinite(cashbond) || cashbond < 0) {
+      res.status(400).json({ error: 'Cashbond must be 0 or greater.' });
+      return;
+    }
+
+    const shortSettled = Boolean(body.shortSettled);
+    const now = new Date().toISOString();
+
+    if (isWednesdayIso(date)) {
+      if (rawDriverId !== null || boundary > 0 || cashbond > 0) {
+        res.status(400).json({
+          error: 'Wednesdays are blocked out. Only notes can be saved on Wednesdays.',
+        });
+        return;
+      }
+      if (!note) {
+        await deleteTaxiDay(date);
+        res.json({ success: true, day: null });
+        return;
+      }
+      const wedEntry: TaxiDayEntry = {
+        date,
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note,
+        updatedAt: now,
+      };
+      await upsertTaxiDay(wedEntry);
+      res.json({ success: true, day: wedEntry });
+      return;
+    }
+
+    if (cashbond > 0 && !rawDriverId) {
+      res.status(400).json({ error: 'Assign a driver before recording cashbond.' });
+      return;
+    }
+
+    let driverName: string | null = null;
+    if (rawDriverId) {
+      const driver = await getTaxiDriverById(rawDriverId);
+      if (!driver) {
+        res.status(404).json({ error: 'Selected driver not found.' });
+        return;
+      }
+      driverName = driver.name;
+    }
+
+    if (rawDriverId === null && boundary === 0 && cashbond === 0 && !note) {
+      await deleteTaxiDay(date);
+      res.json({ success: true, day: null });
+      return;
+    }
+
+    const day: TaxiDayEntry = {
+      date,
+      driverId: rawDriverId,
+      driverName,
+      boundary: roundCurrency(boundary),
+      expectedBoundary: rawDriverId ? roundCurrency(expectedBoundary) : 0,
+      shortSettled: rawDriverId ? shortSettled : false,
+      cashbond: roundCurrency(cashbond),
+      note,
+      updatedAt: now,
+    };
+
+    await upsertTaxiDay(day);
+    res.json({ success: true, day });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/taxi/expenses
+router.post('/taxi/expenses', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const body = req.body as CreateTaxiExpenseInput;
+
+    if (typeof body.date !== 'string' || !isValidIsoDate(body.date)) {
+      res.status(400).json({ error: 'Valid expense date (YYYY-MM-DD) is required.' });
+      return;
+    }
+
+    if (!VALID_EXPENSE_CATEGORIES.includes(body.category)) {
+      res.status(400).json({ error: 'Select a valid expense category.' });
+      return;
+    }
+
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      res.status(400).json({ error: 'Expense amount must be greater than 0.' });
+      return;
+    }
+
+    const description = typeof body.description === 'string' ? body.description.trim() : '';
+    if (!description || description.length > 200) {
+      res.status(400).json({ error: 'Description is required (max 200 characters).' });
+      return;
+    }
+
+    const expense: TaxiExpense = {
+      id: `exp-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      date: body.date,
+      category: body.category,
+      amount: roundCurrency(amount),
+      description,
+      createdAt: new Date().toISOString(),
+    };
+
+    await insertTaxiExpense(expense);
+    res.status(201).json({ success: true, expense });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/taxi/expenses/:id
+router.delete('/taxi/expenses/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const deleted = await deleteTaxiExpense(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Expense not found.' });
+      return;
+    }
+    res.json({ success: true });
   } catch (err) {
     next(err);
   }
