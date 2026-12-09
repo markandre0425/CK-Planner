@@ -49,14 +49,33 @@ export interface TaxiDeduction {
   createdAt: string;
 }
 
+export type TaxiDriverColor =
+  | 'sky'
+  | 'emerald'
+  | 'violet'
+  | 'amber'
+  | 'cyan'
+  | 'fuchsia'
+  | 'teal'
+  | 'orange';
+
 export interface TaxiDriver {
   id: string;
   name: string;
   initialCashbond: number;
   cashbondCap?: number | null;
+  color?: TaxiDriverColor | null;
   deductions: TaxiDeduction[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TaxiWednesdayNote {
+  id: string;
+  driverId: string | null;
+  driverName: string;
+  text: string;
+  createdAt: string;
 }
 
 export interface TaxiDayEntry {
@@ -68,6 +87,7 @@ export interface TaxiDayEntry {
   shortSettled?: boolean;
   cashbond: number;
   note: string;
+  wednesdayNotes?: TaxiWednesdayNote[];
   updatedAt: string;
 }
 

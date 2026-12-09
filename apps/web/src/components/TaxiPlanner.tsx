@@ -26,6 +26,7 @@ import {
 import { TaxiDriverDropdown } from './TaxiDriverDropdown.js';
 import { TaxiDayModal } from './TaxiDayModal.js';
 import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
+import { getDriverColor } from '../utils/taxiDriverColors.js';
 
 interface TaxiPlannerProps {
   readOnly?: boolean;
@@ -58,7 +59,9 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
 
   useEffect(() => {
     if (readOnly) {
-      setEditingDateIso(null);
+      setEditingDateIso((currentIso) =>
+        currentIso && isWednesdayIso(currentIso) ? currentIso : null
+      );
       setIsEditingDefaultBoundary(false);
     }
   }, [readOnly]);
@@ -390,6 +393,8 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                 const dayShort = entry ? getDayBoundaryShort(entry) : 0;
                 const isWednesday = isWednesdayIso(dayIso);
                 const isTodayDate = dayIso === todayIso;
+                const isCellInteractive = !readOnly || isWednesday;
+                const wednesdayNotes = entry?.wednesdayNotes ?? [];
                 const isDimmedByFilter =
                   !isWednesday &&
                   selectedDriverId !== 'all' &&
@@ -406,24 +411,24 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                   <button
                     key={dayIso}
                     type="button"
-                    disabled={readOnly}
+                    disabled={!isCellInteractive}
                     onClick={() => {
-                      if (!readOnly) {
+                      if (isCellInteractive) {
                         setEditingDateIso(dayIso);
                       }
                     }}
                     aria-label={
-                      readOnly
+                      isWednesday
+                        ? `${format(dayItem, 'MMMM d, yyyy')} (Wednesday blocked, view or add notes)`
+                        : readOnly
                         ? format(dayItem, 'MMMM d, yyyy')
-                        : isWednesday
-                        ? `${format(dayItem, 'MMMM d, yyyy')} (Wednesday blocked, edit note)`
                         : `Edit taxi log for ${format(dayItem, 'MMMM d, yyyy')}`
                     }
                     className={`group text-left min-h-[94px] md:min-h-[108px] p-2 rounded-lg border transition-colors flex flex-col justify-between ${
-                      readOnly ? 'cursor-default' : ''
+                      !isCellInteractive ? 'cursor-default' : ''
                     } ${
                       isWednesday
-                        ? `bg-rose-950/20 border-rose-500/25 ${readOnly ? '' : 'hover:border-rose-500/50'}`
+                        ? 'bg-rose-950/20 border-rose-500/25 hover:border-rose-500/50'
                         : hasContent
                         ? `bg-zinc-900/90 border-zinc-700/80 ${readOnly ? '' : 'hover:border-zinc-600'}`
                         : `bg-zinc-950/60 border-zinc-800/60 ${readOnly ? '' : 'hover:border-zinc-700 hover:bg-zinc-900/40'}`
@@ -459,24 +464,46 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                     </div>
 
                     {isWednesday ? (
-                      !readOnly ? (
-                        <div className="mt-1.5 w-full space-y-1">
-                          {dayExpensesTotal > 0 && (
-                            <div className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
-                              -{formatPhp(dayExpensesTotal)} exp
+                      <div className="mt-1.5 w-full space-y-1">
+                        {!readOnly && dayExpensesTotal > 0 && (
+                          <div className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
+                            -{formatPhp(dayExpensesTotal)} exp
+                          </div>
+                        )}
+                        {wednesdayNotes.slice(0, 2).map((noteItem) => {
+                          const noteTheme = getDriverColor(noteItem.driverId, drivers);
+                          return (
+                            <div
+                              key={noteItem.id}
+                              className={`px-1.5 py-0.5 rounded border text-[10px] leading-snug truncate flex items-center gap-1 ${noteTheme.noteCard}`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${noteTheme.dot}`}
+                                aria-hidden="true"
+                              />
+                              <span className="font-semibold shrink-0">{noteItem.driverName}:</span>
+                              <span className="truncate">{noteItem.text}</span>
                             </div>
-                          )}
-                          {entry?.note ? (
-                            <div className="px-1.5 py-1 rounded bg-zinc-950/70 border border-rose-500/20 text-[11px] text-zinc-300 line-clamp-2 leading-snug">
-                              {entry.note}
-                            </div>
-                          ) : dayExpensesTotal === 0 ? (
+                          );
+                        })}
+                        {wednesdayNotes.length > 2 && (
+                          <div className="text-[10px] text-zinc-400 font-medium px-1">
+                            +{wednesdayNotes.length - 2} more
+                          </div>
+                        )}
+                        {entry?.note && (
+                          <div className="px-1.5 py-1 rounded bg-zinc-950/70 border border-rose-500/20 text-[11px] text-zinc-300 line-clamp-2 leading-snug">
+                            {entry.note}
+                          </div>
+                        )}
+                        {wednesdayNotes.length === 0 &&
+                          !entry?.note &&
+                          (readOnly || dayExpensesTotal === 0) && (
                             <span className="text-[10px] text-rose-400/50 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                               + note
                             </span>
-                          ) : null}
-                        </div>
-                      ) : null
+                          )}
+                      </div>
                     ) : (
                       <div
                         className={`space-y-1 mt-1.5 w-full ${
@@ -488,8 +515,18 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                         ) : (
                           <>
                             {entry?.driverName && (
-                              <div className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-200 text-[11px] font-medium truncate">
-                                {entry.driverName}
+                              <div
+                                className={`px-1.5 py-0.5 rounded border text-[11px] font-medium truncate flex items-center gap-1 ${
+                                  getDriverColor(entry.driverId, drivers).badge
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    getDriverColor(entry.driverId, drivers).dot
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate">{entry.driverName}</span>
                               </div>
                             )}
 
@@ -547,10 +584,11 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         </div>
       </div>
 
-      {!readOnly && editingDateIso !== null && (
+      {editingDateIso !== null && (!readOnly || isWednesdayIso(editingDateIso)) && (
         <TaxiDayModal
           key={editingDateIso}
           isOpen
+          readOnly={readOnly}
           dateIso={editingDateIso}
           existingEntry={daysByDate.get(editingDateIso) ?? null}
           drivers={drivers}

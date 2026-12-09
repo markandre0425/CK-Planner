@@ -56111,6 +56111,23 @@ var import_mongodb = __toESM(require_lib6());
 
 // src/taxiUtils.ts
 var DEFAULT_TAXI_BOUNDARY = 1700;
+var VALID_TAXI_DRIVER_COLORS = [
+  "sky",
+  "emerald",
+  "violet",
+  "amber",
+  "cyan",
+  "fuchsia",
+  "teal",
+  "orange"
+];
+function parseTaxiDriverColor(rawInput) {
+  if (typeof rawInput !== "string") {
+    return "invalid";
+  }
+  const normalizedColor = rawInput.trim().toLowerCase();
+  return VALID_TAXI_DRIVER_COLORS.includes(normalizedColor) ? normalizedColor : "invalid";
+}
 var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function roundCurrency(amount) {
   return Math.round(amount * 100) / 100;
@@ -56142,17 +56159,41 @@ function isWednesdayIso(date) {
   return dt !== null && dt.getUTCDay() === 3;
 }
 function buildPublicTaxiState(drivers, days) {
-  const publicDays = days.filter((entry) => !isWednesdayIso(entry.date) && Boolean(entry.driverId)).map((entry) => ({
-    date: entry.date,
-    driverId: entry.driverId,
-    driverName: entry.driverName,
-    boundary: 0,
-    expectedBoundary: 0,
-    shortSettled: false,
-    cashbond: entry.cashbond,
-    note: "",
-    updatedAt: entry.updatedAt
-  }));
+  const publicDays = [];
+  for (const entry of days) {
+    if (isWednesdayIso(entry.date)) {
+      const wednesdayNotes = entry.wednesdayNotes ?? [];
+      if (wednesdayNotes.length > 0 || Boolean(entry.note)) {
+        publicDays.push({
+          date: entry.date,
+          driverId: null,
+          driverName: null,
+          boundary: 0,
+          expectedBoundary: 0,
+          shortSettled: false,
+          cashbond: 0,
+          note: entry.note || "",
+          wednesdayNotes,
+          updatedAt: entry.updatedAt
+        });
+      }
+      continue;
+    }
+    if (entry.driverId) {
+      publicDays.push({
+        date: entry.date,
+        driverId: entry.driverId,
+        driverName: entry.driverName,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: entry.cashbond,
+        note: "",
+        wednesdayNotes: [],
+        updatedAt: entry.updatedAt
+      });
+    }
+  }
   return { drivers, days: publicDays };
 }
 
@@ -56172,6 +56213,7 @@ function toTaxiDriver(doc) {
     ...rest,
     initialCashbond: rest.initialCashbond ?? 0,
     cashbondCap: rest.cashbondCap ?? null,
+    color: rest.color ?? null,
     deductions: (rest.deductions ?? []).map((item) => ({
       ...item,
       type: item.type ?? "deduction"
@@ -56193,6 +56235,7 @@ function toTaxiDay(doc) {
     shortSettled: Boolean(rest.shortSettled),
     cashbond: rest.cashbond ?? 0,
     note: rest.note ?? "",
+    wednesdayNotes: rest.wednesdayNotes ?? [],
     updatedAt: rest.updatedAt
   };
 }
@@ -56320,14 +56363,91 @@ async function removeTaxiDriverDeduction(driverId, deductionId, updatedAt) {
   );
   return updated ? toTaxiDriver(updated) : null;
 }
+async function updateTaxiDriverColor(driverId, color, allowOverwrite, updatedAt) {
+  const driversCollection = await getTaxiDriversCollection();
+  const filter = allowOverwrite ? { _id: driverId } : {
+    _id: driverId,
+    $or: [{ color: null }, { color: { $exists: false } }]
+  };
+  const updated = await driversCollection.findOneAndUpdate(
+    filter,
+    { $set: { color, updatedAt } },
+    { returnDocument: "after" }
+  );
+  if (updated) {
+    return { status: "updated", driver: toTaxiDriver(updated) };
+  }
+  const existingDriver = await driversCollection.findOne({ _id: driverId });
+  if (!existingDriver) {
+    return { status: "not_found" };
+  }
+  return { status: "locked" };
+}
 async function getAllTaxiDays() {
   const col = await getTaxiDaysCollection();
   const docs = await col.find({}).sort({ _id: 1 }).toArray();
   return docs.map(toTaxiDay);
 }
+async function getTaxiDayByDate(date) {
+  const daysCollection = await getTaxiDaysCollection();
+  const doc = await daysCollection.findOne({ _id: date });
+  return doc ? toTaxiDay(doc) : null;
+}
 async function upsertTaxiDay(entry) {
   const col = await getTaxiDaysCollection();
   await col.replaceOne({ _id: entry.date }, toTaxiDayDoc(entry), { upsert: true });
+}
+async function addTaxiWednesdayNote(date, wednesdayNote, updatedAt) {
+  const daysCollection = await getTaxiDaysCollection();
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date },
+    {
+      $push: { wednesdayNotes: wednesdayNote },
+      $set: { updatedAt },
+      $setOnInsert: {
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note: ""
+      }
+    },
+    { upsert: true, returnDocument: "after" }
+  );
+  if (!updated) {
+    return {
+      date,
+      driverId: null,
+      driverName: null,
+      boundary: 0,
+      expectedBoundary: 0,
+      shortSettled: false,
+      cashbond: 0,
+      note: "",
+      wednesdayNotes: [wednesdayNote],
+      updatedAt
+    };
+  }
+  return toTaxiDay(updated);
+}
+async function removeTaxiWednesdayNote(date, noteId, updatedAt) {
+  const daysCollection = await getTaxiDaysCollection();
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date, "wednesdayNotes.id": noteId },
+    { $pull: { wednesdayNotes: { id: noteId } }, $set: { updatedAt } },
+    { returnDocument: "after" }
+  );
+  if (!updated) {
+    return { found: false, day: null };
+  }
+  const hasNotes = Boolean(updated.note) || (updated.wednesdayNotes?.length ?? 0) > 0;
+  if (!hasNotes) {
+    await daysCollection.deleteOne({ _id: date });
+    return { found: true, day: null };
+  }
+  return { found: true, day: toTaxiDay(updated) };
 }
 async function deleteTaxiDay(date) {
   const col = await getTaxiDaysCollection();
@@ -56605,6 +56725,112 @@ router.get("/taxi/public", requireViewer, async (_req, res, next) => {
     next(err);
   }
 });
+router.post(
+  "/taxi/wednesday/:date/notes",
+  requireViewer,
+  async (req, res, next) => {
+    try {
+      const date = req.params.date;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: "Wednesday notes can only be added on Wednesdays." });
+        return;
+      }
+      const body = req.body;
+      const noteText = typeof body?.text === "string" ? body.text.trim() : "";
+      if (!noteText || noteText.length > 500) {
+        res.status(400).json({ error: "Note text is required (max 500 characters)." });
+        return;
+      }
+      const session = getAuthenticatedSession(req);
+      const rawDriverId = typeof body?.driverId === "string" && body.driverId.trim() ? body.driverId.trim() : null;
+      let authorDriverName = "Admin";
+      if (rawDriverId) {
+        const driver = await getTaxiDriverById(rawDriverId);
+        if (!driver) {
+          res.status(404).json({ error: "Selected driver not found." });
+          return;
+        }
+        authorDriverName = driver.name;
+      } else if (session?.r !== "admin") {
+        res.status(400).json({ error: "Select your driver name." });
+        return;
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const wednesdayNote = {
+        id: `wnote-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+        driverId: rawDriverId,
+        driverName: authorDriverName,
+        text: noteText,
+        createdAt: now
+      };
+      const day = await addTaxiWednesdayNote(date, wednesdayNote, now);
+      res.status(201).json({ success: true, day, note: wednesdayNote });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.delete(
+  "/taxi/wednesday/:date/notes/:noteId",
+  requireViewer,
+  async (req, res, next) => {
+    try {
+      const date = req.params.date;
+      const noteId = req.params.noteId;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: "Wednesday notes can only be removed on Wednesdays." });
+        return;
+      }
+      const deleteOutcome = await removeTaxiWednesdayNote(
+        date,
+        noteId,
+        (/* @__PURE__ */ new Date()).toISOString()
+      );
+      if (!deleteOutcome.found) {
+        res.status(404).json({ error: "Wednesday note not found." });
+        return;
+      }
+      res.json({ success: true, day: deleteOutcome.day });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.patch(
+  "/taxi/drivers/:id/color",
+  requireViewer,
+  async (req, res, next) => {
+    try {
+      const driverId = req.params.id;
+      const parsedColor = parseTaxiDriverColor(req.body?.color);
+      if (parsedColor === "invalid") {
+        res.status(400).json({ error: "Invalid driver color selected." });
+        return;
+      }
+      const session = getAuthenticatedSession(req);
+      const isAdminSession = session?.r === "admin";
+      const colorOutcome = await updateTaxiDriverColor(
+        driverId,
+        parsedColor,
+        isAdminSession,
+        (/* @__PURE__ */ new Date()).toISOString()
+      );
+      if (colorOutcome.status === "not_found") {
+        res.status(404).json({ error: "Driver not found." });
+        return;
+      }
+      if (colorOutcome.status === "locked") {
+        res.status(403).json({
+          error: "Color is already chosen for this driver. Only an admin can change it."
+        });
+        return;
+      }
+      res.json({ success: true, driver: colorOutcome.driver });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 router.use(requireAdmin);
 router.get("/platforms", (_req, res) => {
   res.json({ platforms: VALID_PLATFORMS });
@@ -56991,7 +57217,9 @@ router.put("/taxi/days/:date", async (req, res, next) => {
         });
         return;
       }
-      if (!note) {
+      const existingWed = await getTaxiDayByDate(date);
+      const existingWedNotes = existingWed?.wednesdayNotes ?? [];
+      if (!note && existingWedNotes.length === 0) {
         await deleteTaxiDay(date);
         res.json({ success: true, day: null });
         return;
@@ -57005,6 +57233,7 @@ router.put("/taxi/days/:date", async (req, res, next) => {
         shortSettled: false,
         cashbond: 0,
         note,
+        wednesdayNotes: existingWedNotes,
         updatedAt: now
       };
       await upsertTaxiDay(wedEntry);

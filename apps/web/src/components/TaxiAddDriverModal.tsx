@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { createTaxiDriver, UnauthorizedError } from '../api.js';
 
@@ -22,6 +22,7 @@ export const TaxiAddDriverModal: React.FC<TaxiAddDriverModalProps> = ({
   const [cashbondCap, setCashbondCap] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -32,15 +33,40 @@ export const TaxiAddDriverModal: React.FC<TaxiAddDriverModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSaving) {
-        onClose();
+    const dialogElement = dialogRef.current;
+    if (!isOpen || !dialogElement) return;
+    if (!dialogElement.open) {
+      dialogElement.showModal();
+    }
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+
+    const isOutsideDialog = (event: PointerEvent) => {
+      const bounds = dialogElement.getBoundingClientRect();
+      return (
+        event.clientX < bounds.left ||
+        event.clientX > bounds.right ||
+        event.clientY < bounds.top ||
+        event.clientY > bounds.bottom
+      );
+    };
+
+    let pressedOutside = false;
+    const handlePointerDown = (event: PointerEvent) => {
+      pressedOutside = isOutsideDialog(event);
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      if (!isSaving && pressedOutside && isOutsideDialog(event)) {
+        dialogElement.close();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSaving, onClose]);
+
+    dialogElement.addEventListener('pointerdown', handlePointerDown);
+    dialogElement.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      dialogElement.removeEventListener('pointerdown', handlePointerDown);
+      dialogElement.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [isOpen, isSaving]);
 
   if (!isOpen) {
     return null;
@@ -89,20 +115,18 @@ export const TaxiAddDriverModal: React.FC<TaxiAddDriverModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !isSaving) {
-          onClose();
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="taxi-add-driver-modal-title"
+      {...({ closedby: isSaving ? 'none' : 'any' } as Record<string, string>)}
+      onCancel={(event) => {
+        if (isSaving) {
+          event.preventDefault();
         }
       }}
+      onClose={onClose}
+      className="w-[calc(100%-1.5rem)] sm:w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl p-0 text-zinc-100 m-auto"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="taxi-add-driver-modal-title"
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl"
-      >
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-zinc-800">
           <h2
             id="taxi-add-driver-modal-title"
@@ -234,7 +258,6 @@ export const TaxiAddDriverModal: React.FC<TaxiAddDriverModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </dialog>
   );
 };

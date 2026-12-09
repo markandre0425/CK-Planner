@@ -32,6 +32,17 @@ body {
   outline-offset: 2px;
 }
 
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 /* Mobile (< 640px): prevent iOS Safari focus zoom on inputs and respect notch safe-area */
 @media (max-width: 639px) {
   body {

@@ -6,7 +6,9 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Lock,
   MinusCircle,
+  Palette,
   Pencil,
   Trash2,
   X,
@@ -19,6 +21,8 @@ import {
   updateTaxiDriverCashbond,
   UnauthorizedError,
 } from '../api.js';
+import { getDriverColor } from '../utils/taxiDriverColors.js';
+import { TaxiDriverColorModal } from './TaxiDriverColorModal.js';
 
 export function formatPhp(amount: number): string {
   const formatted = Math.abs(amount).toLocaleString('en-PH', {
@@ -135,6 +139,10 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
 
   const [settlingDriverId, setSettlingDriverId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [colorPickerDriverId, setColorPickerDriverId] = useState<string | null>(null);
+  const colorPickerDriver = colorPickerDriverId
+    ? drivers.find((driverItem) => driverItem.id === colorPickerDriverId) ?? null
+    : null;
 
   const monthPrefix = format(displayMonth, 'yyyy-MM');
   const monthLabel = format(displayMonth, 'MMM');
@@ -568,6 +576,8 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
             const isSettling = settlingDriverId === driver.id;
             const hasPublicHistory =
               driver.deductions.length > 0 && selectedDriverId === 'all';
+            const canPickColor = readOnly && !driver.color;
+            const showLockedColorChip = readOnly && Boolean(driver.color);
             const showHistory =
               driver.deductions.length > 0 &&
               (selectedDriverId !== 'all' || openHistoryId === driver.id);
@@ -587,6 +597,10 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${getDriverColor(driver.id, drivers).dot}`}
+                        aria-hidden="true"
+                      />
                       <h3 className="text-sm font-semibold text-zinc-100 truncate">
                         {driver.name}
                       </h3>
@@ -660,7 +674,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                   </div>
                 )}
 
-                {(!readOnly || hasPublicHistory) && (
+                {(!readOnly || hasPublicHistory || canPickColor || showLockedColorChip) && (
                   <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-zinc-800/60">
                     {!readOnly ? (
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -700,7 +714,33 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                           <Pencil className="w-3 h-3" aria-hidden="true" />
                           <span>{isEditingBond ? 'Close' : 'Edit Bond'}</span>
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setColorPickerDriverId(driver.id)}
+                          className="px-2 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition-colors inline-flex items-center gap-1"
+                        >
+                          <Palette className="w-3 h-3" aria-hidden="true" />
+                          <span>Color</span>
+                        </button>
                       </div>
+                    ) : canPickColor ? (
+                      <button
+                        type="button"
+                        onClick={() => setColorPickerDriverId(driver.id)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 transition-colors inline-flex items-center gap-1"
+                      >
+                        <Palette className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Choose Color</span>
+                      </button>
+                    ) : showLockedColorChip ? (
+                      <span
+                        title="Only the admin can change a driver's color once chosen"
+                        className="px-2 py-1 rounded-md bg-zinc-900/70 border border-zinc-800 text-[11px] text-zinc-400 inline-flex items-center gap-1"
+                      >
+                        <Lock className="w-3 h-3" aria-hidden="true" />
+                        <span>Color locked</span>
+                      </span>
                     ) : (
                       <span />
                     )}
@@ -962,6 +1002,14 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
           })}
         </div>
       )}
+
+      <TaxiDriverColorModal
+        driver={colorPickerDriver}
+        isAdmin={!readOnly}
+        onClose={() => setColorPickerDriverId(null)}
+        onSaved={onStateChanged}
+        onUnauthorized={onUnauthorized}
+      />
     </div>
   );
 };

@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, Trash2, Users } from 'lucide-react';
 import { TaxiDriver } from '../types.js';
 import { createTaxiDriver, deleteTaxiDriver, UnauthorizedError } from '../api.js';
 import { formatPhp } from './TaxiCashbondPanel.js';
+import { getDriverColor } from '../utils/taxiDriverColors.js';
 
 interface TaxiDriverDropdownProps {
   readOnly?: boolean;
@@ -33,6 +34,7 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -137,13 +139,19 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
           setConfirmDeleteId(null);
           setIsOpen((prev) => !prev);
         }}
-        aria-haspopup="listbox"
         aria-expanded={isOpen}
+        aria-controls={panelId}
         className="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 transition-colors flex items-center justify-between gap-2"
       >
         <span className="flex items-center gap-1.5 truncate">
           <Users className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
           <span className="text-zinc-400">Driver:</span>
+          {activeDriver && (
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${getDriverColor(activeDriver.id, drivers).dot}`}
+              aria-hidden="true"
+            />
+          )}
           <span className="truncate text-zinc-100">
             {activeDriver ? activeDriver.name : 'All Drivers'}
           </span>
@@ -157,7 +165,10 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-1.5 w-full sm:w-80 bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl z-30 p-2.5 space-y-2">
+        <div
+          id={panelId}
+          className="absolute right-0 mt-1.5 w-full sm:w-80 bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl z-30 p-2.5 space-y-2"
+        >
           {/* Filter Options */}
           <div className="max-h-56 overflow-y-auto space-y-1">
             <button
@@ -198,7 +209,13 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
                     }}
                     className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 text-xs"
                   >
-                    <span className="truncate font-medium">{driver.name}</span>
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${getDriverColor(driver.id, drivers).dot}`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate font-medium">{driver.name}</span>
+                    </span>
                     <span className="text-[11px] text-amber-300/90 tabular-nums shrink-0">
                       {formatPhp(balance)}
                     </span>

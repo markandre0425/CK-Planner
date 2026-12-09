@@ -18,6 +18,7 @@ import {
   isValidIsoDate,
   isWednesdayIso,
   parseDefaultBoundary,
+  parseTaxiDriverColor,
 } from './taxiUtils.js';
 
 const mockBookings: Booking[] = [
@@ -248,16 +249,25 @@ assert.equal(parseDefaultBoundary('abc'), 'invalid');
 const publicProjection = buildPublicTaxiState([cappedDriverWithRefund], [
   ...shortDays,
   {
-    date: '2026-12-09', // Wednesday
+    date: '2026-12-09', // Wednesday with staff & admin notes
     driverId: null,
     driverName: null,
     boundary: 0,
     cashbond: 0,
-    note: 'Secret oil change note',
+    note: 'Oil change reminder',
+    wednesdayNotes: [
+      {
+        id: 'wnote-1',
+        driverId: 'drv-1',
+        driverName: 'Juan Dela Cruz',
+        text: 'Front tire alignment check',
+        createdAt: '2026-12-09T02:00:00.000Z',
+      },
+    ],
     updatedAt: '',
   },
   {
-    date: '2026-12-10', // Unassigned
+    date: '2026-12-10', // Unassigned non-Wednesday (must remain excluded)
     driverId: null,
     driverName: null,
     boundary: 999,
@@ -265,11 +275,25 @@ const publicProjection = buildPublicTaxiState([cappedDriverWithRefund], [
     note: 'Private note',
     updatedAt: '',
   },
+  {
+    date: '2026-12-16', // Empty Wednesday (must remain excluded)
+    driverId: null,
+    driverName: null,
+    boundary: 0,
+    cashbond: 0,
+    note: '',
+    updatedAt: '',
+  },
 ]);
 assert.equal(publicProjection.drivers.length, 1);
 assert.equal(publicProjection.drivers[0].deductions.length, 2);
-// ShortDays had 1 Wednesday + 4 assigned + 2 short entries = 6 assigned non-Wednesday entries
-assert.equal(publicProjection.days.length, 6);
+// ShortDays had 1 Wednesday with legacy note ('Coding') + 4 assigned + 2 short entries, plus Dec 9 Wednesday = 8 entries
+assert.equal(publicProjection.days.length, 8);
+const dec2Public = publicProjection.days.find((entry) => entry.date === '2026-12-02');
+assert.ok(dec2Public);
+assert.equal(dec2Public.driverId, null);
+assert.equal(dec2Public.cashbond, 0);
+assert.equal(dec2Public.note, 'Coding');
 const dec7Public = publicProjection.days.find((entry) => entry.date === '2026-12-07');
 assert.ok(dec7Public);
 assert.equal(dec7Public.driverName, 'Juan Dela Cruz');
@@ -278,9 +302,21 @@ assert.equal(dec7Public.boundary, 0);
 assert.equal(dec7Public.expectedBoundary, 0);
 assert.equal(dec7Public.shortSettled, false);
 assert.equal(dec7Public.note, '');
+const dec9Public = publicProjection.days.find((entry) => entry.date === '2026-12-09');
+assert.ok(dec9Public);
+assert.equal(dec9Public.wednesdayNotes?.length, 1);
+assert.equal(dec9Public.wednesdayNotes?.[0].driverId, 'drv-1');
+assert.equal(dec9Public.note, 'Oil change reminder');
 assert.equal(
-  publicProjection.days.some((entry) => entry.date === '2026-12-09' || entry.date === '2026-12-10'),
+  publicProjection.days.some((entry) => entry.date === '2026-12-10' || entry.date === '2026-12-16'),
   false
 );
+
+assert.equal(parseTaxiDriverColor('sky'), 'sky');
+assert.equal(parseTaxiDriverColor(' Orange '), 'orange');
+assert.equal(parseTaxiDriverColor('rose'), 'invalid');
+assert.equal(parseTaxiDriverColor(''), 'invalid');
+assert.equal(parseTaxiDriverColor(null), 'invalid');
+assert.equal(parseTaxiDriverColor(123), 'invalid');
 
 console.log('--- All Conflict, Auth & Taxi Assertions Passed ---');

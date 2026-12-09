@@ -1,6 +1,25 @@
-import { TaxiDayEntry, TaxiDriver, TaxiExpense } from './types.js';
+import { TaxiDayEntry, TaxiDriver, TaxiDriverColor, TaxiExpense } from './types.js';
 
 export const DEFAULT_TAXI_BOUNDARY = 1700;
+
+export const VALID_TAXI_DRIVER_COLORS: readonly TaxiDriverColor[] = [
+  'sky',
+  'emerald',
+  'violet',
+  'amber',
+  'cyan',
+  'fuchsia',
+  'teal',
+  'orange',
+];
+
+export function parseTaxiDriverColor(rawInput: unknown): TaxiDriverColor | 'invalid' {
+  if (typeof rawInput !== 'string') {
+    return 'invalid';
+  }
+  const normalizedColor = rawInput.trim().toLowerCase() as TaxiDriverColor;
+  return VALID_TAXI_DRIVER_COLORS.includes(normalizedColor) ? normalizedColor : 'invalid';
+}
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -188,19 +207,43 @@ export function buildPublicTaxiState(
   drivers: TaxiDriver[],
   days: TaxiDayEntry[]
 ): PublicTaxiState {
-  const publicDays: TaxiDayEntry[] = days
-    .filter((entry) => !isWednesdayIso(entry.date) && Boolean(entry.driverId))
-    .map((entry) => ({
-      date: entry.date,
-      driverId: entry.driverId,
-      driverName: entry.driverName,
-      boundary: 0,
-      expectedBoundary: 0,
-      shortSettled: false,
-      cashbond: entry.cashbond,
-      note: '',
-      updatedAt: entry.updatedAt,
-    }));
+  const publicDays: TaxiDayEntry[] = [];
+
+  for (const entry of days) {
+    if (isWednesdayIso(entry.date)) {
+      const wednesdayNotes = entry.wednesdayNotes ?? [];
+      if (wednesdayNotes.length > 0 || Boolean(entry.note)) {
+        publicDays.push({
+          date: entry.date,
+          driverId: null,
+          driverName: null,
+          boundary: 0,
+          expectedBoundary: 0,
+          shortSettled: false,
+          cashbond: 0,
+          note: entry.note || '',
+          wednesdayNotes,
+          updatedAt: entry.updatedAt,
+        });
+      }
+      continue;
+    }
+
+    if (entry.driverId) {
+      publicDays.push({
+        date: entry.date,
+        driverId: entry.driverId,
+        driverName: entry.driverName,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: entry.cashbond,
+        note: '',
+        wednesdayNotes: [],
+        updatedAt: entry.updatedAt,
+      });
+    }
+  }
 
   return { drivers, days: publicDays };
 }

@@ -13,6 +13,7 @@ import {
   TaxiDriver,
   TaxiExpense,
   TaxiExpenseCategory,
+  TaxiWednesdayNote,
   UpdateBookingInput,
   UpdateTaxiSettingsInput,
   UpsertTaxiDayInput,
@@ -28,11 +29,15 @@ import {
   insertTaxiDriver,
   deleteTaxiDriver,
   updateTaxiDriverBondSettings,
+  updateTaxiDriverColor,
   addTaxiDriverDeduction,
   removeTaxiDriverDeduction,
   getAllTaxiDays,
+  getTaxiDayByDate,
   upsertTaxiDay,
   deleteTaxiDay,
+  addTaxiWednesdayNote,
+  removeTaxiWednesdayNote,
   getAllTaxiExpenses,
   insertTaxiExpense,
   deleteTaxiExpense,
@@ -45,6 +50,7 @@ import {
   isValidIsoDate,
   isWednesdayIso,
   parseDefaultBoundary,
+  parseTaxiDriverColor,
 } from './taxiUtils.js';
 import {
   authenticateCredentials,
@@ -118,7 +124,7 @@ router.post('/auth/logout', (_req: Request, res: Response): void => {
   res.json({ authenticated: false });
 });
 
-// GET /api/taxi/public (viewer/staff read-only: driver names, cashbond balances, deduction/refund history, dates driven)
+// GET /api/taxi/public (viewer/staff read-only: driver names, cashbond balances, deduction/refund history, dates driven, Wednesday notes)
 router.get('/taxi/public', requireViewer, async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const [drivers, days] = await Promise.all([
@@ -130,6 +136,130 @@ router.get('/taxi/public', requireViewer, async (_req: Request, res: Response, n
     next(err);
   }
 });
+
+// POST /api/taxi/wednesday/:date/notes (accessible to both admin and staff/viewer)
+router.post(
+  '/taxi/wednesday/:date/notes',
+  requireViewer,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const date = req.params.date as string;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: 'Wednesday notes can only be added on Wednesdays.' });
+        return;
+      }
+
+      const body = req.body as { driverId?: unknown; text?: unknown };
+      const noteText = typeof body?.text === 'string' ? body.text.trim() : '';
+      if (!noteText || noteText.length > 500) {
+        res.status(400).json({ error: 'Note text is required (max 500 characters).' });
+        return;
+      }
+
+      const session = getAuthenticatedSession(req);
+      const rawDriverId =
+        typeof body?.driverId === 'string' && body.driverId.trim()
+          ? body.driverId.trim()
+          : null;
+
+      let authorDriverName = 'Admin';
+      if (rawDriverId) {
+        const driver = await getTaxiDriverById(rawDriverId);
+        if (!driver) {
+          res.status(404).json({ error: 'Selected driver not found.' });
+          return;
+        }
+        authorDriverName = driver.name;
+      } else if (session?.r !== 'admin') {
+        res.status(400).json({ error: 'Select your driver name.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const wednesdayNote: TaxiWednesdayNote = {
+        id: `wnote-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        driverId: rawDriverId,
+        driverName: authorDriverName,
+        text: noteText,
+        createdAt: now,
+      };
+
+      const day = await addTaxiWednesdayNote(date, wednesdayNote, now);
+      res.status(201).json({ success: true, day, note: wednesdayNote });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /api/taxi/wednesday/:date/notes/:noteId (accessible to both admin and staff/viewer)
+router.delete(
+  '/taxi/wednesday/:date/notes/:noteId',
+  requireViewer,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const date = req.params.date as string;
+      const noteId = req.params.noteId as string;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: 'Wednesday notes can only be removed on Wednesdays.' });
+        return;
+      }
+
+      const deleteOutcome = await removeTaxiWednesdayNote(
+        date,
+        noteId,
+        new Date().toISOString()
+      );
+      if (!deleteOutcome.found) {
+        res.status(404).json({ error: 'Wednesday note not found.' });
+        return;
+      }
+      res.json({ success: true, day: deleteOutcome.day });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// PATCH /api/taxi/drivers/:id/color (staff can choose once when unset; admin can change anytime)
+router.patch(
+  '/taxi/drivers/:id/color',
+  requireViewer,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const driverId = req.params.id as string;
+      const parsedColor = parseTaxiDriverColor((req.body as { color?: unknown })?.color);
+      if (parsedColor === 'invalid') {
+        res.status(400).json({ error: 'Invalid driver color selected.' });
+        return;
+      }
+
+      const session = getAuthenticatedSession(req);
+      const isAdminSession = session?.r === 'admin';
+      const colorOutcome = await updateTaxiDriverColor(
+        driverId,
+        parsedColor,
+        isAdminSession,
+        new Date().toISOString()
+      );
+
+      if (colorOutcome.status === 'not_found') {
+        res.status(404).json({ error: 'Driver not found.' });
+        return;
+      }
+      if (colorOutcome.status === 'locked') {
+        res.status(403).json({
+          error: 'Color is already chosen for this driver. Only an admin can change it.',
+        });
+        return;
+      }
+
+      res.json({ success: true, driver: colorOutcome.driver });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.use(requireAdmin);
 
@@ -638,7 +768,9 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
         });
         return;
       }
-      if (!note) {
+      const existingWed = await getTaxiDayByDate(date);
+      const existingWedNotes = existingWed?.wednesdayNotes ?? [];
+      if (!note && existingWedNotes.length === 0) {
         await deleteTaxiDay(date);
         res.json({ success: true, day: null });
         return;
@@ -652,6 +784,7 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
         shortSettled: false,
         cashbond: 0,
         note,
+        wednesdayNotes: existingWedNotes,
         updatedAt: now,
       };
       await upsertTaxiDay(wedEntry);

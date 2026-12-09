@@ -1,14 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { AlertTriangle, Ban, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Ban, Plus, Trash2, Wrench, X } from 'lucide-react';
 import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
-import { saveTaxiDay, UnauthorizedError } from '../api.js';
+import {
+  addTaxiWednesdayNote,
+  deleteTaxiWednesdayNote,
+  saveTaxiDay,
+  UnauthorizedError,
+} from '../api.js';
 import { formatPhp, isWednesdayIso } from './TaxiCashbondPanel.js';
+import { getDriverColor } from '../utils/taxiDriverColors.js';
 
 const DEFAULT_CASHBOND = 100;
 
 interface TaxiDayModalProps {
   isOpen: boolean;
+  readOnly?: boolean;
   dateIso: string | null;
   existingEntry: TaxiDayEntry | null;
   drivers: TaxiDriver[];
@@ -22,6 +29,7 @@ interface TaxiDayModalProps {
 
 export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   isOpen,
+  readOnly = false,
   dateIso,
   existingEntry,
   drivers,
@@ -58,12 +66,30 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
       : ''
   );
   const [note, setNote] = useState(existingEntry?.note ?? '');
+  const [wedNoteAuthorId, setWedNoteAuthorId] = useState<string>(() =>
+    readOnly ? (drivers.length === 1 ? drivers[0].id : '') : '__admin__'
+  );
+  const [wedNoteText, setWedNoteText] = useState('');
+  const [wedDriverTouched, setWedDriverTouched] = useState(false);
+  const [wedTextTouched, setWedTextTouched] = useState(false);
+  const [deletingWedNoteId, setDeletingWedNoteId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const driverExistsInRoster =
     !existingEntry?.driverId ||
     drivers.some((driver) => driver.id === existingEntry.driverId);
+
+  useEffect(() => {
+    if (!isOpen || !dateIso) return;
+    setWedNoteAuthorId(
+      readOnly ? (drivers.length === 1 ? drivers[0].id : '') : '__admin__'
+    );
+    setWedNoteText('');
+    setWedDriverTouched(false);
+    setWedTextTouched(false);
+  }, [isOpen, dateIso, readOnly, drivers]);
 
   useEffect(() => {
     if (!isOpen || !dateIso) return;
@@ -98,15 +124,40 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   }, [isOpen, dateIso, existingEntry, drivers, defaultBoundary]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
+    const dialogElement = dialogRef.current;
+    if (!isOpen || !dateIso || !dialogElement) return;
+    if (!dialogElement.open) {
+      dialogElement.showModal();
+    }
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+
+    const isOutsideDialog = (event: PointerEvent) => {
+      const bounds = dialogElement.getBoundingClientRect();
+      return (
+        event.clientX < bounds.left ||
+        event.clientX > bounds.right ||
+        event.clientY < bounds.top ||
+        event.clientY > bounds.bottom
+      );
+    };
+
+    let pressedOutside = false;
+    const handlePointerDown = (event: PointerEvent) => {
+      pressedOutside = isOutsideDialog(event);
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      if (!isSaving && pressedOutside && isOutsideDialog(event)) {
+        dialogElement.close();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+
+    dialogElement.addEventListener('pointerdown', handlePointerDown);
+    dialogElement.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      dialogElement.removeEventListener('pointerdown', handlePointerDown);
+      dialogElement.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [isOpen, dateIso, isSaving]);
 
   if (!isOpen || !dateIso) {
     return null;
@@ -257,21 +308,101 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     }
   };
 
+  const wednesdayNotes = existingEntry?.wednesdayNotes ?? [];
+  const driverFieldInvalid = wedDriverTouched && !wedNoteAuthorId;
+  const noteFieldInvalid = wedTextTouched && wedNoteText.trim().length === 0;
+
+  const handleAddWednesdayNote = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setErrorMsg(null);
+    setWedDriverTouched(true);
+    setWedTextTouched(true);
+
+    if (!wedNoteAuthorId) {
+      setErrorMsg('Select your driver name.');
+      return;
+    }
+
+    const trimmedNote = wedNoteText.trim();
+    if (!trimmedNote) {
+      setErrorMsg('Enter a note.');
+      return;
+    }
+
+    try {
+      setIsSaving(true);
+      await addTaxiWednesdayNote(dateIso, {
+        driverId: wedNoteAuthorId === '__admin__' ? null : wedNoteAuthorId,
+        text: trimmedNote,
+      });
+      setWedNoteText('');
+      setWedTextTouched(false);
+      await onSaved();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save Wednesday note.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteWednesdayNote = async (noteId: string) => {
+    setErrorMsg(null);
+    try {
+      setDeletingWedNoteId(noteId);
+      await deleteTaxiWednesdayNote(dateIso, noteId);
+      await onSaved();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to remove Wednesday note.');
+    } finally {
+      setDeletingWedNoteId(null);
+    }
+  };
+
+  const handleClearLegacyWedNote = async () => {
+    setErrorMsg(null);
+    try {
+      setIsSaving(true);
+      await saveTaxiDay(dateIso, {
+        driverId: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note: '',
+      });
+      await onSaved();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to clear note.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="taxi-day-modal-title"
+      {...({ closedby: isSaving ? 'none' : 'any' } as Record<string, string>)}
+      onCancel={(event) => {
+        if (isSaving) {
+          event.preventDefault();
         }
       }}
+      onClose={onClose}
+      className="w-[calc(100%-1.5rem)] sm:w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl p-0 text-zinc-100 m-auto"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="taxi-day-modal-title"
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl"
-      >
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-zinc-800">
           <div className="flex items-center gap-2 min-w-0">
             <h2
@@ -296,6 +427,209 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
           </button>
         </div>
 
+        {isWednesday ? (
+          <div className="p-4 sm:p-5 space-y-4">
+            {errorMsg && (
+              <div
+                id="taxi-wed-error-alert"
+                role="alert"
+                className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {!readOnly && dayExpenses.length > 0 && (
+              <div className="p-2.5 rounded-lg bg-rose-500/[0.06] border border-rose-500/25 space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-300">
+                  <Wrench className="w-3 h-3" aria-hidden="true" />
+                  <span>Expenses logged on this date</span>
+                </div>
+                {dayExpenses.map((exp) => (
+                  <div
+                    key={exp.id}
+                    className="flex items-center justify-between gap-2 text-xs text-zinc-300"
+                  >
+                    <span className="truncate">
+                      {exp.category}: {exp.description}
+                    </span>
+                    <span className="text-rose-400 font-medium tabular-nums shrink-0">
+                      -{formatPhp(exp.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-rose-950/30 border border-rose-500/25 text-rose-200/90 text-xs">
+              <Ban className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Every Wednesday is blocked out. Drivers and admins can add color-coded notes below.
+              </span>
+            </div>
+
+            {(wednesdayNotes.length > 0 || Boolean(existingEntry?.note)) && (
+              <div className="space-y-2 max-h-52 overflow-y-auto">
+                {wednesdayNotes.map((noteItem) => {
+                  const noteTheme = getDriverColor(noteItem.driverId, drivers);
+                  const isDeleting = deletingWedNoteId === noteItem.id;
+                  return (
+                    <div
+                      key={noteItem.id}
+                      className={`p-2.5 rounded-lg border flex items-start justify-between gap-2 ${noteTheme.noteCard}`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${noteTheme.dot}`}
+                            aria-hidden="true"
+                          />
+                          <span className={`text-xs font-semibold ${noteTheme.noteAuthor}`}>
+                            {noteItem.driverName}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-100 whitespace-pre-wrap break-words">
+                          {noteItem.text}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDeleting || isSaving}
+                        onClick={() => handleDeleteWednesdayNote(noteItem.id)}
+                        aria-label={`Remove note by ${noteItem.driverName}`}
+                        className="p-1.5 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors shrink-0 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {existingEntry?.note && (
+                  <div className="p-2.5 rounded-lg border border-zinc-700/60 bg-zinc-900/70 flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0 bg-zinc-400"
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-semibold text-zinc-300">Admin Note</span>
+                      </div>
+                      <p className="text-xs text-zinc-100 whitespace-pre-wrap break-words">
+                        {existingEntry.note}
+                      </p>
+                    </div>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={handleClearLegacyWedNote}
+                        aria-label="Clear admin note"
+                        className="p-1.5 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors shrink-0 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <form onSubmit={handleAddWednesdayNote} noValidate className="space-y-3 pt-1">
+              <div>
+                <label
+                  htmlFor="taxi-wed-driver"
+                  className="block text-xs font-medium text-zinc-300 mb-1.5"
+                >
+                  Driver (Author)
+                </label>
+                <select
+                  id="taxi-wed-driver"
+                  required
+                  value={wedNoteAuthorId}
+                  aria-invalid={driverFieldInvalid ? 'true' : 'false'}
+                  aria-describedby={driverFieldInvalid ? 'taxi-wed-error-alert' : undefined}
+                  onBlur={() => setWedDriverTouched(true)}
+                  onChange={(e) => {
+                    setWedNoteAuthorId(e.target.value);
+                    setWedDriverTouched(true);
+                  }}
+                  className={`w-full px-3 py-2 rounded-lg bg-zinc-950 border text-sm text-zinc-100 focus:outline-none ${
+                    driverFieldInvalid
+                      ? 'border-rose-500 focus:border-rose-400'
+                      : 'border-zinc-800 focus:border-emerald-500'
+                  }`}
+                >
+                  {readOnly && (
+                    <option value="" className="bg-zinc-950 text-zinc-400">
+                      Select driver...
+                    </option>
+                  )}
+                  {!readOnly && (
+                    <option value="__admin__" className="bg-zinc-950 text-zinc-200">
+                      Admin
+                    </option>
+                  )}
+                  {drivers.map((driver) => (
+                    <option
+                      key={driver.id}
+                      value={driver.id}
+                      className="bg-zinc-950 text-zinc-100"
+                    >
+                      {driver.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="taxi-wed-note-text"
+                  className="block text-xs font-medium text-zinc-300 mb-1.5"
+                >
+                  Wednesday Note
+                </label>
+                <textarea
+                  id="taxi-wed-note-text"
+                  rows={2}
+                  required
+                  maxLength={500}
+                  placeholder="e.g., Coding day — oil change, brake check"
+                  value={wedNoteText}
+                  aria-invalid={noteFieldInvalid ? 'true' : 'false'}
+                  aria-describedby={noteFieldInvalid ? 'taxi-wed-error-alert' : undefined}
+                  onBlur={() => setWedTextTouched(true)}
+                  onChange={(e) => setWedNoteText(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-lg bg-zinc-950 border text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none resize-none ${
+                    noteFieldInvalid
+                      ? 'border-rose-500 focus:border-rose-400'
+                      : 'border-zinc-800 focus:border-emerald-500'
+                  }`}
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={onClose}
+                  className="px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-4 py-2 text-xs sm:text-sm font-medium bg-zinc-100 hover:bg-white text-zinc-950 disabled:opacity-50 rounded-lg transition-colors inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{isSaving ? 'Adding...' : 'Add Note'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
           {errorMsg && (
             <div
@@ -329,15 +663,6 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
             </div>
           )}
 
-          {isWednesday ? (
-            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-rose-950/30 border border-rose-500/25 text-rose-200/90 text-xs">
-              <Ban className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                Every Wednesday is blocked out. Driver assignment and boundary/cashbond entry are disabled — you can still save a note below.
-              </span>
-            </div>
-          ) : (
-            <>
               {!driverExistsInRoster && existingEntry?.driverName && (
                 <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs">
                   Previously assigned to <span className="font-medium">{existingEntry.driverName}</span> (removed from roster). Pick a current driver or Unassigned before saving.
@@ -471,25 +796,19 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
                   className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 disabled:opacity-45 disabled:cursor-not-allowed tabular-nums"
                 />
               </div>
-            </>
-          )}
 
           <div>
             <label
               htmlFor="taxi-day-note"
               className="block text-xs font-medium text-zinc-300 mb-1.5"
             >
-              {isWednesday ? 'Note' : 'Note (Optional)'}
+              Note (Optional)
             </label>
             <textarea
               id="taxi-day-note"
-              rows={isWednesday ? 3 : 2}
+              rows={2}
               maxLength={500}
-              placeholder={
-                isWednesday
-                  ? 'e.g., Coding day — oil change, brake check'
-                  : 'e.g., Half-day boundary, route note, maintenance'
-              }
+              placeholder="e.g., Half-day boundary, route note, maintenance"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 resize-none"
@@ -504,7 +823,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
                 onClick={handleClear}
                 className="px-3 py-2 text-xs font-medium text-rose-300 hover:text-rose-200 hover:bg-rose-500/10 rounded-lg transition-colors disabled:opacity-50"
               >
-                {isWednesday ? 'Clear Note' : 'Clear Day'}
+                Clear Day
               </button>
             ) : (
               <span />
@@ -523,12 +842,12 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
                 disabled={isSaving}
                 className="px-4 py-2 text-xs sm:text-sm font-medium bg-zinc-100 hover:bg-white text-zinc-950 disabled:opacity-50 rounded-lg transition-colors"
               >
-                {isSaving ? 'Saving...' : isWednesday ? 'Save Note' : 'Save'}
+                {isSaving ? 'Saving...' : 'Save'}
               </button>
             </div>
           </div>
         </form>
-      </div>
-    </div>
+        )}
+    </dialog>
   );
 };

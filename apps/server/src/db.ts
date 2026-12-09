@@ -4,8 +4,10 @@ import {
   TaxiDayEntry,
   TaxiDeduction,
   TaxiDriver,
+  TaxiDriverColor,
   TaxiExpense,
   TaxiSettings,
+  TaxiWednesdayNote,
 } from './types.js';
 import { DEFAULT_TAXI_BOUNDARY } from './taxiUtils.js';
 
@@ -36,6 +38,7 @@ function toTaxiDriver(doc: TaxiDriverDoc): TaxiDriver {
     ...rest,
     initialCashbond: rest.initialCashbond ?? 0,
     cashbondCap: rest.cashbondCap ?? null,
+    color: rest.color ?? null,
     deductions: (rest.deductions ?? []).map((item) => ({
       ...item,
       type: item.type ?? 'deduction',
@@ -59,6 +62,7 @@ function toTaxiDay(doc: TaxiDayDoc): TaxiDayEntry {
     shortSettled: Boolean(rest.shortSettled),
     cashbond: rest.cashbond ?? 0,
     note: rest.note ?? '',
+    wednesdayNotes: rest.wednesdayNotes ?? [],
     updatedAt: rest.updatedAt,
   };
 }
@@ -222,15 +226,114 @@ export async function removeTaxiDriverDeduction(
   return updated ? toTaxiDriver(updated) : null;
 }
 
+export async function updateTaxiDriverColor(
+  driverId: string,
+  color: TaxiDriverColor,
+  allowOverwrite: boolean,
+  updatedAt: string
+): Promise<{ status: 'updated' | 'not_found' | 'locked'; driver?: TaxiDriver }> {
+  const driversCollection = await getTaxiDriversCollection();
+  const filter = allowOverwrite
+    ? { _id: driverId }
+    : {
+        _id: driverId,
+        $or: [{ color: null }, { color: { $exists: false } }],
+      };
+
+  const updated = await driversCollection.findOneAndUpdate(
+    filter,
+    { $set: { color, updatedAt } },
+    { returnDocument: 'after' }
+  );
+
+  if (updated) {
+    return { status: 'updated', driver: toTaxiDriver(updated) };
+  }
+
+  const existingDriver = await driversCollection.findOne({ _id: driverId });
+  if (!existingDriver) {
+    return { status: 'not_found' };
+  }
+  return { status: 'locked' };
+}
+
 export async function getAllTaxiDays(): Promise<TaxiDayEntry[]> {
   const col = await getTaxiDaysCollection();
   const docs = await col.find({}).sort({ _id: 1 }).toArray();
   return docs.map(toTaxiDay);
 }
 
+export async function getTaxiDayByDate(date: string): Promise<TaxiDayEntry | null> {
+  const daysCollection = await getTaxiDaysCollection();
+  const doc = await daysCollection.findOne({ _id: date });
+  return doc ? toTaxiDay(doc) : null;
+}
+
 export async function upsertTaxiDay(entry: TaxiDayEntry): Promise<void> {
   const col = await getTaxiDaysCollection();
   await col.replaceOne({ _id: entry.date }, toTaxiDayDoc(entry), { upsert: true });
+}
+
+export async function addTaxiWednesdayNote(
+  date: string,
+  wednesdayNote: TaxiWednesdayNote,
+  updatedAt: string
+): Promise<TaxiDayEntry> {
+  const daysCollection = await getTaxiDaysCollection();
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date },
+    {
+      $push: { wednesdayNotes: wednesdayNote },
+      $set: { updatedAt },
+      $setOnInsert: {
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note: '',
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  if (!updated) {
+    return {
+      date,
+      driverId: null,
+      driverName: null,
+      boundary: 0,
+      expectedBoundary: 0,
+      shortSettled: false,
+      cashbond: 0,
+      note: '',
+      wednesdayNotes: [wednesdayNote],
+      updatedAt,
+    };
+  }
+  return toTaxiDay(updated);
+}
+
+export async function removeTaxiWednesdayNote(
+  date: string,
+  noteId: string,
+  updatedAt: string
+): Promise<{ found: boolean; day: TaxiDayEntry | null }> {
+  const daysCollection = await getTaxiDaysCollection();
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date, 'wednesdayNotes.id': noteId },
+    { $pull: { wednesdayNotes: { id: noteId } }, $set: { updatedAt } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) {
+    return { found: false, day: null };
+  }
+  const hasNotes = Boolean(updated.note) || (updated.wednesdayNotes?.length ?? 0) > 0;
+  if (!hasNotes) {
+    await daysCollection.deleteOne({ _id: date });
+    return { found: true, day: null };
+  }
+  return { found: true, day: toTaxiDay(updated) };
 }
 
 export async function deleteTaxiDay(date: string): Promise<boolean> {

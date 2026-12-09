@@ -8,6 +8,7 @@ import {
   TaxiDayEntry,
   TaxiDeductionType,
   TaxiDriver,
+  TaxiDriverColor,
   TaxiExpense,
   TaxiSettings,
   TaxiStateResponse,
@@ -292,7 +293,7 @@ export async function updateTaxiDriverCashbond(
   driverId: string,
   payload: { initialCashbond?: number; cashbondCap?: number | null }
 ): Promise<TaxiDriver> {
-  const data = await requestTaxiJson<{ driver: TaxiDriver }>(
+  const driverResponse = await requestTaxiJson<{ driver: TaxiDriver }>(
     `/taxi/drivers/${encodeURIComponent(driverId)}`,
     {
       method: 'PATCH',
@@ -300,7 +301,22 @@ export async function updateTaxiDriverCashbond(
     },
     'Failed to update driver cashbond'
   );
-  return data.driver;
+  return driverResponse.driver;
+}
+
+export async function updateTaxiDriverColor(
+  driverId: string,
+  color: TaxiDriverColor
+): Promise<TaxiDriver> {
+  const colorResponse = await requestTaxiJson<{ driver: TaxiDriver }>(
+    `/taxi/drivers/${encodeURIComponent(driverId)}/color`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ color }),
+    },
+    'Failed to update driver color'
+  );
+  return colorResponse.driver;
 }
 
 export async function deleteTaxiDriver(driverId: string): Promise<void> {
@@ -373,4 +389,31 @@ export async function deleteTaxiExpense(expenseId: string): Promise<void> {
     { method: 'DELETE' },
     'Failed to delete expense'
   );
+}
+
+export async function addTaxiWednesdayNote(
+  date: string,
+  payload: { driverId: string | null; text: string }
+): Promise<TaxiDayEntry> {
+  const noteResponse = await requestTaxiJson<{ day: TaxiDayEntry }>(
+    `/taxi/wednesday/${encodeURIComponent(date)}/notes`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to add Wednesday note'
+  );
+  return noteResponse.day;
+}
+
+export async function deleteTaxiWednesdayNote(
+  date: string,
+  noteId: string
+): Promise<TaxiDayEntry | null> {
+  const noteResponse = await requestTaxiJson<{ day: TaxiDayEntry | null }>(
+    `/taxi/wednesday/${encodeURIComponent(date)}/notes/${encodeURIComponent(noteId)}`,
+    { method: 'DELETE' },
+    'Failed to remove Wednesday note'
+  );
+  return noteResponse.day ?? null;
 }
