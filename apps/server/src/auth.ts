@@ -5,20 +5,27 @@ import { Request, Response, NextFunction } from 'express';
 const COOKIE_NAME = 'ck_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+export type SessionRole = 'admin' | 'viewer';
+
 export interface AuthConfig {
   adminUsername: string;
   adminPassword: string;
+  viewerUsername?: string;
+  viewerPassword?: string;
   sessionSecret: string;
 }
 
 export interface SessionPayload {
   u: string;
+  r: SessionRole;
   exp: number;
 }
 
 export function getAuthConfig(): AuthConfig {
   const adminUsername = process.env.ADMIN_USERNAME;
   const adminPassword = process.env.ADMIN_PASSWORD;
+  const viewerUsername = process.env.VIEWER_USERNAME?.trim() || undefined;
+  const viewerPassword = process.env.VIEWER_PASSWORD || undefined;
   const sessionSecret = process.env.SESSION_SECRET;
 
   if (!adminUsername || !adminPassword || !sessionSecret) {
@@ -27,7 +34,13 @@ export function getAuthConfig(): AuthConfig {
     );
   }
 
-  return { adminUsername, adminPassword, sessionSecret };
+  return {
+    adminUsername,
+    adminPassword,
+    viewerUsername: viewerUsername && viewerPassword ? viewerUsername : undefined,
+    viewerPassword: viewerUsername && viewerPassword ? viewerPassword : undefined,
+    sessionSecret,
+  };
 }
 
 export function safeEqual(a: string, b: string): boolean {
@@ -36,20 +49,37 @@ export function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+export function authenticateCredentials(
+  username: string,
+  password: string
+): SessionRole | null {
+  const { adminUsername, adminPassword, viewerUsername, viewerPassword } = getAuthConfig();
+  if (safeEqual(username, adminUsername) && safeEqual(password, adminPassword)) {
+    return 'admin';
+  }
+  if (
+    viewerUsername &&
+    viewerPassword &&
+    safeEqual(username, viewerUsername) &&
+    safeEqual(password, viewerPassword)
+  ) {
+    return 'viewer';
+  }
+  return null;
+}
+
 export function verifyCredentials(username: string, password: string): boolean {
-  const { adminUsername, adminPassword } = getAuthConfig();
-  const usernameMatches = safeEqual(username, adminUsername);
-  const passwordMatches = safeEqual(password, adminPassword);
-  return usernameMatches && passwordMatches;
+  return authenticateCredentials(username, password) === 'admin';
 }
 
 export function createSessionToken(
   username: string,
   secret: string,
+  role: SessionRole = 'admin',
   ttlMs = SESSION_TTL_MS
 ): string {
   const payload = Buffer.from(
-    JSON.stringify({ u: username, exp: Date.now() + ttlMs })
+    JSON.stringify({ u: username, r: role, exp: Date.now() + ttlMs })
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
@@ -83,7 +113,11 @@ export function verifySessionToken(
       typeof parsed.exp === 'number' &&
       parsed.exp > Date.now()
     ) {
-      return { u: parsed.u, exp: parsed.exp };
+      const rawRole = 'r' in parsed ? parsed.r : 'admin';
+      if (rawRole !== 'admin' && rawRole !== 'viewer') {
+        return null;
+      }
+      return { u: parsed.u, r: rawRole, exp: parsed.exp };
     }
     return null;
   } catch {
@@ -138,11 +172,28 @@ export function getAuthenticatedSession(req: Request): SessionPayload | null {
   return verifySessionToken(token, sessionSecret);
 }
 
+export function requireViewer(req: Request, res: Response, next: NextFunction): void {
+  try {
+    const session = getAuthenticatedSession(req);
+    if (!session) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   try {
     const session = getAuthenticatedSession(req);
     if (!session) {
       res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (session.r !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
       return;
     }
     next();

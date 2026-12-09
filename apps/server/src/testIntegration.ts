@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { checkBookingConflict } from './conflictEngine.js';
 import {
+  authenticateCredentials,
   createSessionToken,
   parseCookie,
   verifyCredentials,
@@ -8,6 +9,7 @@ import {
 } from './auth.js';
 import { Booking, TaxiDayEntry, TaxiDriver, TaxiExpense } from './types.js';
 import {
+  buildPublicTaxiState,
   calculateBoundarySummary,
   calculateDriverCashbond,
   calculateExpenseSummary,
@@ -53,28 +55,47 @@ assert.equal(vacantDatesResult.hasConflict, false, 'Vacant dates should be allow
 const prevEnv = {
   ADMIN_USERNAME: process.env.ADMIN_USERNAME,
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
+  VIEWER_USERNAME: process.env.VIEWER_USERNAME,
+  VIEWER_PASSWORD: process.env.VIEWER_PASSWORD,
   SESSION_SECRET: process.env.SESSION_SECRET,
 };
 process.env.ADMIN_USERNAME = 'ckadmin';
 process.env.ADMIN_PASSWORD = 'super-secret-password';
+delete process.env.VIEWER_USERNAME;
+delete process.env.VIEWER_PASSWORD;
 process.env.SESSION_SECRET = 'test-secret-key';
 
 try {
   assert.equal(verifyCredentials('ckadmin', 'super-secret-password'), true);
   assert.equal(verifyCredentials('ckadmin', 'wrong-password'), false);
   assert.equal(verifyCredentials('other', 'super-secret-password'), false);
+  assert.equal(authenticateCredentials('ckadmin', 'super-secret-password'), 'admin');
+  assert.equal(authenticateCredentials('staff', 'staff-pass'), null);
+
+  process.env.VIEWER_USERNAME = 'staff';
+  process.env.VIEWER_PASSWORD = 'staff-secret-password';
+  assert.equal(authenticateCredentials('staff', 'staff-secret-password'), 'viewer');
+  assert.equal(authenticateCredentials('staff', 'wrong-password'), null);
+  assert.equal(verifyCredentials('staff', 'staff-secret-password'), false);
 
   const token = createSessionToken('ckadmin', process.env.SESSION_SECRET);
   const validPayload = verifySessionToken(token, process.env.SESSION_SECRET);
   assert.ok(validPayload, 'Valid token should verify');
   assert.equal(validPayload.u, 'ckadmin');
+  assert.equal(validPayload.r, 'admin');
+
+  const viewerToken = createSessionToken('staff', process.env.SESSION_SECRET, 'viewer');
+  const viewerPayload = verifySessionToken(viewerToken, process.env.SESSION_SECRET);
+  assert.ok(viewerPayload, 'Valid viewer token should verify');
+  assert.equal(viewerPayload.u, 'staff');
+  assert.equal(viewerPayload.r, 'viewer');
 
   const [payloadPart, sigPart] = token.split('.');
   assert.equal(verifySessionToken(`${payloadPart}x.${sigPart}`, process.env.SESSION_SECRET), null);
   assert.equal(verifySessionToken(`${payloadPart}.${sigPart}x`, process.env.SESSION_SECRET), null);
   assert.equal(verifySessionToken(token, 'wrong-secret'), null);
 
-  const expiredToken = createSessionToken('ckadmin', process.env.SESSION_SECRET, -1000);
+  const expiredToken = createSessionToken('ckadmin', process.env.SESSION_SECRET, 'admin', -1000);
   assert.equal(verifySessionToken(expiredToken, process.env.SESSION_SECRET), null);
 
   const cookieHeader = `other=123; ck_session=${encodeURIComponent(token)}; theme=dark`;
@@ -83,6 +104,16 @@ try {
 } finally {
   process.env.ADMIN_USERNAME = prevEnv.ADMIN_USERNAME;
   process.env.ADMIN_PASSWORD = prevEnv.ADMIN_PASSWORD;
+  if (prevEnv.VIEWER_USERNAME === undefined) {
+    delete process.env.VIEWER_USERNAME;
+  } else {
+    process.env.VIEWER_USERNAME = prevEnv.VIEWER_USERNAME;
+  }
+  if (prevEnv.VIEWER_PASSWORD === undefined) {
+    delete process.env.VIEWER_PASSWORD;
+  } else {
+    process.env.VIEWER_PASSWORD = prevEnv.VIEWER_PASSWORD;
+  }
   process.env.SESSION_SECRET = prevEnv.SESSION_SECRET;
 }
 
@@ -213,5 +244,43 @@ assert.equal(parseDefaultBoundary(1650.556), 1650.56);
 assert.equal(parseDefaultBoundary(-100), 'invalid');
 assert.equal(parseDefaultBoundary(''), 'invalid');
 assert.equal(parseDefaultBoundary('abc'), 'invalid');
+
+const publicProjection = buildPublicTaxiState([cappedDriverWithRefund], [
+  ...shortDays,
+  {
+    date: '2026-12-09', // Wednesday
+    driverId: null,
+    driverName: null,
+    boundary: 0,
+    cashbond: 0,
+    note: 'Secret oil change note',
+    updatedAt: '',
+  },
+  {
+    date: '2026-12-10', // Unassigned
+    driverId: null,
+    driverName: null,
+    boundary: 999,
+    cashbond: 0,
+    note: 'Private note',
+    updatedAt: '',
+  },
+]);
+assert.equal(publicProjection.drivers.length, 1);
+assert.equal(publicProjection.drivers[0].deductions.length, 2);
+// ShortDays had 1 Wednesday + 4 assigned + 2 short entries = 6 assigned non-Wednesday entries
+assert.equal(publicProjection.days.length, 6);
+const dec7Public = publicProjection.days.find((entry) => entry.date === '2026-12-07');
+assert.ok(dec7Public);
+assert.equal(dec7Public.driverName, 'Juan Dela Cruz');
+assert.equal(dec7Public.cashbond, 100);
+assert.equal(dec7Public.boundary, 0);
+assert.equal(dec7Public.expectedBoundary, 0);
+assert.equal(dec7Public.shortSettled, false);
+assert.equal(dec7Public.note, '');
+assert.equal(
+  publicProjection.days.some((entry) => entry.date === '2026-12-09' || entry.date === '2026-12-10'),
+  false
+);
 
 console.log('--- All Conflict, Auth & Taxi Assertions Passed ---');

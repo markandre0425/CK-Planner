@@ -56141,6 +56141,20 @@ function isWednesdayIso(date) {
   const dt = parseUtcDateParts(date);
   return dt !== null && dt.getUTCDay() === 3;
 }
+function buildPublicTaxiState(drivers, days) {
+  const publicDays = days.filter((entry) => !isWednesdayIso(entry.date) && Boolean(entry.driverId)).map((entry) => ({
+    date: entry.date,
+    driverId: entry.driverId,
+    driverName: entry.driverName,
+    boundary: 0,
+    expectedBoundary: 0,
+    shortSettled: false,
+    cashbond: entry.cashbond,
+    note: "",
+    updatedAt: entry.updatedAt
+  }));
+  return { drivers, days: publicDays };
+}
 
 // src/db.ts
 function toBooking(doc) {
@@ -56405,28 +56419,40 @@ var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
 function getAuthConfig() {
   const adminUsername = process.env.ADMIN_USERNAME;
   const adminPassword = process.env.ADMIN_PASSWORD;
+  const viewerUsername = process.env.VIEWER_USERNAME?.trim() || void 0;
+  const viewerPassword = process.env.VIEWER_PASSWORD || void 0;
   const sessionSecret = process.env.SESSION_SECRET;
   if (!adminUsername || !adminPassword || !sessionSecret) {
     throw new Error(
       "Missing required auth environment variables: ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET"
     );
   }
-  return { adminUsername, adminPassword, sessionSecret };
+  return {
+    adminUsername,
+    adminPassword,
+    viewerUsername: viewerUsername && viewerPassword ? viewerUsername : void 0,
+    viewerPassword: viewerUsername && viewerPassword ? viewerPassword : void 0,
+    sessionSecret
+  };
 }
 function safeEqual(a, b) {
   const hashA = import_node_crypto.default.createHash("sha256").update(a).digest();
   const hashB = import_node_crypto.default.createHash("sha256").update(b).digest();
   return import_node_crypto.default.timingSafeEqual(hashA, hashB);
 }
-function verifyCredentials(username, password) {
-  const { adminUsername, adminPassword } = getAuthConfig();
-  const usernameMatches = safeEqual(username, adminUsername);
-  const passwordMatches = safeEqual(password, adminPassword);
-  return usernameMatches && passwordMatches;
+function authenticateCredentials(username, password) {
+  const { adminUsername, adminPassword, viewerUsername, viewerPassword } = getAuthConfig();
+  if (safeEqual(username, adminUsername) && safeEqual(password, adminPassword)) {
+    return "admin";
+  }
+  if (viewerUsername && viewerPassword && safeEqual(username, viewerUsername) && safeEqual(password, viewerPassword)) {
+    return "viewer";
+  }
+  return null;
 }
-function createSessionToken(username, secret, ttlMs = SESSION_TTL_MS) {
+function createSessionToken(username, secret, role = "admin", ttlMs = SESSION_TTL_MS) {
   const payload = Buffer.from(
-    JSON.stringify({ u: username, exp: Date.now() + ttlMs })
+    JSON.stringify({ u: username, r: role, exp: Date.now() + ttlMs })
   ).toString("base64url");
   const sig = import_node_crypto.default.createHmac("sha256", secret).update(payload).digest("base64url");
   return `${payload}.${sig}`;
@@ -56441,7 +56467,11 @@ function verifySessionToken(token, secret) {
   try {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (parsed && typeof parsed === "object" && "u" in parsed && "exp" in parsed && typeof parsed.u === "string" && typeof parsed.exp === "number" && parsed.exp > Date.now()) {
-      return { u: parsed.u, exp: parsed.exp };
+      const rawRole = "r" in parsed ? parsed.r : "admin";
+      if (rawRole !== "admin" && rawRole !== "viewer") {
+        return null;
+      }
+      return { u: parsed.u, r: rawRole, exp: parsed.exp };
     }
     return null;
   } catch {
@@ -56488,11 +56518,27 @@ function getAuthenticatedSession(req) {
   const token = parseCookie(req.headers.cookie, COOKIE_NAME);
   return verifySessionToken(token, sessionSecret);
 }
+function requireViewer(req, res, next) {
+  try {
+    const session = getAuthenticatedSession(req);
+    if (!session) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
 function requireAdmin(req, res, next) {
   try {
     const session = getAuthenticatedSession(req);
     if (!session) {
       res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (session.r !== "admin") {
+      res.status(403).json({ error: "Admin access required." });
       return;
     }
     next();
@@ -56518,7 +56564,7 @@ router.get("/auth/me", (req, res, next) => {
       res.json({ authenticated: false });
       return;
     }
-    res.json({ authenticated: true, username: session.u });
+    res.json({ authenticated: true, username: session.u, role: session.r });
   } catch (err) {
     next(err);
   }
@@ -56531,14 +56577,15 @@ router.post("/auth/login", (req, res, next) => {
       return;
     }
     const normalizedUsername = username.trim();
-    if (!verifyCredentials(normalizedUsername, password)) {
+    const role = authenticateCredentials(normalizedUsername, password);
+    if (!role) {
       res.status(401).json({ error: "Invalid username or password." });
       return;
     }
     const { sessionSecret } = getAuthConfig();
-    const token = createSessionToken(normalizedUsername, sessionSecret);
+    const token = createSessionToken(normalizedUsername, sessionSecret, role);
     setSessionCookie(res, token);
-    res.json({ authenticated: true, username: normalizedUsername });
+    res.json({ authenticated: true, username: normalizedUsername, role });
   } catch (err) {
     next(err);
   }
@@ -56546,6 +56593,17 @@ router.post("/auth/login", (req, res, next) => {
 router.post("/auth/logout", (_req, res) => {
   clearSessionCookie(res);
   res.json({ authenticated: false });
+});
+router.get("/taxi/public", requireViewer, async (_req, res, next) => {
+  try {
+    const [drivers, days] = await Promise.all([
+      getAllTaxiDrivers(),
+      getAllTaxiDays()
+    ]);
+    res.json(buildPublicTaxiState(drivers, days));
+  } catch (err) {
+    next(err);
+  }
 });
 router.use(requireAdmin);
 router.get("/platforms", (_req, res) => {

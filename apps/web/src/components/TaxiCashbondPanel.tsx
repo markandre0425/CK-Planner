@@ -93,6 +93,7 @@ export function computeDriverCashbond(
 }
 
 interface TaxiCashbondPanelProps {
+  readOnly?: boolean;
   drivers: TaxiDriver[];
   days: TaxiDayEntry[];
   expenses: TaxiExpense[];
@@ -104,6 +105,7 @@ interface TaxiCashbondPanelProps {
 }
 
 export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
+  readOnly = false,
   drivers,
   days,
   expenses,
@@ -410,6 +412,22 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
   };
 
   if (isLoading && drivers.length === 0 && days.length === 0) {
+    if (readOnly) {
+      return (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 animate-pulse space-y-2.5"
+            >
+              <div className="h-4 w-32 bg-zinc-800 rounded" />
+              <div className="h-3 w-24 bg-zinc-800/70 rounded" />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
     return (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[0, 1, 2, 3].map((idx) => (
@@ -429,7 +447,8 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
   return (
     <div className="space-y-3">
       {/* P&L & Cashbond KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {!readOnly && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-400">
@@ -526,11 +545,20 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Per-Driver Cashbond Cards */}
       {drivers.length === 0 ? (
         <div className="bg-[#111113] border border-zinc-800/80 rounded-xl px-4 py-3 text-xs text-zinc-400">
-          No taxi drivers yet. Add a driver from the <span className="text-zinc-200 font-medium">Driver</span> dropdown below to assign days and track cashbond.
+          {readOnly ? (
+            'No taxi drivers listed yet.'
+          ) : (
+            <>
+              No taxi drivers yet. Add a driver from the{' '}
+              <span className="text-zinc-200 font-medium">Driver</span> dropdown below to
+              assign days and track cashbond.
+            </>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -538,6 +566,8 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
             const isDeducting = deductingDriverId === driver.id;
             const isEditingBond = editingBondDriverId === driver.id;
             const isSettling = settlingDriverId === driver.id;
+            const hasPublicHistory =
+              driver.deductions.length > 0 && selectedDriverId === 'all';
             const showHistory =
               driver.deductions.length > 0 &&
               (selectedDriverId !== 'all' || openHistoryId === driver.id);
@@ -604,7 +634,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                   </div>
                 )}
 
-                {summary.unsettledShort > 0 && (
+                {!readOnly && summary.unsettledShort > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-amber-500/[0.08] border border-amber-500/30 text-[11px]">
                     <span className="text-amber-200 font-medium tabular-nums">
                       Short: {formatPhp(summary.unsettledShort)}
@@ -630,86 +660,94 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-zinc-800/60">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        isDeducting && entryType === 'deduction'
-                          ? setDeductingDriverId(null)
-                          : openDeductionForm(driver, 'deduction', summary.balance)
-                      }
-                      className="px-2 py-1.5 rounded-lg text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors inline-flex items-center gap-1"
-                    >
-                      <MinusCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{isDeducting && entryType === 'deduction' ? 'Close' : 'Deduct'}</span>
-                    </button>
+                {(!readOnly || hasPublicHistory) && (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-zinc-800/60">
+                    {!readOnly ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isDeducting && entryType === 'deduction'
+                              ? setDeductingDriverId(null)
+                              : openDeductionForm(driver, 'deduction', summary.balance)
+                          }
+                          className="px-2 py-1.5 rounded-lg text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors inline-flex items-center gap-1"
+                        >
+                          <MinusCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isDeducting && entryType === 'deduction' ? 'Close' : 'Deduct'}</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        isDeducting && entryType === 'refund'
-                          ? setDeductingDriverId(null)
-                          : openDeductionForm(driver, 'refund', summary.balance)
-                      }
-                      className="px-2 py-1.5 rounded-lg text-xs font-medium bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 transition-colors inline-flex items-center gap-1"
-                    >
-                      <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{isDeducting && entryType === 'refund' ? 'Close' : 'Refund'}</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isDeducting && entryType === 'refund'
+                              ? setDeductingDriverId(null)
+                              : openDeductionForm(driver, 'refund', summary.balance)
+                          }
+                          className="px-2 py-1.5 rounded-lg text-xs font-medium bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 transition-colors inline-flex items-center gap-1"
+                        >
+                          <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isDeducting && entryType === 'refund' ? 'Close' : 'Refund'}</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        isEditingBond ? setEditingBondDriverId(null) : openEditBondForm(driver)
-                      }
-                      className="px-2 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition-colors inline-flex items-center gap-1"
-                    >
-                      <Pencil className="w-3 h-3" aria-hidden="true" />
-                      <span>{isEditingBond ? 'Close' : 'Edit Bond'}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyDriverStatement(driver, summary)}
-                      className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
-                      title="Copy driver statement"
-                    >
-                      {copiedKey === `stmt:${driver.id}` ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                          <span className="text-emerald-400">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" aria-hidden="true" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-
-                    {driver.deductions.length > 0 && selectedDriverId === 'all' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenHistoryId(openHistoryId === driver.id ? null : driver.id)
-                        }
-                        className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
-                      >
-                        <span>History ({driver.deductions.length})</span>
-                        {openHistoryId === driver.id ? (
-                          <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isEditingBond ? setEditingBondDriverId(null) : openEditBondForm(driver)
+                          }
+                          className="px-2 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition-colors inline-flex items-center gap-1"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                          <span>{isEditingBond ? 'Close' : 'Edit Bond'}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <span />
                     )}
-                  </div>
-                </div>
 
-                {isEditingBond && (
+                    <div className="flex items-center gap-1">
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyDriverStatement(driver, summary)}
+                          className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
+                          title="Copy driver statement"
+                        >
+                          {copiedKey === `stmt:${driver.id}` ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                              <span className="text-emerald-400">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" aria-hidden="true" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      {hasPublicHistory && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenHistoryId(openHistoryId === driver.id ? null : driver.id)
+                          }
+                          className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
+                        >
+                          <span>History ({driver.deductions.length})</span>
+                          {openHistoryId === driver.id ? (
+                            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!readOnly && isEditingBond && (
                   <form
                     onSubmit={(e) => handleSaveInitialCashbond(e, driver.id)}
                     className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2"
@@ -774,7 +812,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                   </form>
                 )}
 
-                {isDeducting && (
+                {!readOnly && isDeducting && (
                   <form
                     onSubmit={(e) => handleSaveDeduction(e, driver.id)}
                     className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2"
@@ -884,7 +922,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                               >
                                 -{formatPhp(item.amount)}
                               </span>
-                              {isConfirming ? (
+                              {!readOnly && (isConfirming ? (
                                 <>
                                   <button
                                     type="button"
@@ -912,7 +950,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                                 >
                                   <Trash2 className="w-3 h-3" aria-hidden="true" />
                                 </button>
-                              )}
+                              ))}
                             </div>
                           </div>
                         );

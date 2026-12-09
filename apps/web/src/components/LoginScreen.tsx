@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Lock, AlertTriangle } from 'lucide-react';
-import { loginAdmin } from '../api.js';
+import { loginAdmin, SessionRole } from '../api.js';
 import livingroomBg from '../assets/backgrounds/livingroom.webp';
 import logoImg from '../assets/icons/logo.webp';
 
 interface LoginScreenProps {
-  onLoggedIn: (username: string) => void;
+  onLoggedIn: (username: string, role: SessionRole) => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
@@ -21,7 +21,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
     try {
       setIsSubmitting(true);
       const session = await loginAdmin(username.trim(), password);
-      onLoggedIn(session.username || username.trim());
+      onLoggedIn(session.username || username.trim(), session.role || 'admin');
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to sign in. Please try again.'
@@ -52,7 +52,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
           />
           <div>
             <h1 className="text-lg font-semibold tracking-tight text-zinc-50">CK-Planner</h1>
-            <p className="text-xs text-zinc-400">Unit 4-224 · Admin sign-in</p>
+            <p className="text-xs text-zinc-400">Admin &amp; Staff sign-in</p>
           </div>
         </div>
 

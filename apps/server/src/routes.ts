@@ -40,15 +40,21 @@ import {
   saveTaxiSettings,
 } from './db.js';
 import { checkBookingConflict } from './conflictEngine.js';
-import { isValidIsoDate, isWednesdayIso, parseDefaultBoundary } from './taxiUtils.js';
 import {
+  buildPublicTaxiState,
+  isValidIsoDate,
+  isWednesdayIso,
+  parseDefaultBoundary,
+} from './taxiUtils.js';
+import {
+  authenticateCredentials,
   clearSessionCookie,
   createSessionToken,
   getAuthConfig,
   getAuthenticatedSession,
   requireAdmin,
+  requireViewer,
   setSessionCookie,
-  verifyCredentials,
 } from './auth.js';
 
 const router = Router();
@@ -70,7 +76,7 @@ router.get('/auth/me', (req: Request, res: Response, next: NextFunction): void =
       res.json({ authenticated: false });
       return;
     }
-    res.json({ authenticated: true, username: session.u });
+    res.json({ authenticated: true, username: session.u, role: session.r });
   } catch (err) {
     next(err);
   }
@@ -91,15 +97,16 @@ router.post('/auth/login', (req: Request, res: Response, next: NextFunction): vo
     }
 
     const normalizedUsername = username.trim();
-    if (!verifyCredentials(normalizedUsername, password)) {
+    const role = authenticateCredentials(normalizedUsername, password);
+    if (!role) {
       res.status(401).json({ error: 'Invalid username or password.' });
       return;
     }
 
     const { sessionSecret } = getAuthConfig();
-    const token = createSessionToken(normalizedUsername, sessionSecret);
+    const token = createSessionToken(normalizedUsername, sessionSecret, role);
     setSessionCookie(res, token);
-    res.json({ authenticated: true, username: normalizedUsername });
+    res.json({ authenticated: true, username: normalizedUsername, role });
   } catch (err) {
     next(err);
   }
@@ -109,6 +116,19 @@ router.post('/auth/login', (req: Request, res: Response, next: NextFunction): vo
 router.post('/auth/logout', (_req: Request, res: Response): void => {
   clearSessionCookie(res);
   res.json({ authenticated: false });
+});
+
+// GET /api/taxi/public (viewer/staff read-only: driver names, cashbond balances, deduction/refund history, dates driven)
+router.get('/taxi/public', requireViewer, async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const [drivers, days] = await Promise.all([
+      getAllTaxiDrivers(),
+      getAllTaxiDays(),
+    ]);
+    res.json(buildPublicTaxiState(drivers, days));
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.use(requireAdmin);

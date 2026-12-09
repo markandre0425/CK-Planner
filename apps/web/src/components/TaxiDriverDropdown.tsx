@@ -5,6 +5,7 @@ import { createTaxiDriver, deleteTaxiDriver, UnauthorizedError } from '../api.js
 import { formatPhp } from './TaxiCashbondPanel.js';
 
 interface TaxiDriverDropdownProps {
+  readOnly?: boolean;
   drivers: TaxiDriver[];
   driverBalances: Map<string, number>;
   selectedDriverId: string | 'all';
@@ -14,6 +15,7 @@ interface TaxiDriverDropdownProps {
 }
 
 export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
+  readOnly = false,
   drivers,
   driverBalances,
   selectedDriverId,
@@ -202,7 +204,7 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
                     </span>
                   </button>
 
-                  {isConfirming ? (
+                  {!readOnly && (isConfirming ? (
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
@@ -230,13 +232,14 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
-                  )}
+                  ))}
                 </div>
               );
             })}
           </div>
 
           {/* Add Driver Inline Form */}
+          {!readOnly && (
           <form onSubmit={handleAddDriver} className="pt-2.5 border-t border-zinc-800 space-y-2.5">
             {errorMsg && <p className="text-[11px] text-rose-400">{errorMsg}</p>}
             <div>
@@ -332,6 +335,7 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
               />
             </div>
           </form>
+          )}
         </div>
       )}
     </div>

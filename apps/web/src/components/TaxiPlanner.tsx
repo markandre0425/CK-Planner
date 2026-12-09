@@ -10,7 +10,12 @@ import {
 } from 'date-fns';
 import { ChevronLeft, ChevronRight, Pencil, Plus, X } from 'lucide-react';
 import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
-import { fetchTaxiState, UnauthorizedError, updateTaxiSettings } from '../api.js';
+import {
+  fetchPublicTaxiState,
+  fetchTaxiState,
+  UnauthorizedError,
+  updateTaxiSettings,
+} from '../api.js';
 import {
   computeDriverCashbond,
   formatPhp,
@@ -23,6 +28,7 @@ import { TaxiDayModal } from './TaxiDayModal.js';
 import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
 
 interface TaxiPlannerProps {
+  readOnly?: boolean;
   refreshKey: number;
   onLoadingChange?: (loading: boolean) => void;
   onUnauthorized?: () => void;
@@ -31,6 +37,7 @@ interface TaxiPlannerProps {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
+  readOnly = false,
   refreshKey,
   onLoadingChange,
   onUnauthorized,
@@ -49,13 +56,22 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const [isSavingDefaultBoundary, setIsSavingDefaultBoundary] = useState(false);
   const [defaultBoundaryError, setDefaultBoundaryError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (readOnly) {
+      setEditingDateIso(null);
+      setIsEditingDefaultBoundary(false);
+    }
+  }, [readOnly]);
+
   const loadTaxiState = useCallback(
     async (signal?: AbortSignal) => {
       try {
         setIsLoading(true);
         onLoadingChange?.(true);
         setErrorMessage(null);
-        const state = await fetchTaxiState(signal);
+        const state = readOnly
+          ? await fetchPublicTaxiState(signal)
+          : await fetchTaxiState(signal);
         if (signal?.aborted) return;
         setDrivers(state.drivers);
         setDays(state.days);
@@ -83,7 +99,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         }
       }
     },
-    [onLoadingChange, onUnauthorized]
+    [readOnly, onLoadingChange, onUnauthorized]
   );
 
   useEffect(() => {
@@ -176,6 +192,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
       )}
 
       <TaxiCashbondPanel
+        readOnly={readOnly}
         drivers={drivers}
         days={days}
         expenses={expenses}
@@ -186,12 +203,14 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         onUnauthorized={onUnauthorized}
       />
 
-      <TaxiExpensesPanel
-        expenses={expenses}
-        displayMonth={displayMonth}
-        onStateChanged={() => loadTaxiState()}
-        onUnauthorized={onUnauthorized}
-      />
+      {!readOnly && (
+        <TaxiExpensesPanel
+          expenses={expenses}
+          displayMonth={displayMonth}
+          onStateChanged={() => loadTaxiState()}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
 
       <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 sm:p-5 space-y-4">
         {/* Month Nav, Legend & Driver Dropdown */}
@@ -234,20 +253,22 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-rose-400" aria-hidden="true" />
-                Blocked (Wed) / Exp
+                {readOnly ? 'Blocked (Wed)' : 'Blocked (Wed) / Exp'}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
-                Boundary
-              </span>
+              {!readOnly && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
+                  Boundary
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />
-                Cashbond / Short
+                {readOnly ? 'Cashbond' : 'Cashbond / Short'}
               </span>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              {isEditingDefaultBoundary ? (
+              {!readOnly && (isEditingDefaultBoundary ? (
                 <div className="space-y-1">
                   <form
                     onSubmit={handleSaveDefaultBoundary}
@@ -320,9 +341,10 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                   </span>
                   <Pencil className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
                 </button>
-              )}
+              ))}
 
               <TaxiDriverDropdown
+                readOnly={readOnly}
                 drivers={drivers}
                 driverBalances={driverBalances}
                 selectedDriverId={selectedDriverId}
@@ -377,24 +399,34 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                 const hasContent =
                   !isWednesday &&
                   entry !== null &&
-                  (Boolean(entry.driverName) || entry.boundary > 0 || Boolean(entry.note));
+                  (Boolean(entry.driverName) ||
+                    (!readOnly && (entry.boundary > 0 || Boolean(entry.note))));
 
                 return (
                   <button
                     key={dayIso}
                     type="button"
-                    onClick={() => setEditingDateIso(dayIso)}
+                    disabled={readOnly}
+                    onClick={() => {
+                      if (!readOnly) {
+                        setEditingDateIso(dayIso);
+                      }
+                    }}
                     aria-label={
-                      isWednesday
+                      readOnly
+                        ? format(dayItem, 'MMMM d, yyyy')
+                        : isWednesday
                         ? `${format(dayItem, 'MMMM d, yyyy')} (Wednesday blocked, edit note)`
                         : `Edit taxi log for ${format(dayItem, 'MMMM d, yyyy')}`
                     }
                     className={`group text-left min-h-[94px] md:min-h-[108px] p-2 rounded-lg border transition-colors flex flex-col justify-between ${
+                      readOnly ? 'cursor-default' : ''
+                    } ${
                       isWednesday
-                        ? 'bg-rose-950/20 border-rose-500/25 hover:border-rose-500/50'
+                        ? `bg-rose-950/20 border-rose-500/25 ${readOnly ? '' : 'hover:border-rose-500/50'}`
                         : hasContent
-                        ? 'bg-zinc-900/90 border-zinc-700/80 hover:border-zinc-600'
-                        : 'bg-zinc-950/60 border-zinc-800/60 hover:border-zinc-700 hover:bg-zinc-900/40'
+                        ? `bg-zinc-900/90 border-zinc-700/80 ${readOnly ? '' : 'hover:border-zinc-600'}`
+                        : `bg-zinc-950/60 border-zinc-800/60 ${readOnly ? '' : 'hover:border-zinc-700 hover:bg-zinc-900/40'}`
                     } ${isTodayDate ? 'ring-1 ring-emerald-500/70' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-1 w-full">
@@ -418,31 +450,33 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                         <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
                           Today
                         </span>
-                      ) : (
+                      ) : !readOnly ? (
                         <Plus
                           className="w-3 h-3 text-zinc-600 opacity-40 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                           aria-hidden="true"
                         />
-                      )}
+                      ) : null}
                     </div>
 
                     {isWednesday ? (
-                      <div className="mt-1.5 w-full space-y-1">
-                        {dayExpensesTotal > 0 && (
-                          <div className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
-                            -{formatPhp(dayExpensesTotal)} exp
-                          </div>
-                        )}
-                        {entry?.note ? (
-                          <div className="px-1.5 py-1 rounded bg-zinc-950/70 border border-rose-500/20 text-[11px] text-zinc-300 line-clamp-2 leading-snug">
-                            {entry.note}
-                          </div>
-                        ) : dayExpensesTotal === 0 ? (
-                          <span className="text-[10px] text-rose-400/50 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                            + note
-                          </span>
-                        ) : null}
-                      </div>
+                      !readOnly ? (
+                        <div className="mt-1.5 w-full space-y-1">
+                          {dayExpensesTotal > 0 && (
+                            <div className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
+                              -{formatPhp(dayExpensesTotal)} exp
+                            </div>
+                          )}
+                          {entry?.note ? (
+                            <div className="px-1.5 py-1 rounded bg-zinc-950/70 border border-rose-500/20 text-[11px] text-zinc-300 line-clamp-2 leading-snug">
+                              {entry.note}
+                            </div>
+                          ) : dayExpensesTotal === 0 ? (
+                            <span className="text-[10px] text-rose-400/50 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                              + note
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null
                     ) : (
                       <div
                         className={`space-y-1 mt-1.5 w-full ${
@@ -459,16 +493,16 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                               </div>
                             )}
 
-                            {(entry?.boundary || entry?.cashbond) ? (
+                            {((!readOnly && entry?.boundary) || entry?.cashbond) ? (
                               <div className="flex items-center justify-between gap-1 text-[10px] font-medium tabular-nums">
-                                {entry.boundary > 0 ? (
+                                {!readOnly && entry && entry.boundary > 0 ? (
                                   <span className="text-emerald-400 truncate">
                                     {formatPhp(entry.boundary)}
                                   </span>
                                 ) : (
                                   <span />
                                 )}
-                                {entry.cashbond > 0 && (
+                                {entry && entry.cashbond > 0 && (
                                   <span className="px-1 py-0.2 rounded bg-amber-500/15 text-amber-300 shrink-0">
                                     +{formatPhp(entry.cashbond)}
                                   </span>
@@ -476,19 +510,19 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                               </div>
                             ) : null}
 
-                            {dayShort > 0 && (
+                            {!readOnly && dayShort > 0 && (
                               <div className="px-1 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200 text-[10px] font-medium tabular-nums truncate">
                                 Short {formatPhp(dayShort)}
                               </div>
                             )}
 
-                            {dayExpensesTotal > 0 && (
+                            {!readOnly && dayExpensesTotal > 0 && (
                               <div className="px-1 py-0.2 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
                                 -{formatPhp(dayExpensesTotal)} exp
                               </div>
                             )}
 
-                            {entry?.note && (
+                            {!readOnly && entry?.note && (
                               <div className="text-[10px] text-zinc-400 line-clamp-1 leading-tight">
                                 {entry.note}
                               </div>
@@ -513,7 +547,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         </div>
       </div>
 
-      {editingDateIso !== null && (
+      {!readOnly && editingDateIso !== null && (
         <TaxiDayModal
           key={editingDateIso}
           isOpen

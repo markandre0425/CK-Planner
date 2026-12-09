@@ -6,6 +6,7 @@ import {
   fetchAllBookings,
   fetchSession,
   logoutAdmin,
+  SessionRole,
   UnauthorizedError,
 } from './api.js';
 import { BookingModal } from './components/BookingModal.js';
@@ -25,6 +26,7 @@ export function App() {
     'checking'
   );
   const [adminUsername, setAdminUsername] = useState<string | null>(null);
+  const [userRole, setUserRole] = useState<SessionRole | null>(null);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [isLoadingBookings, setIsLoadingBookings] = useState(true);
   const [fetchErrorMessage, setFetchErrorMessage] = useState<string | null>(null);
@@ -42,13 +44,20 @@ export function App() {
 
   useEffect(() => {
     const syncFromHash = () => {
+      if (userRole === 'viewer') {
+        setActivePlanner('taxi');
+        return;
+      }
       setActivePlanner(window.location.hash === '#taxi' ? 'taxi' : 'unit');
     };
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
-  }, []);
+  }, [userRole]);
 
   const switchPlanner = (nextPlanner: ActivePlanner) => {
+    if (userRole !== 'admin' && nextPlanner === 'unit') {
+      return;
+    }
     setActivePlanner(nextPlanner);
     const targetHash = nextPlanner === 'taxi' ? '#taxi' : '#unit';
     if (window.location.hash !== targetHash) {
@@ -59,6 +68,7 @@ export function App() {
   const handleUnauthorized = useCallback(() => {
     setAuthStatus('unauthenticated');
     setAdminUsername(null);
+    setUserRole(null);
     setBookings([]);
     setIsModalOpen(false);
     setIsAddDriverModalOpen(false);
@@ -90,15 +100,22 @@ export function App() {
       .then((session) => {
         if (cancelled) return;
         if (session.authenticated) {
+          const role: SessionRole = session.role || 'admin';
           setAdminUsername(session.username || 'admin');
+          setUserRole(role);
+          if (role === 'viewer') {
+            setActivePlanner('taxi');
+          }
           setAuthStatus('authenticated');
         } else {
+          setUserRole(null);
           setAuthStatus('unauthenticated');
         }
       })
       .catch((err) => {
         if (cancelled) return;
         console.error('Failed to verify session:', err);
+        setUserRole(null);
         setAuthStatus('unauthenticated');
       });
 
@@ -108,10 +125,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (authStatus === 'authenticated') {
+    if (authStatus === 'authenticated' && userRole === 'admin') {
       loadAllBookings();
     }
-  }, [authStatus, loadAllBookings]);
+  }, [authStatus, userRole, loadAllBookings]);
 
   const handleLogout = async () => {
     await logoutAdmin();
@@ -134,13 +151,20 @@ export function App() {
   if (authStatus === 'unauthenticated') {
     return (
       <LoginScreen
-        onLoggedIn={(username) => {
+        onLoggedIn={(username, role) => {
           setAdminUsername(username);
+          setUserRole(role);
+          if (role === 'viewer') {
+            setActivePlanner('taxi');
+          }
           setAuthStatus('authenticated');
         }}
       />
     );
   }
+
+  const isAdmin = userRole === 'admin';
+  const resolvedPlanner: ActivePlanner = isAdmin ? activePlanner : 'taxi';
 
   return (
     <div className="relative min-h-screen bg-[#09090b] text-zinc-100">
@@ -169,11 +193,15 @@ export function App() {
                 CK-Planner
               </h1>
               <span className="text-[11px] px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
-                {activePlanner === 'taxi' ? 'Taxi' : 'Unit 4-224'}
+                {resolvedPlanner === 'taxi'
+                  ? isAdmin
+                    ? 'Taxi'
+                    : 'Taxi · Read-only'
+                  : 'Unit 4-224'}
               </span>
             </div>
             <p className="text-xs text-zinc-500">
-              {activePlanner === 'taxi'
+              {resolvedPlanner === 'taxi'
                 ? 'Taxi Operations · Baguio City'
                 : 'The Courtyards · Baguio City'}
             </p>
@@ -181,57 +209,59 @@ export function App() {
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
-          <div
-            role="tablist"
-            aria-label="Planner switcher"
-            className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activePlanner === 'unit'}
-              onClick={() => switchPlanner('unit')}
-              className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activePlanner === 'unit'
-                  ? 'bg-zinc-800 text-zinc-50'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+          {isAdmin && (
+            <div
+              role="tablist"
+              aria-label="Planner switcher"
+              className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
             >
-              <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Unit 4-224</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activePlanner === 'taxi'}
-              onClick={() => switchPlanner('taxi')}
-              className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activePlanner === 'taxi'
-                  ? 'bg-zinc-800 text-zinc-50'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <Car className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Taxi</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={resolvedPlanner === 'unit'}
+                onClick={() => switchPlanner('unit')}
+                className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  resolvedPlanner === 'unit'
+                    ? 'bg-zinc-800 text-zinc-50'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Unit 4-224</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={resolvedPlanner === 'taxi'}
+                onClick={() => switchPlanner('taxi')}
+                className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  resolvedPlanner === 'taxi'
+                    ? 'bg-zinc-800 text-zinc-50'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Car className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Taxi</span>
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() =>
-                activePlanner === 'taxi'
+                resolvedPlanner === 'taxi'
                   ? setTaxiRefreshKey((k) => k + 1)
                   : loadAllBookings()
               }
-              disabled={activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings}
+              disabled={resolvedPlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings}
               className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors disabled:opacity-50 shrink-0"
               aria-label="Refresh schedule"
               title="Refresh schedule"
             >
               <RefreshCw
                 className={`w-4 h-4 ${
-                  (activePlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings)
+                  (resolvedPlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings)
                     ? 'animate-spin'
                     : ''
                 }`}
@@ -239,30 +269,33 @@ export function App() {
               />
             </button>
 
-            {activePlanner === 'unit' ? (
-              <button
-                type="button"
-                onClick={() => openModalWithDate(undefined)}
-                className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>Add Reservation</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsAddDriverModalOpen(true)}
-                className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>Add Driver</span>
-              </button>
-            )}
+            {isAdmin &&
+              (resolvedPlanner === 'unit' ? (
+                <button
+                  type="button"
+                  onClick={() => openModalWithDate(undefined)}
+                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>Add Reservation</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsAddDriverModalOpen(true)}
+                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>Add Driver</span>
+                </button>
+              ))}
 
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors flex items-center gap-1.5 text-xs font-medium shrink-0"
+              className={`${
+                isAdmin ? '' : 'flex-1 sm:flex-none justify-center '
+              }px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors flex items-center gap-1.5 text-xs font-medium shrink-0`}
               title={adminUsername ? `Signed in as ${adminUsername}` : 'Log out'}
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -272,19 +305,22 @@ export function App() {
         </div>
       </header>
 
-      {activePlanner === 'taxi' ? (
+      {resolvedPlanner === 'taxi' || !isAdmin ? (
         <>
           <TaxiPlanner
+            readOnly={!isAdmin}
             refreshKey={taxiRefreshKey}
             onLoadingChange={setIsLoadingTaxi}
             onUnauthorized={handleUnauthorized}
           />
-          <TaxiAddDriverModal
-            isOpen={isAddDriverModalOpen}
-            onClose={() => setIsAddDriverModalOpen(false)}
-            onDriverCreated={() => setTaxiRefreshKey((k) => k + 1)}
-            onUnauthorized={handleUnauthorized}
-          />
+          {isAdmin && (
+            <TaxiAddDriverModal
+              isOpen={isAddDriverModalOpen}
+              onClose={() => setIsAddDriverModalOpen(false)}
+              onDriverCreated={() => setTaxiRefreshKey((k) => k + 1)}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
         </>
       ) : (
         <>

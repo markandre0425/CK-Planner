@@ -22,9 +22,12 @@ export class UnauthorizedError extends Error {
   }
 }
 
+export type SessionRole = 'admin' | 'viewer';
+
 export interface SessionStatus {
   authenticated: boolean;
   username?: string;
+  role?: SessionRole;
 }
 
 async function parseJsonSafe(response: Response): Promise<Record<string, unknown>> {
@@ -237,6 +240,23 @@ export async function fetchTaxiState(signal?: AbortSignal): Promise<TaxiStateRes
     days: statePayload.days || [],
     expenses: statePayload.expenses || [],
     settings: statePayload.settings ?? { defaultBoundary: 1700 },
+  };
+}
+
+export async function fetchPublicTaxiState(signal?: AbortSignal): Promise<TaxiStateResponse> {
+  const publicPayload = await requestTaxiJson<{
+    drivers?: TaxiDriver[];
+    days?: TaxiDayEntry[];
+  }>(
+    '/taxi/public',
+    signal ? { signal } : undefined,
+    'Failed to load taxi planner'
+  );
+  return {
+    drivers: publicPayload.drivers || [],
+    days: publicPayload.days || [],
+    expenses: [],
+    settings: { defaultBoundary: 1700 },
   };
 }
 

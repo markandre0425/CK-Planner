@@ -178,3 +178,29 @@ export function calculateExpenseSummary(
 
   return { monthExpenses, monthCount, totalExpenses, totalCount };
 }
+
+export interface PublicTaxiState {
+  drivers: TaxiDriver[];
+  days: TaxiDayEntry[];
+}
+
+export function buildPublicTaxiState(
+  drivers: TaxiDriver[],
+  days: TaxiDayEntry[]
+): PublicTaxiState {
+  const publicDays: TaxiDayEntry[] = days
+    .filter((entry) => !isWednesdayIso(entry.date) && Boolean(entry.driverId))
+    .map((entry) => ({
+      date: entry.date,
+      driverId: entry.driverId,
+      driverName: entry.driverName,
+      boundary: 0,
+      expectedBoundary: 0,
+      shortSettled: false,
+      cashbond: entry.cashbond,
+      note: '',
+      updatedAt: entry.updatedAt,
+    }));
+
+  return { drivers, days: publicDays };
+}
