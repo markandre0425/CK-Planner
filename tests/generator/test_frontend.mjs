@@ -261,7 +261,7 @@ test('buildGoogleCalendarUrl builds valid Asia/Manila event template with deep l
   assert.equal(parsed.searchParams.get('dates'), '20260510T140000/20260512T110000');
   assert.match(parsed.searchParams.get('text'), /^Booking: Juan Dela Cruz \(30\); Maria Dela Cruz \(28\)/);
   const details = parsed.searchParams.get('details');
-  assert.match(details, /Open in CK Generator: https:\/\/markandre0425\.github\.io\/CKBooking\/\?/);
+  assert.match(details, /Open in CK Generator: https:\/\/ck-planner-taupe\.vercel\.app\/generator\/\?/);
   assert.match(details, /Balance: PHP 2,300/);
 });
 

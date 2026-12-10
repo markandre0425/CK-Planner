@@ -51,7 +51,7 @@ test('parseBookingEmail parses Agoda YCS email format', () => {
   });
 
   const link = buildDeepLink(parsed);
-  assert.match(link, /^https:\/\/markandre0425\.github\.io\/CKBooking\/\?/);
+  assert.match(link, /^https:\/\/ck-planner-taupe\.vercel\.app\/generator\/\?/);
   assert.match(link, /guest=Juan%20Dela%20Cruz/);
   assert.match(link, /checkin=2026-05-10/);
   assert.match(link, /pax=3/);

@@ -14,7 +14,7 @@ const CONFIG = {
     'ea6l679it10qpacr5p09jc6oahi75id4@import.calendar.google.com'  // 63428814 Agoda
   ],
   INCLUDE_ALL_IMPORTED_ICALS: true,
-  GENERATOR_BASE_URL: 'https://markandre0425.github.io/CKBooking/',
+  GENERATOR_BASE_URL: 'https://ck-planner-taupe.vercel.app/generator/',
   SYNCED_LABEL: 'CK-Synced',
   SEARCH_QUERY: '(from:(agoda.com OR airbnb.com OR booking.com) OR subject:(Agoda OR Airbnb OR Booking.com)) (confirmed OR confirmation OR reservation OR "new booking") -subject:(cancelled OR canceled) -label:CK-Synced newer_than:30d',
   TIMEZONE_OFFSET: '+08:00',

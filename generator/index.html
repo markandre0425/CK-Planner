@@ -2669,7 +2669,7 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
     function buildBookingDeepLink(baseUrl) {
       const runtimeBase = (typeof location !== 'undefined' && location.origin && location.origin.startsWith('http') && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1')
         ? `${location.origin}${location.pathname}`
-        : 'https://markandre0425.github.io/CKBooking/';
+        : 'https://ck-planner-taupe.vercel.app/generator/';
       const target = baseUrl || runtimeBase;
       const params = new URLSearchParams();
       const val = (id) => {
