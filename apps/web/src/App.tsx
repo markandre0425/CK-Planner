@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { startOfMonth } from 'date-fns';
-import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink } from 'lucide-react';
+import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { BookingRecord } from './types.js';
 import {
   fetchAllBookings,
@@ -42,6 +42,27 @@ export function App() {
   const [taxiRefreshKey, setTaxiRefreshKey] = useState(0);
   const [isLoadingTaxi, setIsLoadingTaxi] = useState(false);
   const [isAddDriverModalOpen, setIsAddDriverModalOpen] = useState(false);
+  const [toast, setToast] = useState<{ level: 'success' | 'error'; message: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((message: string, level: 'success' | 'error' = 'success') => {
+    setToast({ level, message });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, level === 'error' ? 4500 : 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const syncFromHash = () => {
@@ -134,13 +155,21 @@ export function App() {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
-      if (event.data && typeof event.data === 'object' && event.data.type === 'ck-booking-created') {
+      if (!event.data || typeof event.data !== 'object') return;
+      if (event.data.type === 'ck-booking-created') {
         loadAllBookings();
+      } else if (
+        event.data.type === 'ck-toast' &&
+        typeof event.data.message === 'string' &&
+        event.data.message.trim().length > 0
+      ) {
+        const level = event.data.level === 'error' ? 'error' : 'success';
+        showToast(event.data.message.trim(), level);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [loadAllBookings]);
+  }, [loadAllBookings, showToast]);
 
   const handleLogout = async () => {
     await logoutAdmin();
@@ -495,6 +524,33 @@ export function App() {
         </>
       )}
       </div>
+
+      {toast && (
+        <div
+          role={toast.level === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 left-5 sm:left-auto sm:max-w-md z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl border bg-[#111113]/95 backdrop-blur-md shadow-2xl text-xs sm:text-sm font-medium ${
+            toast.level === 'error'
+              ? 'border-rose-500/60 text-rose-200'
+              : 'border-emerald-500/60 text-emerald-100'
+          }`}
+        >
+          {toast.level === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          )}
+          <span className="flex-1">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 transition-colors shrink-0"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

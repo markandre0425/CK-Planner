@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-function loadAppContext({ fakeNowIso = null } = {}) {
+function loadAppContext({ fakeNowIso = null, fetchImpl = null, parentPostMessage = null, origin = null } = {}) {
   const html = fs.readFileSync(new URL('../../generator/index.html', import.meta.url), 'utf8');
   const match = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(match, 'Could not extract inline <script> from index.html');
@@ -21,6 +21,10 @@ function loadAppContext({ fakeNowIso = null } = {}) {
       type: 'text',
       min: '',
       open: false,
+      disabled: false,
+      _attrs: {},
+      setAttribute(k, v) { this._attrs[k] = String(v); },
+      getAttribute(k) { return this._attrs[k]; },
       dataset: {},
       style: {},
       children,
@@ -125,10 +129,14 @@ function loadAppContext({ fakeNowIso = null } = {}) {
     window: {
       innerWidth: 1280,
       scrollTo() {},
-      addEventListener() {}
+      addEventListener() {},
+      ...(parentPostMessage ? { parent: { postMessage: parentPostMessage } } : {})
     },
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    ...(origin ? { location: { origin, pathname: '/generator/' } } : {}),
     navigator: {},
     document: {
+      body: { classList: { contains: () => false, add() {}, remove() {} } },
       getElementById: getEl,
       createElement: makeEl
     }
@@ -390,4 +398,51 @@ test('renderAuth uses inputDateIssued, parseChatText syncs preset/min, clearForm
   const recDrawn = getEl('newReceiptCanvas')._drawn;
   assert.ok(recDrawn.some((d) => d.t === 'Primary Lead' && d.y === 715));
   assert.ok(recDrawn.some((d) => d.t === 'Companion One' && d.y === 737));
+});
+
+test('saveToPlanner shows error/success toasts, notifies parent iframe, and toggles save buttons', async () => {
+  const posted = [];
+  let nextResponse = { ok: false, status: 409, data: { error: 'Booking Conflict Detected', message: 'Dates overlap existing booking' } };
+  const { sandbox, getEl } = loadAppContext({
+    origin: 'https://ck-planner-taupe.vercel.app',
+    parentPostMessage: (msg, targetOrigin) => posted.push({ msg, targetOrigin }),
+    fetchImpl: async () => ({
+      ok: nextResponse.ok,
+      status: nextResponse.status,
+      json: async () => nextResponse.data
+    })
+  });
+
+  // 1. Missing guest validation triggers error toast
+  getEl('inputGuest').value = '';
+  await sandbox.saveToPlanner();
+  assert.equal(getEl('toastMessage').textContent, 'Enter Primary Guest Name first');
+  assert.equal(getEl('toast').classList.contains('error'), true);
+  assert.equal(getEl('toast')._attrs.role, 'alert');
+
+  // 2. Conflict API response triggers error toast and re-enables both buttons
+  getEl('inputGuest').value = 'Juan Dela Cruz';
+  getEl('inputCheckin').value = '2026-06-10';
+  getEl('inputCheckout').value = '2026-06-12';
+  await sandbox.saveToPlanner();
+  assert.equal(getEl('toastMessage').textContent, 'Dates overlap existing booking');
+  assert.equal(getEl('toast').classList.contains('error'), true);
+  assert.equal(getEl('btnSavePlanner').disabled, false);
+  assert.equal(getEl('mobileSavePlannerBtn').disabled, false);
+
+  // 3. Successful save clears error class, notifies parent window, and re-enables both buttons
+  posted.length = 0;
+  nextResponse = { ok: true, status: 201, data: { booking: { id: 'bk-1' } } };
+  await sandbox.saveToPlanner();
+  assert.equal(getEl('toastMessage').textContent, 'Saved Juan Dela Cruz to Unit 4-224 Calendar!');
+  assert.equal(getEl('toast').classList.contains('error'), false);
+  assert.equal(getEl('toast')._attrs.role, 'status');
+  assert.equal(getEl('btnSavePlanner').disabled, false);
+  assert.equal(getEl('mobileSavePlannerBtn').disabled, false);
+  assert.deepEqual(
+    posted.map((p) => p.msg.type),
+    ['ck-toast', 'ck-booking-created']
+  );
+  assert.equal(posted[0].msg.level, 'success');
+  assert.equal(posted[0].targetOrigin, 'https://ck-planner-taupe.vercel.app');
 });

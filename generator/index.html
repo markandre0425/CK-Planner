@@ -606,6 +606,14 @@
       opacity: 1;
     }
 
+    .toast.error {
+      border-color: #f43f5e;
+    }
+
+    .toast.error #toastIcon {
+      color: #fb7185;
+    }
+
     @keyframes modalSlideUp {
       from {
         transform: translateY(30px);
@@ -1052,6 +1060,7 @@
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
   </svg>
 
   <header>
@@ -1358,7 +1367,7 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite">
-    <span id="toastIcon"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span>
+    <span id="toastIcon"><svg class="ico" aria-hidden="true"><use id="toastIconUse" href="#i-check"/></svg></span>
     <span id="toastMessage">Image copied to clipboard!</span>
   </div>
 
@@ -2655,14 +2664,30 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
 
     // 19. Toast Notification
     let toastTimer = null;
-    function showToast(message) {
+    function showToast(message, type = 'success') {
+      const isError = type === 'error';
+      if (typeof window !== 'undefined' && window.parent && window.parent !== window && typeof location !== 'undefined') {
+        window.parent.postMessage({ type: 'ck-toast', level: isError ? 'error' : 'success', message }, location.origin);
+      }
       const toast = document.getElementById('toast');
       document.getElementById('toastMessage').textContent = message;
+      if (isError) toast.classList.add('error');
+      else toast.classList.remove('error');
+      const iconUse = document.getElementById('toastIconUse');
+      if (iconUse && typeof iconUse.setAttribute === 'function') {
+        iconUse.setAttribute('href', isError ? '#i-alert' : '#i-check');
+      }
+      if (typeof toast.setAttribute === 'function') {
+        toast.setAttribute('role', isError ? 'alert' : 'status');
+      }
+      if (document.body && document.body.classList && document.body.classList.contains('embedded-mode')) {
+        return;
+      }
       toast.classList.add('show');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
         toast.classList.remove('show');
-      }, 2500);
+      }, isError ? 4500 : 3000);
     }
 
     // 20. Google Calendar & Deep-Link Helpers
@@ -2798,11 +2823,11 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       const dp = Math.max(0, parseInt(val('inputDp') || '0', 10) || 0);
 
       if (!guest || guest.toLowerCase() === 'n/a') {
-        showToast('Enter Primary Guest Name first');
+        showToast('Enter Primary Guest Name first', 'error');
         return;
       }
       if (!checkin || !checkout || checkout <= checkin) {
-        showToast('Check-out date must be after check-in date');
+        showToast('Check-out date must be after check-in date', 'error');
         return;
       }
 
@@ -2813,8 +2838,10 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         namedVisitors.length > 0 ? `Guests: ${namedVisitors.map((v) => v.name.trim()).join(', ')}` : null,
       ].filter(Boolean);
 
-      const btn = document.getElementById('btnSavePlanner');
-      if (btn) btn.disabled = true;
+      const saveBtns = ['btnSavePlanner', 'mobileSavePlannerBtn']
+        .map((id) => document.getElementById(id))
+        .filter(Boolean);
+      saveBtns.forEach((btn) => { btn.disabled = true; });
       try {
         const res = await fetch('/api/bookings', {
           method: 'POST',
@@ -2833,17 +2860,20 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          showToast(data.message || data.error || 'Could not save to planner');
+          showToast(
+            data.message || data.error || (res.status === 401 ? 'Session expired — please log in again' : 'Could not save to planner'),
+            'error'
+          );
           return;
         }
-        showToast('Saved to Unit 4-224 Calendar!');
+        showToast(`Saved ${guest} to Unit 4-224 Calendar!`, 'success');
         if (typeof window !== 'undefined' && window.parent && window.parent !== window && typeof location !== 'undefined') {
           window.parent.postMessage({ type: 'ck-booking-created', booking: data.booking || null }, location.origin);
         }
       } catch {
-        showToast('Planner API unreachable');
+        showToast('Planner API unreachable', 'error');
       } finally {
-        if (btn) btn.disabled = false;
+        saveBtns.forEach((btn) => { btn.disabled = false; });
       }
     }
 
