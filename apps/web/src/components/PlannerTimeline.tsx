@@ -93,17 +93,20 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
         </div>
 
         {/* Quiet inline legend */}
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           {PLATFORMS_LIST.map((platformName) => {
             const config = getPlatformVisualConfig(platformName);
             return (
-              <div key={platformName} className="flex items-center gap-1.5">
+              <span
+                key={platformName}
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-medium ${config.badgeBg} ${config.badgeText} border ${config.borderAccent}`}
+              >
                 <PlatformIcon
                   platform={platformName}
                   className={`w-3.5 h-3.5 shrink-0 ${config.iconColor}`}
                 />
                 <span>{platformName}</span>
-              </div>
+              </span>
             );
           })}
         </div>
@@ -111,7 +114,7 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
 
       {/* Calendar Grid (horizontally swipeable on narrow screens) */}
       <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-        <div className="min-w-[640px] space-y-1.5">
+        <div className="min-w-[720px] space-y-1.5">
           {/* Day of Week Headers */}
           <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium text-zinc-500 uppercase tracking-wider pb-1">
             {WEEKDAYS.map((day) => (
@@ -185,11 +188,19 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
                           <div
                             key={bookingEntry.id}
                             title={`${bookingEntry.who} (${bookingEntry.where}, ${bookingEntry.status}): ${bookingEntry.when} to ${bookingEntry.untilWhen}`}
-                            className={`px-1.5 py-1 rounded text-[11px] font-medium leading-tight flex items-center justify-between gap-1 ${visualConfig.barColor}`}
+                            className={`px-1.5 py-1 rounded text-[11px] font-medium leading-tight flex items-center justify-between gap-1 ${visualConfig.barColor} ${
+                              bookingEntry.status === 'pending' ? 'border border-dashed opacity-80' : ''
+                            }`}
                           >
-                            <span className="truncate">
-                              {bookingEntry.who}
-                              {bookingEntry.status === 'pending' ? ' · Pending' : ''}
+                            <span className="flex items-center gap-1 min-w-0">
+                              <PlatformIcon
+                                platform={bookingEntry.where}
+                                className={`w-3 h-3 shrink-0 ${visualConfig.iconColor}`}
+                              />
+                              <span className="truncate">
+                                {bookingEntry.who}
+                                {bookingEntry.status === 'pending' ? ' · Pending' : ''}
+                              </span>
                             </span>
                             {isCheckInDay && (
                               <span className="text-[9px] font-semibold bg-black/30 px-1 rounded shrink-0">
