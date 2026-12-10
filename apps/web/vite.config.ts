@@ -24,7 +24,13 @@ function dynamicApiProxy(): Plugin {
     name: 'dynamic-api-proxy',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!req.url?.startsWith('/api')) {
+        const url = req.url ?? '';
+        const shouldProxy =
+          url.startsWith('/api') ||
+          url === '/generator' ||
+          url.startsWith('/generator/') ||
+          url.startsWith('/generator?');
+        if (!shouldProxy) {
           next();
           return;
         }

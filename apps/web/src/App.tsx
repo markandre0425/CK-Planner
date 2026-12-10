@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { startOfMonth } from 'date-fns';
-import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car } from 'lucide-react';
+import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink } from 'lucide-react';
 import { BookingRecord } from './types.js';
 import {
   fetchAllBookings,
@@ -33,8 +33,9 @@ export function App() {
   const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [prefillCheckInDate, setPrefillCheckInDate] = useState<string | undefined>(undefined);
-  const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table'>('timeline');
+  const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table' | 'generator'>('timeline');
   const [tableStatusFilter, setTableStatusFilter] = useState<string>('all');
+  const [generatorUrl, setGeneratorUrl] = useState<string>('/generator/');
   const [activePlanner, setActivePlanner] = useState<ActivePlanner>(() =>
     window.location.hash === '#taxi' ? 'taxi' : 'unit'
   );
@@ -130,6 +131,17 @@ export function App() {
     }
   }, [authStatus, userRole, loadAllBookings]);
 
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data && typeof event.data === 'object' && event.data.type === 'ck-booking-created') {
+        loadAllBookings();
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [loadAllBookings]);
+
   const handleLogout = async () => {
     await logoutAdmin();
     handleUnauthorized();
@@ -138,6 +150,23 @@ export function App() {
   const openModalWithDate = (isoDate?: string) => {
     setPrefillCheckInDate(isoDate);
     setIsModalOpen(true);
+  };
+
+  const openInGenerator = (booking?: BookingRecord) => {
+    if (booking) {
+      const params = new URLSearchParams({
+        guest: booking.who,
+        checkin: booking.when,
+        checkout: booking.untilWhen,
+        doc: 'receipt',
+      });
+      if (booking.amount && booking.amount > 0) params.set('amount', String(booking.amount));
+      if (booking.dp && booking.dp > 0) params.set('dp', String(booking.dp));
+      setGeneratorUrl(`/generator/?${params.toString()}`);
+    } else {
+      setGeneratorUrl('/generator/');
+    }
+    setActiveViewTab('generator');
   };
 
   if (authStatus === 'checking') {
@@ -390,6 +419,20 @@ export function App() {
                 <ListFilter className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Bookings</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeViewTab === 'generator'}
+                onClick={() => setActiveViewTab('generator')}
+                className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeViewTab === 'generator'
+                    ? 'bg-zinc-800 text-zinc-50'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Generator</span>
+              </button>
             </div>
 
             <span className="text-xs text-zinc-500 tabular-nums">
@@ -406,14 +449,36 @@ export function App() {
               onSelectBookingDate={openModalWithDate}
               isLoading={isLoadingBookings}
             />
-          ) : (
+          ) : activeViewTab === 'table' ? (
             <BookingsTable
               bookings={bookings}
               isLoading={isLoadingBookings}
               initialStatusFilter={tableStatusFilter}
               onBookingsChanged={loadAllBookings}
+              onOpenGenerator={openInGenerator}
               onUnauthorized={handleUnauthorized}
             />
+          ) : (
+            <div className="bg-[#111113] border border-zinc-800/80 rounded-xl overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-zinc-800/80 flex items-center justify-between gap-2 text-xs text-zinc-400">
+                <span>Receipt &amp; Gate Authorization Generator</span>
+                <a
+                  href={generatorUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-zinc-300 hover:text-zinc-50 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Open in new tab</span>
+                </a>
+              </div>
+              <iframe
+                key={generatorUrl}
+                src={generatorUrl}
+                title="CK Receipt & Gate Authorization Generator"
+                className="w-full h-[78dvh] sm:h-[82vh] min-h-[580px] sm:min-h-[720px] border-0 bg-transparent"
+              />
+            </div>
           )}
 
           {/* Booking Intake Modal */}

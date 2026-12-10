@@ -5,7 +5,8 @@
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm --filter \"./apps/*\" build",
     "dev:server": "pnpm --filter server dev",
-    "dev:web": "pnpm --filter web dev"
+    "dev:web": "pnpm --filter web dev",
+    "test:generator": "node --test tests/generator/test_frontend.mjs tests/generator/test_agoda_parser.mjs tests/generator/test_generator_auth.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

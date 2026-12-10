@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
-import { Search, Trash2, Check, AlertTriangle, X } from 'lucide-react';
+import { Search, Trash2, Check, AlertTriangle, X, FileText } from 'lucide-react';
 import { BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
 import { PlatformIcon } from './PlatformIcon.js';
@@ -15,7 +15,20 @@ interface BookingsTableProps {
   isLoading?: boolean;
   initialStatusFilter?: string;
   onBookingsChanged: () => void;
+  onOpenGenerator?: (booking: BookingRecord) => void;
   onUnauthorized?: () => void;
+}
+
+function buildGeneratorUrl(booking: BookingRecord): string {
+  const params = new URLSearchParams({
+    guest: booking.who,
+    checkin: booking.when,
+    checkout: booking.untilWhen,
+    doc: 'receipt',
+  });
+  if (booking.amount && booking.amount > 0) params.set('amount', String(booking.amount));
+  if (booking.dp && booking.dp > 0) params.set('dp', String(booking.dp));
+  return `/generator/?${params.toString()}`;
 }
 
 export const BookingsTable: React.FC<BookingsTableProps> = ({
@@ -23,6 +36,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   isLoading = false,
   initialStatusFilter = 'all',
   onBookingsChanged,
+  onOpenGenerator,
   onUnauthorized,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -266,9 +280,14 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                       </div>
                     </td>
 
-                    {/* Nights */}
+                    {/* Nights / Amount */}
                     <td className="px-3.5 sm:px-5 py-3.5 text-zinc-300 text-xs font-mono tabular-nums text-right whitespace-nowrap">
-                      {nightsCount} {nightsCount === 1 ? 'night' : 'nights'}
+                      <div>{nightsCount} {nightsCount === 1 ? 'night' : 'nights'}</div>
+                      {bookingEntry.amount !== undefined && bookingEntry.amount > 0 && (
+                        <div className="text-[11px] text-emerald-400/90 mt-0.5">
+                          ₱{bookingEntry.amount.toLocaleString('en-US')}
+                        </div>
+                      )}
                     </td>
 
                     {/* Status */}
@@ -321,15 +340,39 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                             </button>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(bookingEntry.id)}
-                            className="p-2 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
-                            aria-label={`Delete reservation for ${bookingEntry.who}`}
-                            title="Delete reservation"
-                          >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          </button>
+                          <>
+                            {onOpenGenerator ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenGenerator(bookingEntry)}
+                                className="p-2 rounded-lg text-zinc-400 hover:text-emerald-300 hover:bg-emerald-500/10 transition-colors inline-flex items-center"
+                                aria-label={`Open Receipt & Auth Generator for ${bookingEntry.who}`}
+                                title="Open Receipt & Auth Generator"
+                              >
+                                <FileText className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            ) : (
+                              <a
+                                href={buildGeneratorUrl(bookingEntry)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-2 rounded-lg text-zinc-400 hover:text-emerald-300 hover:bg-emerald-500/10 transition-colors inline-flex items-center"
+                                aria-label={`Open Receipt & Auth Generator for ${bookingEntry.who}`}
+                                title="Open Receipt & Auth Generator"
+                              >
+                                <FileText className="w-4 h-4" aria-hidden="true" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(bookingEntry.id)}
+                              className="p-2 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                              aria-label={`Delete reservation for ${bookingEntry.who}`}
+                              title="Delete reservation"
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>

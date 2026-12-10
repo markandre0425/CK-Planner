@@ -240,7 +240,11 @@ export async function fetchTaxiState(signal?: AbortSignal): Promise<TaxiStateRes
     drivers: statePayload.drivers || [],
     days: statePayload.days || [],
     expenses: statePayload.expenses || [],
-    settings: statePayload.settings ?? { defaultBoundary: 1700 },
+    settings: {
+      defaultBoundary: statePayload.settings?.defaultBoundary ?? 1700,
+      defaultCashbond: statePayload.settings?.defaultCashbond ?? 100,
+      updatedAt: statePayload.settings?.updatedAt,
+    },
   };
 }
 
@@ -257,18 +261,21 @@ export async function fetchPublicTaxiState(signal?: AbortSignal): Promise<TaxiSt
     drivers: publicPayload.drivers || [],
     days: publicPayload.days || [],
     expenses: [],
-    settings: { defaultBoundary: 1700 },
+    settings: { defaultBoundary: 1700, defaultCashbond: 100 },
   };
 }
 
-export async function updateTaxiSettings(defaultBoundary: number): Promise<TaxiSettings> {
+export async function updateTaxiSettings(patch: {
+  defaultBoundary?: number;
+  defaultCashbond?: number;
+}): Promise<TaxiSettings> {
   const responsePayload = await requestTaxiJson<{ settings: TaxiSettings }>(
     '/taxi/settings',
     {
       method: 'PATCH',
-      body: JSON.stringify({ defaultBoundary }),
+      body: JSON.stringify(patch),
     },
-    'Failed to update default boundary'
+    'Failed to update default taxi settings'
   );
   return responsePayload.settings;
 }

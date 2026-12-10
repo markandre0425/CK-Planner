@@ -15,6 +15,8 @@ export interface Booking {
   when: string; // YYYY-MM-DD (check-in)
   untilWhen: string; // YYYY-MM-DD (check-out)
   status: BookingStatus;
+  amount?: number;
+  dp?: number;
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -26,6 +28,8 @@ export interface CreateBookingInput {
   when: string;
   untilWhen: string;
   status?: BookingStatus;
+  amount?: number;
+  dp?: number;
   notes?: string;
 }
 
@@ -35,6 +39,8 @@ export interface UpdateBookingInput {
   when?: string;
   untilWhen?: string;
   status?: BookingStatus;
+  amount?: number;
+  dp?: number;
   notes?: string;
 }
 
@@ -139,9 +145,11 @@ export interface CreateTaxiExpenseInput {
 
 export interface TaxiSettings {
   defaultBoundary: number;
+  defaultCashbond: number;
   updatedAt?: string;
 }
 
 export interface UpdateTaxiSettingsInput {
-  defaultBoundary: number;
+  defaultBoundary?: number;
+  defaultCashbond?: number;
 }

@@ -11,8 +11,6 @@ import {
 import { formatPhp, isWednesdayIso } from './TaxiCashbondPanel.js';
 import { getDriverColor } from '../utils/taxiDriverColors.js';
 
-const DEFAULT_CASHBOND = 100;
-
 interface TaxiDayModalProps {
   isOpen: boolean;
   readOnly?: boolean;
@@ -22,6 +20,7 @@ interface TaxiDayModalProps {
   driverBalances: Map<string, number>;
   dayExpenses: TaxiExpense[];
   defaultBoundary: number;
+  defaultCashbond: number;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   onUnauthorized?: () => void;
@@ -36,6 +35,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   driverBalances,
   dayExpenses,
   defaultBoundary,
+  defaultCashbond,
   onClose,
   onSaved,
   onUnauthorized,
@@ -210,7 +210,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     );
 
     if (!driverId) {
-      setCashbondInput(nextCapped ? '0' : String(DEFAULT_CASHBOND));
+      setCashbondInput(nextCapped ? '0' : String(defaultCashbond));
       if (boundaryInput.trim() === '') {
         setBoundaryInput(String(defaultBoundary));
       }
@@ -218,7 +218,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
         setExpectedBoundaryInput(String(defaultBoundary));
       }
     } else if (!existingEntry) {
-      setCashbondInput(nextCapped ? '0' : String(DEFAULT_CASHBOND));
+      setCashbondInput(nextCapped ? '0' : String(defaultCashbond));
     }
   };
 
@@ -775,12 +775,12 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
                       type="button"
                       onClick={() =>
                         setCashbondInput(
-                          Number(cashbondInput) > 0 ? '0' : String(DEFAULT_CASHBOND)
+                          Number(cashbondInput) > 0 ? '0' : String(defaultCashbond)
                         )
                       }
                       className="text-[11px] font-medium text-amber-300 hover:text-amber-200"
                     >
-                      {Number(cashbondInput) > 0 ? 'Set ₱0' : `Set ₱${DEFAULT_CASHBOND}`}
+                      {Number(cashbondInput) > 0 ? 'Set ₱0' : `Set ₱${defaultCashbond}`}
                     </button>
                   )}
                 </div>
@@ -790,7 +790,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
                   min="0"
                   step="any"
                   disabled={!driverId}
-                  placeholder={driverId ? String(DEFAULT_CASHBOND) : 'Assign driver first'}
+                  placeholder={driverId ? String(defaultCashbond) : 'Assign driver first'}
                   value={driverId ? cashbondInput : ''}
                   onChange={(e) => setCashbondInput(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 disabled:opacity-45 disabled:cursor-not-allowed tabular-nums"

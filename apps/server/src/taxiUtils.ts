@@ -1,6 +1,7 @@
 import { TaxiDayEntry, TaxiDriver, TaxiDriverColor, TaxiExpense } from './types.js';
 
 export const DEFAULT_TAXI_BOUNDARY = 1700;
+export const DEFAULT_TAXI_CASHBOND = 100;
 
 export const VALID_TAXI_DRIVER_COLORS: readonly TaxiDriverColor[] = [
   'sky',

@@ -57,11 +57,14 @@ export const StatCards: React.FC<StatCardsProps> = ({
   }, 0);
   const occupancyPct = Math.round((bookedDaysInMonth / monthDays.length) * 100);
   const monthLabel = format(displayMonth, 'MMM');
+  const monthPrefix = format(displayMonth, 'yyyy-MM');
+  const monthBookings = activeBookings.filter((b) => b.when.startsWith(monthPrefix));
+  const monthProfit = monthBookings.reduce((sum, b) => sum + Math.max(0, b.amount ?? 0), 0);
 
   if (isLoading && bookings.length === 0) {
     return (
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[0, 1, 2, 3].map((idx) => (
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {[0, 1, 2, 3, 4].map((idx) => (
           <div
             key={idx}
             className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 animate-pulse space-y-2.5"
@@ -76,7 +79,7 @@ export const StatCards: React.FC<StatCardsProps> = ({
   }
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
       {/* Active Bookings */}
       <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between">
         <span className="text-xs font-medium text-zinc-400">Active Bookings</span>
@@ -126,12 +129,25 @@ export const StatCards: React.FC<StatCardsProps> = ({
         </div>
       </div>
 
+      {/* Monthly Profit */}
+      <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between">
+        <span className="text-xs font-medium text-zinc-400">{monthLabel} Profit</span>
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="text-xl sm:text-2xl font-semibold tracking-tight text-emerald-400 tabular-nums">
+            ₱{monthProfit.toLocaleString('en-US')}
+          </span>
+          <span className="text-xs text-zinc-500 tabular-nums">
+            {monthBookings.length} {monthBookings.length === 1 ? 'stay' : 'stays'}
+          </span>
+        </div>
+      </div>
+
       {/* Pending Deposit (Attention Tile) */}
       {pendingCount > 0 ? (
         <button
           type="button"
           onClick={onSelectPending}
-          className="text-left bg-amber-500/[0.06] hover:bg-amber-500/[0.1] border border-amber-500/40 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors"
+          className="col-span-2 lg:col-span-1 text-left bg-amber-500/[0.06] hover:bg-amber-500/[0.1] border border-amber-500/40 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors"
         >
           <span className="text-xs font-medium text-amber-300">Pending Deposit</span>
           <div className="mt-2 flex items-baseline justify-between gap-2">
@@ -145,7 +161,7 @@ export const StatCards: React.FC<StatCardsProps> = ({
           </div>
         </button>
       ) : (
-        <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between">
+        <div className="col-span-2 lg:col-span-1 bg-[#111113] border border-zinc-800/80 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between">
           <span className="text-xs font-medium text-zinc-400">Pending Deposit</span>
           <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-50 tabular-nums">

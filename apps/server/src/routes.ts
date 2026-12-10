@@ -74,6 +74,14 @@ const VALID_PLATFORMS: BookingPlatform[] = [
   'Direct',
 ];
 
+function parseOptionalBookingMoney(raw: unknown): number | undefined | 'invalid' {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return 0;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return 'invalid';
+  return Math.round(parsed * 100) / 100;
+}
+
 // GET /api/auth/me
 router.get('/auth/me', (req: Request, res: Response, next: NextFunction): void => {
   try {
@@ -324,6 +332,13 @@ router.post('/bookings', async (req: Request, res: Response, next: NextFunction)
       return;
     }
 
+    const parsedAmount = parseOptionalBookingMoney(body.amount);
+    const parsedDp = parseOptionalBookingMoney(body.dp);
+    if (parsedAmount === 'invalid' || parsedDp === 'invalid') {
+      res.status(400).json({ error: 'Booking amount and downpayment must be 0 or greater.' });
+      return;
+    }
+
     const bookings = await getAllBookings();
     const conflictResult = checkBookingConflict(body.when, body.untilWhen, bookings);
 
@@ -344,6 +359,8 @@ router.post('/bookings', async (req: Request, res: Response, next: NextFunction)
       when: body.when.trim(),
       untilWhen: body.untilWhen.trim(),
       status: body.status || 'confirmed',
+      amount: parsedAmount ?? 0,
+      dp: parsedDp ?? 0,
       notes: body.notes?.trim() || '',
       createdAt: now,
       updatedAt: now,
@@ -402,10 +419,19 @@ router.patch('/bookings/:id', async (req: Request, res: Response, next: NextFunc
       return;
     }
 
+    const parsedAmount = parseOptionalBookingMoney(updates.amount);
+    const parsedDp = parseOptionalBookingMoney(updates.dp);
+    if (parsedAmount === 'invalid' || parsedDp === 'invalid') {
+      res.status(400).json({ error: 'Booking amount and downpayment must be 0 or greater.' });
+      return;
+    }
+
     const updatedBooking: Booking = {
       ...current,
       ...updates,
       id: current.id,
+      amount: parsedAmount !== undefined ? parsedAmount : (current.amount ?? 0),
+      dp: parsedDp !== undefined ? parsedDp : (current.dp ?? 0),
       when: targetWhen,
       untilWhen: targetUntilWhen,
       updatedAt: new Date().toISOString(),
@@ -482,13 +508,34 @@ router.get('/taxi/state', async (_req: Request, res: Response, next: NextFunctio
 router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const body = req.body as UpdateTaxiSettingsInput;
-    const parsedBoundary = parseDefaultBoundary(body?.defaultBoundary);
+    const hasBoundary = body?.defaultBoundary !== undefined;
+    const hasCashbond = body?.defaultCashbond !== undefined;
+
+    if (!hasBoundary && !hasCashbond) {
+      res.status(400).json({ error: 'Provide defaultBoundary or defaultCashbond.' });
+      return;
+    }
+
+    const parsedBoundary = hasBoundary ? parseDefaultBoundary(body.defaultBoundary) : undefined;
     if (parsedBoundary === 'invalid') {
       res.status(400).json({ error: 'Default boundary must be 0 or greater.' });
       return;
     }
 
-    const settings = await saveTaxiSettings(parsedBoundary, new Date().toISOString());
+    const parsedCashbond = hasCashbond ? parseDefaultBoundary(body.defaultCashbond) : undefined;
+    if (parsedCashbond === 'invalid') {
+      res.status(400).json({ error: 'Default cashbond must be 0 or greater.' });
+      return;
+    }
+
+    const currentSettings = await getTaxiSettings();
+    const settings = await saveTaxiSettings(
+      {
+        defaultBoundary: parsedBoundary ?? currentSettings.defaultBoundary,
+        defaultCashbond: parsedCashbond ?? currentSettings.defaultCashbond,
+      },
+      new Date().toISOString()
+    );
     res.json({ success: true, settings });
   } catch (err) {
     next(err);
@@ -708,15 +755,17 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
         ? body.driverId.trim()
         : null;
 
-    const needsDefaultBoundary =
+    const needsTaxiSettings =
       Boolean(rawDriverId) &&
       (body.boundary === undefined ||
         body.boundary === null ||
         body.expectedBoundary === undefined ||
-        body.expectedBoundary === null);
-    const defaultBoundaryRate = needsDefaultBoundary
-      ? (await getTaxiSettings()).defaultBoundary
-      : 0;
+        body.expectedBoundary === null ||
+        body.cashbond === undefined ||
+        body.cashbond === null);
+    const taxiSettings = needsTaxiSettings ? await getTaxiSettings() : null;
+    const defaultBoundaryRate = taxiSettings?.defaultBoundary ?? 0;
+    const defaultCashbondRate = taxiSettings?.defaultCashbond ?? 0;
 
     const boundary =
       body.boundary === undefined || body.boundary === null
@@ -749,7 +798,7 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
     const cashbond =
       body.cashbond === undefined || body.cashbond === null
         ? rawDriverId
-          ? 100
+          ? defaultCashbondRate
           : 0
         : Number(body.cashbond);
 

@@ -15,6 +15,8 @@ export interface BookingRecord {
   when: string; // YYYY-MM-DD
   untilWhen: string; // YYYY-MM-DD
   status: BookingStatus;
+  amount?: number;
+  dp?: number;
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -26,6 +28,8 @@ export interface CreateBookingPayload {
   when: string;
   untilWhen: string;
   status?: BookingStatus;
+  amount?: number;
+  dp?: number;
   notes?: string;
 }
 
@@ -117,6 +121,7 @@ export interface CreateTaxiExpensePayload {
 
 export interface TaxiSettings {
   defaultBoundary: number;
+  defaultCashbond: number;
   updatedAt?: string;
 }
 

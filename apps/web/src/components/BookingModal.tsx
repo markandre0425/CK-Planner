@@ -35,6 +35,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [status, setStatus] = useState<Extract<BookingStatus, 'confirmed' | 'pending'>>('confirmed');
   const [checkInDate, setCheckInDate] = useState('');
   const [checkOutDate, setCheckOutDate] = useState('');
+  const [amountInput, setAmountInput] = useState('');
+  const [dpInput, setDpInput] = useState('');
   const [notes, setNotes] = useState('');
 
   const [isCheckingConflict, setIsCheckingConflict] = useState(false);
@@ -136,12 +138,21 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       return;
     }
 
+    const parsedAmount = amountInput.trim() === '' ? 0 : Number(amountInput);
+    const parsedDp = dpInput.trim() === '' ? 0 : Number(dpInput);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0 || !Number.isFinite(parsedDp) || parsedDp < 0) {
+      setGeneralError('Total rate and downpayment must be 0 or greater.');
+      return;
+    }
+
     const bookingPayload: CreateBookingPayload = {
       who: guestName.trim(),
       where: platform,
       when: checkInDate,
       untilWhen: checkOutDate,
       status,
+      amount: parsedAmount,
+      dp: parsedDp,
       notes: notes.trim(),
     };
 
@@ -154,6 +165,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setStatus('confirmed');
       setCheckInDate('');
       setCheckOutDate('');
+      setAmountInput('');
+      setDpInput('');
       setNotes('');
       setConflictErrorMessage(null);
       setIsDateRangeAvailable(null);
@@ -378,6 +391,47 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               </span>
             </div>
           )}
+
+          {/* Amount & Downpayment */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="min-w-0">
+              <label
+                htmlFor="booking-amount"
+                className="block text-xs font-medium text-zinc-300 mb-1.5"
+              >
+                Total Rate (₱)
+              </label>
+              <input
+                id="booking-amount"
+                type="number"
+                min="0"
+                step="any"
+                placeholder="e.g., 3600"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                className="min-w-0 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 text-sm tabular-nums"
+              />
+            </div>
+
+            <div className="min-w-0">
+              <label
+                htmlFor="booking-dp"
+                className="block text-xs font-medium text-zinc-300 mb-1.5"
+              >
+                Downpayment (₱)
+              </label>
+              <input
+                id="booking-dp"
+                type="number"
+                min="0"
+                step="any"
+                placeholder="e.g., 1000"
+                value={dpInput}
+                onChange={(e) => setDpInput(e.target.value)}
+                className="min-w-0 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 text-sm tabular-nums"
+              />
+            </div>
+          </div>
 
           {/* Notes */}
           <div>

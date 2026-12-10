@@ -56102,6 +56102,141 @@ var import_node_path = __toESM(require("node:path"));
 var import_express2 = __toESM(require_express2());
 var import_cors = __toESM(require_lib3());
 
+// src/auth.ts
+var import_node_crypto = __toESM(require("node:crypto"));
+var COOKIE_NAME = "ck_session";
+var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+function getAuthConfig() {
+  const adminUsername = process.env.ADMIN_USERNAME;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  const viewerUsername = process.env.VIEWER_USERNAME?.trim() || void 0;
+  const viewerPassword = process.env.VIEWER_PASSWORD || void 0;
+  const sessionSecret = process.env.SESSION_SECRET;
+  if (!adminUsername || !adminPassword || !sessionSecret) {
+    throw new Error(
+      "Missing required auth environment variables: ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET"
+    );
+  }
+  return {
+    adminUsername,
+    adminPassword,
+    viewerUsername: viewerUsername && viewerPassword ? viewerUsername : void 0,
+    viewerPassword: viewerUsername && viewerPassword ? viewerPassword : void 0,
+    sessionSecret
+  };
+}
+function safeEqual(a, b) {
+  const hashA = import_node_crypto.default.createHash("sha256").update(a).digest();
+  const hashB = import_node_crypto.default.createHash("sha256").update(b).digest();
+  return import_node_crypto.default.timingSafeEqual(hashA, hashB);
+}
+function authenticateCredentials(username, password) {
+  const { adminUsername, adminPassword, viewerUsername, viewerPassword } = getAuthConfig();
+  if (safeEqual(username, adminUsername) && safeEqual(password, adminPassword)) {
+    return "admin";
+  }
+  if (viewerUsername && viewerPassword && safeEqual(username, viewerUsername) && safeEqual(password, viewerPassword)) {
+    return "viewer";
+  }
+  return null;
+}
+function createSessionToken(username, secret, role = "admin", ttlMs = SESSION_TTL_MS) {
+  const payload = Buffer.from(
+    JSON.stringify({ u: username, r: role, exp: Date.now() + ttlMs })
+  ).toString("base64url");
+  const sig = import_node_crypto.default.createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+function verifySessionToken(token, secret) {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [payload, sig] = parts;
+  const expectedSig = import_node_crypto.default.createHmac("sha256", secret).update(payload).digest("base64url");
+  if (!safeEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (parsed && typeof parsed === "object" && "u" in parsed && "exp" in parsed && typeof parsed.u === "string" && typeof parsed.exp === "number" && parsed.exp > Date.now()) {
+      const rawRole = "r" in parsed ? parsed.r : "admin";
+      if (rawRole !== "admin" && rawRole !== "viewer") {
+        return null;
+      }
+      return { u: parsed.u, r: rawRole, exp: parsed.exp };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function parseCookie(cookieHeader, name) {
+  if (!cookieHeader) return void 0;
+  for (const part of cookieHeader.split(";")) {
+    const eqIndex = part.indexOf("=");
+    if (eqIndex === -1) continue;
+    const key = part.slice(0, eqIndex).trim();
+    if (key !== name) continue;
+    const rawVal = part.slice(eqIndex + 1).trim();
+    try {
+      return decodeURIComponent(rawVal);
+    } catch {
+      return rawVal;
+    }
+  }
+  return void 0;
+}
+function buildCookieHeader(value, maxAgeSeconds) {
+  const parts = [
+    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
+    "HttpOnly",
+    "Path=/",
+    "SameSite=Lax",
+    `Max-Age=${maxAgeSeconds}`
+  ];
+  if (process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL)) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+function setSessionCookie(res, token) {
+  res.setHeader("Set-Cookie", buildCookieHeader(token, Math.floor(SESSION_TTL_MS / 1e3)));
+}
+function clearSessionCookie(res) {
+  res.setHeader("Set-Cookie", buildCookieHeader("", 0));
+}
+function getAuthenticatedSession(req) {
+  const { sessionSecret } = getAuthConfig();
+  const token = parseCookie(req.headers.cookie, COOKIE_NAME);
+  return verifySessionToken(token, sessionSecret);
+}
+function requireViewer(req, res, next) {
+  try {
+    const session = getAuthenticatedSession(req);
+    if (!session) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+function requireAdmin(req, res, next) {
+  try {
+    const session = getAuthenticatedSession(req);
+    if (!session) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (session.r !== "admin") {
+      res.status(403).json({ error: "Admin access required." });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
 // src/routes.ts
 var import_express = __toESM(require_express2());
 var import_node_crypto2 = __toESM(require("node:crypto"));
@@ -56111,6 +56246,7 @@ var import_mongodb = __toESM(require_lib6());
 
 // src/taxiUtils.ts
 var DEFAULT_TAXI_BOUNDARY = 1700;
+var DEFAULT_TAXI_CASHBOND = 100;
 var VALID_TAXI_DRIVER_COLORS = [
   "sky",
   "emerald",
@@ -56200,7 +56336,12 @@ function buildPublicTaxiState(drivers, days) {
 // src/db.ts
 function toBooking(doc) {
   const { _id, ...rest } = doc;
-  return { id: _id, ...rest };
+  return {
+    id: _id,
+    ...rest,
+    amount: rest.amount ?? 0,
+    dp: rest.dp ?? 0
+  };
 }
 function toDoc(booking) {
   const { id, ...rest } = booking;
@@ -56468,25 +56609,27 @@ async function deleteTaxiExpense(id) {
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
 }
+function validNonNegOrFallback(val, fallback) {
+  return typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : fallback;
+}
 async function getTaxiSettings() {
   const settingsCollection = await getTaxiSettingsCollection();
   const doc = await settingsCollection.findOne({ _id: "default" });
-  if (doc && Number.isFinite(doc.defaultBoundary) && doc.defaultBoundary >= 0) {
-    return {
-      defaultBoundary: doc.defaultBoundary,
-      updatedAt: doc.updatedAt
-    };
-  }
-  return { defaultBoundary: DEFAULT_TAXI_BOUNDARY };
+  return {
+    defaultBoundary: validNonNegOrFallback(doc?.defaultBoundary, DEFAULT_TAXI_BOUNDARY),
+    defaultCashbond: validNonNegOrFallback(doc?.defaultCashbond, DEFAULT_TAXI_CASHBOND),
+    updatedAt: doc?.updatedAt
+  };
 }
-async function saveTaxiSettings(defaultBoundary, updatedAt) {
+async function saveTaxiSettings(settings, updatedAt) {
   const settingsCollection = await getTaxiSettingsCollection();
+  const { defaultBoundary, defaultCashbond } = settings;
   await settingsCollection.updateOne(
     { _id: "default" },
-    { $set: { defaultBoundary, updatedAt } },
+    { $set: { defaultBoundary, defaultCashbond, updatedAt } },
     { upsert: true }
   );
-  return { defaultBoundary, updatedAt };
+  return { defaultBoundary, defaultCashbond, updatedAt };
 }
 
 // src/conflictEngine.ts
@@ -56532,141 +56675,6 @@ function checkBookingConflict(when, untilWhen, existingBookings, excludeId) {
   return { hasConflict: false };
 }
 
-// src/auth.ts
-var import_node_crypto = __toESM(require("node:crypto"));
-var COOKIE_NAME = "ck_session";
-var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
-function getAuthConfig() {
-  const adminUsername = process.env.ADMIN_USERNAME;
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  const viewerUsername = process.env.VIEWER_USERNAME?.trim() || void 0;
-  const viewerPassword = process.env.VIEWER_PASSWORD || void 0;
-  const sessionSecret = process.env.SESSION_SECRET;
-  if (!adminUsername || !adminPassword || !sessionSecret) {
-    throw new Error(
-      "Missing required auth environment variables: ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET"
-    );
-  }
-  return {
-    adminUsername,
-    adminPassword,
-    viewerUsername: viewerUsername && viewerPassword ? viewerUsername : void 0,
-    viewerPassword: viewerUsername && viewerPassword ? viewerPassword : void 0,
-    sessionSecret
-  };
-}
-function safeEqual(a, b) {
-  const hashA = import_node_crypto.default.createHash("sha256").update(a).digest();
-  const hashB = import_node_crypto.default.createHash("sha256").update(b).digest();
-  return import_node_crypto.default.timingSafeEqual(hashA, hashB);
-}
-function authenticateCredentials(username, password) {
-  const { adminUsername, adminPassword, viewerUsername, viewerPassword } = getAuthConfig();
-  if (safeEqual(username, adminUsername) && safeEqual(password, adminPassword)) {
-    return "admin";
-  }
-  if (viewerUsername && viewerPassword && safeEqual(username, viewerUsername) && safeEqual(password, viewerPassword)) {
-    return "viewer";
-  }
-  return null;
-}
-function createSessionToken(username, secret, role = "admin", ttlMs = SESSION_TTL_MS) {
-  const payload = Buffer.from(
-    JSON.stringify({ u: username, r: role, exp: Date.now() + ttlMs })
-  ).toString("base64url");
-  const sig = import_node_crypto.default.createHmac("sha256", secret).update(payload).digest("base64url");
-  return `${payload}.${sig}`;
-}
-function verifySessionToken(token, secret) {
-  if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-  const [payload, sig] = parts;
-  const expectedSig = import_node_crypto.default.createHmac("sha256", secret).update(payload).digest("base64url");
-  if (!safeEqual(sig, expectedSig)) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (parsed && typeof parsed === "object" && "u" in parsed && "exp" in parsed && typeof parsed.u === "string" && typeof parsed.exp === "number" && parsed.exp > Date.now()) {
-      const rawRole = "r" in parsed ? parsed.r : "admin";
-      if (rawRole !== "admin" && rawRole !== "viewer") {
-        return null;
-      }
-      return { u: parsed.u, r: rawRole, exp: parsed.exp };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-function parseCookie(cookieHeader, name) {
-  if (!cookieHeader) return void 0;
-  for (const part of cookieHeader.split(";")) {
-    const eqIndex = part.indexOf("=");
-    if (eqIndex === -1) continue;
-    const key = part.slice(0, eqIndex).trim();
-    if (key !== name) continue;
-    const rawVal = part.slice(eqIndex + 1).trim();
-    try {
-      return decodeURIComponent(rawVal);
-    } catch {
-      return rawVal;
-    }
-  }
-  return void 0;
-}
-function buildCookieHeader(value, maxAgeSeconds) {
-  const parts = [
-    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
-    "HttpOnly",
-    "Path=/",
-    "SameSite=Lax",
-    `Max-Age=${maxAgeSeconds}`
-  ];
-  if (process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL)) {
-    parts.push("Secure");
-  }
-  return parts.join("; ");
-}
-function setSessionCookie(res, token) {
-  res.setHeader("Set-Cookie", buildCookieHeader(token, Math.floor(SESSION_TTL_MS / 1e3)));
-}
-function clearSessionCookie(res) {
-  res.setHeader("Set-Cookie", buildCookieHeader("", 0));
-}
-function getAuthenticatedSession(req) {
-  const { sessionSecret } = getAuthConfig();
-  const token = parseCookie(req.headers.cookie, COOKIE_NAME);
-  return verifySessionToken(token, sessionSecret);
-}
-function requireViewer(req, res, next) {
-  try {
-    const session = getAuthenticatedSession(req);
-    if (!session) {
-      res.status(401).json({ error: "Unauthorized" });
-      return;
-    }
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
-function requireAdmin(req, res, next) {
-  try {
-    const session = getAuthenticatedSession(req);
-    if (!session) {
-      res.status(401).json({ error: "Unauthorized" });
-      return;
-    }
-    if (session.r !== "admin") {
-      res.status(403).json({ error: "Admin access required." });
-      return;
-    }
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
-
 // src/routes.ts
 var router = (0, import_express.Router)();
 var VALID_PLATFORMS = [
@@ -56677,6 +56685,13 @@ var VALID_PLATFORMS = [
   "Walk-in",
   "Direct"
 ];
+function parseOptionalBookingMoney(raw) {
+  if (raw === void 0) return void 0;
+  if (raw === null || raw === "") return 0;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return "invalid";
+  return Math.round(parsed * 100) / 100;
+}
 router.get("/auth/me", (req, res, next) => {
   try {
     const session = getAuthenticatedSession(req);
@@ -56880,6 +56895,12 @@ router.post("/bookings", async (req, res, next) => {
       });
       return;
     }
+    const parsedAmount = parseOptionalBookingMoney(body.amount);
+    const parsedDp = parseOptionalBookingMoney(body.dp);
+    if (parsedAmount === "invalid" || parsedDp === "invalid") {
+      res.status(400).json({ error: "Booking amount and downpayment must be 0 or greater." });
+      return;
+    }
     const bookings = await getAllBookings();
     const conflictResult = checkBookingConflict(body.when, body.untilWhen, bookings);
     if (conflictResult.hasConflict) {
@@ -56898,6 +56919,8 @@ router.post("/bookings", async (req, res, next) => {
       when: body.when.trim(),
       untilWhen: body.untilWhen.trim(),
       status: body.status || "confirmed",
+      amount: parsedAmount ?? 0,
+      dp: parsedDp ?? 0,
       notes: body.notes?.trim() || "",
       createdAt: now,
       updatedAt: now
@@ -56942,10 +56965,18 @@ router.patch("/bookings/:id", async (req, res, next) => {
       });
       return;
     }
+    const parsedAmount = parseOptionalBookingMoney(updates.amount);
+    const parsedDp = parseOptionalBookingMoney(updates.dp);
+    if (parsedAmount === "invalid" || parsedDp === "invalid") {
+      res.status(400).json({ error: "Booking amount and downpayment must be 0 or greater." });
+      return;
+    }
     const updatedBooking = {
       ...current,
       ...updates,
       id: current.id,
+      amount: parsedAmount !== void 0 ? parsedAmount : current.amount ?? 0,
+      dp: parsedDp !== void 0 ? parsedDp : current.dp ?? 0,
       when: targetWhen,
       untilWhen: targetUntilWhen,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -57009,12 +57040,30 @@ router.get("/taxi/state", async (_req, res, next) => {
 router.patch("/taxi/settings", async (req, res, next) => {
   try {
     const body = req.body;
-    const parsedBoundary = parseDefaultBoundary(body?.defaultBoundary);
+    const hasBoundary = body?.defaultBoundary !== void 0;
+    const hasCashbond = body?.defaultCashbond !== void 0;
+    if (!hasBoundary && !hasCashbond) {
+      res.status(400).json({ error: "Provide defaultBoundary or defaultCashbond." });
+      return;
+    }
+    const parsedBoundary = hasBoundary ? parseDefaultBoundary(body.defaultBoundary) : void 0;
     if (parsedBoundary === "invalid") {
       res.status(400).json({ error: "Default boundary must be 0 or greater." });
       return;
     }
-    const settings = await saveTaxiSettings(parsedBoundary, (/* @__PURE__ */ new Date()).toISOString());
+    const parsedCashbond = hasCashbond ? parseDefaultBoundary(body.defaultCashbond) : void 0;
+    if (parsedCashbond === "invalid") {
+      res.status(400).json({ error: "Default cashbond must be 0 or greater." });
+      return;
+    }
+    const currentSettings = await getTaxiSettings();
+    const settings = await saveTaxiSettings(
+      {
+        defaultBoundary: parsedBoundary ?? currentSettings.defaultBoundary,
+        defaultCashbond: parsedCashbond ?? currentSettings.defaultCashbond
+      },
+      (/* @__PURE__ */ new Date()).toISOString()
+    );
     res.json({ success: true, settings });
   } catch (err) {
     next(err);
@@ -57191,8 +57240,10 @@ router.put("/taxi/days/:date", async (req, res, next) => {
       return;
     }
     const rawDriverId = typeof body.driverId === "string" && body.driverId.trim() ? body.driverId.trim() : null;
-    const needsDefaultBoundary = Boolean(rawDriverId) && (body.boundary === void 0 || body.boundary === null || body.expectedBoundary === void 0 || body.expectedBoundary === null);
-    const defaultBoundaryRate = needsDefaultBoundary ? (await getTaxiSettings()).defaultBoundary : 0;
+    const needsTaxiSettings = Boolean(rawDriverId) && (body.boundary === void 0 || body.boundary === null || body.expectedBoundary === void 0 || body.expectedBoundary === null || body.cashbond === void 0 || body.cashbond === null);
+    const taxiSettings = needsTaxiSettings ? await getTaxiSettings() : null;
+    const defaultBoundaryRate = taxiSettings?.defaultBoundary ?? 0;
+    const defaultCashbondRate = taxiSettings?.defaultCashbond ?? 0;
     const boundary = body.boundary === void 0 || body.boundary === null ? rawDriverId ? defaultBoundaryRate : 0 : typeof body.boundary === "string" && body.boundary === "" ? 0 : Number(body.boundary);
     if (!Number.isFinite(boundary) || boundary < 0) {
       res.status(400).json({ error: "Boundary income must be 0 or greater." });
@@ -57203,7 +57254,7 @@ router.put("/taxi/days/:date", async (req, res, next) => {
       res.status(400).json({ error: "Target boundary must be 0 or greater." });
       return;
     }
-    const cashbond = body.cashbond === void 0 || body.cashbond === null ? rawDriverId ? 100 : 0 : Number(body.cashbond);
+    const cashbond = body.cashbond === void 0 || body.cashbond === null ? rawDriverId ? defaultCashbondRate : 0 : Number(body.cashbond);
     if (!Number.isFinite(cashbond) || cashbond < 0) {
       res.status(400).json({ error: "Cashbond must be 0 or greater." });
       return;
@@ -57362,6 +57413,39 @@ app.get(["/health", "/api/health"], (_req, res) => {
   res.json({ status: "ok", service: "CK-Planner API" });
 });
 app.use("/api", routes_default);
+var GENERATOR_DIR = [
+  import_node_path.default.resolve(__dirname, "../generator"),
+  import_node_path.default.resolve(__dirname, "../../../generator"),
+  import_node_path.default.resolve(process.cwd(), "generator")
+].find((candidate) => import_node_fs.default.existsSync(candidate));
+app.use("/generator", (req, res, next) => {
+  let session = null;
+  try {
+    session = getAuthenticatedSession(req);
+  } catch {
+    session = null;
+  }
+  if (!session || session.r !== "admin") {
+    if (req.method === "GET" && (req.path === "/" || req.path === "" || req.path === "/index.html")) {
+      res.redirect(302, "/");
+      return;
+    }
+    res.status(session ? 403 : 401).json({
+      error: session ? "Admin access required." : "Unauthorized"
+    });
+    return;
+  }
+  if (req.originalUrl === "/generator" || req.originalUrl.startsWith("/generator?")) {
+    const qs = req.originalUrl.slice("/generator".length);
+    res.redirect(302, `/generator/${qs}`);
+    return;
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+});
+if (GENERATOR_DIR) {
+  app.use("/generator", import_express2.default.static(GENERATOR_DIR, { index: "index.html" }));
+}
 app.use((err, _req, res, _next) => {
   console.error("[CK-Planner API Error]", err);
   if (!res.headersSent) {

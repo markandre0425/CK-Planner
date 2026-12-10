@@ -9,13 +9,18 @@ import {
   TaxiSettings,
   TaxiWednesdayNote,
 } from './types.js';
-import { DEFAULT_TAXI_BOUNDARY } from './taxiUtils.js';
+import { DEFAULT_TAXI_BOUNDARY, DEFAULT_TAXI_CASHBOND } from './taxiUtils.js';
 
 type BookingDoc = Omit<Booking, 'id'> & { _id: string };
 type TaxiDriverDoc = Omit<TaxiDriver, 'id'> & { _id: string };
 type TaxiDayDoc = Omit<TaxiDayEntry, 'date'> & { _id: string };
 type TaxiExpenseDoc = Omit<TaxiExpense, 'id'> & { _id: string };
-type TaxiSettingsDoc = { _id: string; defaultBoundary: number; updatedAt: string };
+type TaxiSettingsDoc = {
+  _id: string;
+  defaultBoundary?: number;
+  defaultCashbond?: number;
+  updatedAt: string;
+};
 
 declare global {
   var __ckMongoClientPromise: Promise<MongoClient> | undefined;
@@ -23,7 +28,12 @@ declare global {
 
 function toBooking(doc: BookingDoc): Booking {
   const { _id, ...rest } = doc;
-  return { id: _id, ...rest };
+  return {
+    id: _id,
+    ...rest,
+    amount: rest.amount ?? 0,
+    dp: rest.dp ?? 0,
+  };
 }
 
 function toDoc(booking: Booking): BookingDoc {
@@ -359,27 +369,30 @@ export async function deleteTaxiExpense(id: string): Promise<boolean> {
   return res.deletedCount > 0;
 }
 
+function validNonNegOrFallback(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : fallback;
+}
+
 export async function getTaxiSettings(): Promise<TaxiSettings> {
   const settingsCollection = await getTaxiSettingsCollection();
   const doc = await settingsCollection.findOne({ _id: 'default' });
-  if (doc && Number.isFinite(doc.defaultBoundary) && doc.defaultBoundary >= 0) {
-    return {
-      defaultBoundary: doc.defaultBoundary,
-      updatedAt: doc.updatedAt,
-    };
-  }
-  return { defaultBoundary: DEFAULT_TAXI_BOUNDARY };
+  return {
+    defaultBoundary: validNonNegOrFallback(doc?.defaultBoundary, DEFAULT_TAXI_BOUNDARY),
+    defaultCashbond: validNonNegOrFallback(doc?.defaultCashbond, DEFAULT_TAXI_CASHBOND),
+    updatedAt: doc?.updatedAt,
+  };
 }
 
 export async function saveTaxiSettings(
-  defaultBoundary: number,
+  settings: { defaultBoundary: number; defaultCashbond: number },
   updatedAt: string
 ): Promise<TaxiSettings> {
   const settingsCollection = await getTaxiSettingsCollection();
+  const { defaultBoundary, defaultCashbond } = settings;
   await settingsCollection.updateOne(
     { _id: 'default' },
-    { $set: { defaultBoundary, updatedAt } },
+    { $set: { defaultBoundary, defaultCashbond, updatedAt } },
     { upsert: true }
   );
-  return { defaultBoundary, updatedAt };
+  return { defaultBoundary, defaultCashbond, updatedAt };
 }
