@@ -16,6 +16,13 @@ import { StatCards } from './components/StatCards.js';
 import { LoginScreen } from './components/LoginScreen.js';
 import { TaxiPlanner } from './components/TaxiPlanner.js';
 import { TaxiAddDriverModal } from './components/TaxiAddDriverModal.js';
+import { ThemePicker } from './components/ThemePicker.js';
+import {
+  CalendarThemeSelection,
+  loadSavedCalendarTheme,
+  resolveCalendarTheme,
+  saveCalendarTheme,
+} from './utils/calendarThemes.js';
 import salaBg from './assets/backgrounds/sala.webp';
 import logoImg from './assets/icons/logo.webp';
 
@@ -42,6 +49,9 @@ export function App() {
   const [taxiRefreshKey, setTaxiRefreshKey] = useState(0);
   const [isLoadingTaxi, setIsLoadingTaxi] = useState(false);
   const [isAddDriverModalOpen, setIsAddDriverModalOpen] = useState(false);
+  const [unitThemeSelection, setUnitThemeSelection] = useState<CalendarThemeSelection>(() =>
+    loadSavedCalendarTheme()
+  );
   const [toast, setToast] = useState<{ level: 'success' | 'error'; message: string } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -223,34 +233,69 @@ export function App() {
 
   const isAdmin = userRole === 'admin';
   const resolvedPlanner: ActivePlanner = isAdmin ? activePlanner : 'taxi';
+  const isUnitView = resolvedPlanner === 'unit';
+  const activeUnitTheme = resolveCalendarTheme(unitThemeSelection, displayMonth);
+  const showAmbientSala = !isUnitView || activeUnitTheme.id === 'obsidian';
+
+  const handleUnitThemeChange = (next: CalendarThemeSelection) => {
+    setUnitThemeSelection(next);
+    saveCalendarTheme(next);
+  };
 
   return (
-    <div className="relative min-h-screen bg-[#09090b] text-zinc-100">
-      <img
-        src={salaBg}
-        alt=""
-        aria-hidden="true"
-        className="fixed inset-0 w-full h-full object-cover object-center opacity-[0.12] pointer-events-none select-none"
-      />
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 bg-gradient-to-b from-[#09090b]/70 via-[#09090b]/85 to-[#09090b]/95 pointer-events-none"
-      />
+    <div
+      style={isUnitView ? activeUnitTheme.cssVars : undefined}
+      className={
+        isUnitView
+          ? `relative min-h-screen bg-[var(--unit-bg)] text-[var(--unit-fg)] ${activeUnitTheme.paperClass} transition-colors duration-200`
+          : 'relative min-h-screen bg-[#09090b] text-zinc-100'
+      }
+    >
+      {showAmbientSala && (
+        <>
+          <img
+            src={salaBg}
+            alt=""
+            aria-hidden="true"
+            className="fixed inset-0 w-full h-full object-cover object-center opacity-[0.12] pointer-events-none select-none"
+          />
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 bg-gradient-to-b from-[#09090b]/70 via-[#09090b]/85 to-[#09090b]/95 pointer-events-none"
+          />
+        </>
+      )}
       <div className="relative z-10 p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-5 max-w-7xl mx-auto">
         {/* Top Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-800/80">
+      <header
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b ${
+          isUnitView ? 'border-[var(--unit-border)]' : 'border-zinc-800/80'
+        }`}
+      >
         <div className="flex items-center gap-3">
           <img
             src={logoImg}
             alt="CK Transient Inn"
-            className="w-10 h-10 rounded-xl object-cover border border-zinc-800 shrink-0"
+            className={`w-10 h-10 rounded-xl object-cover border shrink-0 ${
+              isUnitView ? 'border-[var(--unit-border)]' : 'border-zinc-800'
+            }`}
           />
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-50">
+              <h1
+                className={`text-lg sm:text-xl font-semibold tracking-tight ${
+                  isUnitView ? 'text-[var(--unit-fg)]' : 'text-zinc-50'
+                }`}
+              >
                 CK-Planner
               </h1>
-              <span className="text-[11px] px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
+              <span
+                className={`text-[11px] px-2 py-0.5 rounded-md border font-medium ${
+                  isUnitView
+                    ? 'bg-[var(--unit-accent-soft)] border-[var(--unit-border)] text-[var(--unit-accent-text)]'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                }`}
+              >
                 {resolvedPlanner === 'taxi'
                   ? isAdmin
                     ? 'Taxi'
@@ -258,7 +303,7 @@ export function App() {
                   : 'Unit 4-224'}
               </span>
             </div>
-            <p className="text-xs text-zinc-500">
+            <p className={`text-xs ${isUnitView ? 'text-[var(--unit-muted)]' : 'text-zinc-500'}`}>
               {resolvedPlanner === 'taxi'
                 ? 'Taxi Operations · Baguio City'
                 : 'The Courtyards · Baguio City'}
@@ -271,7 +316,11 @@ export function App() {
             <div
               role="tablist"
               aria-label="Planner switcher"
-              className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
+              className={`flex items-center p-1 rounded-lg border w-full sm:w-auto ${
+                isUnitView
+                  ? 'bg-[var(--unit-surface)] border-[var(--unit-border)]'
+                  : 'bg-[#111113] border-zinc-800/80'
+              }`}
             >
               <button
                 type="button"
@@ -280,7 +329,9 @@ export function App() {
                 onClick={() => switchPlanner('unit')}
                 className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   resolvedPlanner === 'unit'
-                    ? 'bg-zinc-800 text-zinc-50'
+                    ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                    : isUnitView
+                    ? 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -295,6 +346,8 @@ export function App() {
                 className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   resolvedPlanner === 'taxi'
                     ? 'bg-zinc-800 text-zinc-50'
+                    : isUnitView
+                    ? 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -313,7 +366,11 @@ export function App() {
                   : loadAllBookings()
               }
               disabled={resolvedPlanner === 'taxi' ? isLoadingTaxi : isLoadingBookings}
-              className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors disabled:opacity-50 shrink-0"
+              className={`p-2.5 rounded-lg border transition-colors disabled:opacity-50 shrink-0 ${
+                isUnitView
+                  ? 'border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)]'
+                  : 'border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900'
+              }`}
               aria-label="Refresh schedule"
               title="Refresh schedule"
             >
@@ -332,7 +389,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => openModalWithDate(undefined)}
-                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-sm font-medium transition-colors flex items-center gap-1.5"
+                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg bg-[var(--unit-accent)] text-white hover:opacity-90 text-sm font-medium transition-opacity flex items-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Add Reservation</span>
@@ -353,7 +410,11 @@ export function App() {
               onClick={handleLogout}
               className={`${
                 isAdmin ? '' : 'flex-1 sm:flex-none justify-center '
-              }px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors flex items-center gap-1.5 text-xs font-medium shrink-0`}
+              }px-3 py-2 rounded-lg border transition-colors flex items-center gap-1.5 text-xs font-medium shrink-0 ${
+                isUnitView
+                  ? 'border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)]'
+                  : 'border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900'
+              }`}
               title={adminUsername ? `Signed in as ${adminUsername}` : 'Log out'}
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -404,6 +465,7 @@ export function App() {
             bookings={bookings}
             displayMonth={displayMonth}
             isLoading={isLoadingBookings}
+            isLight={activeUnitTheme.isLight}
             onSelectPending={() => {
               setTableStatusFilter('pending');
               setActiveViewTab('table');
@@ -415,7 +477,7 @@ export function App() {
             <div
               role="tablist"
               aria-label="Schedule view"
-              className="flex items-center p-1 rounded-lg bg-[#111113] border border-zinc-800/80 w-full sm:w-auto"
+              className="flex items-center p-1 rounded-lg bg-[var(--unit-surface)] border border-[var(--unit-border)] w-full sm:w-auto"
             >
               <button
                 type="button"
@@ -424,8 +486,8 @@ export function App() {
                 onClick={() => setActiveViewTab('timeline')}
                 className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   activeViewTab === 'timeline'
-                    ? 'bg-zinc-800 text-zinc-50'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                    : 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
@@ -441,8 +503,8 @@ export function App() {
                 }}
                 className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   activeViewTab === 'table'
-                    ? 'bg-zinc-800 text-zinc-50'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                    : 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
                 }`}
               >
                 <ListFilter className="w-3.5 h-3.5" aria-hidden="true" />
@@ -455,8 +517,8 @@ export function App() {
                 onClick={() => setActiveViewTab('generator')}
                 className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   activeViewTab === 'generator'
-                    ? 'bg-zinc-800 text-zinc-50'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                    : 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" aria-hidden="true" />
@@ -464,9 +526,16 @@ export function App() {
               </button>
             </div>
 
-            <span className="text-xs text-zinc-500 tabular-nums">
-              {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
-            </span>
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+              <span className="text-xs text-[var(--unit-muted)] tabular-nums">
+                {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
+              </span>
+              <ThemePicker
+                selection={unitThemeSelection}
+                activeTheme={activeUnitTheme}
+                onSelect={handleUnitThemeChange}
+              />
+            </div>
           </div>
 
           {/* Main View Area */}
@@ -474,8 +543,12 @@ export function App() {
             <PlannerTimeline
               bookings={bookings}
               displayMonth={displayMonth}
+              activeTheme={activeUnitTheme}
               onChangeDisplayMonth={setDisplayMonth}
               onSelectBookingDate={openModalWithDate}
+              onBookingsChanged={loadAllBookings}
+              onOpenGenerator={openInGenerator}
+              onUnauthorized={handleUnauthorized}
               isLoading={isLoadingBookings}
             />
           ) : activeViewTab === 'table' ? (
@@ -483,19 +556,20 @@ export function App() {
               bookings={bookings}
               isLoading={isLoadingBookings}
               initialStatusFilter={tableStatusFilter}
+              isLight={activeUnitTheme.isLight}
               onBookingsChanged={loadAllBookings}
               onOpenGenerator={openInGenerator}
               onUnauthorized={handleUnauthorized}
             />
           ) : (
-            <div className="bg-[#111113] border border-zinc-800/80 rounded-xl overflow-hidden">
-              <div className="px-4 py-2.5 border-b border-zinc-800/80 flex items-center justify-between gap-2 text-xs text-zinc-400">
+            <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-[var(--unit-border)] flex items-center justify-between gap-2 text-xs text-[var(--unit-muted)]">
                 <span>Receipt &amp; Gate Authorization Generator</span>
                 <a
                   href={generatorUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-zinc-300 hover:text-zinc-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 text-[var(--unit-fg)] hover:opacity-80 transition-opacity"
                 >
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Open in new tab</span>

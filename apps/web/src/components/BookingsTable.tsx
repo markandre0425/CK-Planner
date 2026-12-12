@@ -14,6 +14,7 @@ interface BookingsTableProps {
   bookings: BookingRecord[];
   isLoading?: boolean;
   initialStatusFilter?: string;
+  isLight?: boolean;
   onBookingsChanged: () => void;
   onOpenGenerator?: (booking: BookingRecord) => void;
   onUnauthorized?: () => void;
@@ -35,6 +36,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   bookings,
   isLoading = false,
   initialStatusFilter = 'all',
+  isLight = false,
   onBookingsChanged,
   onOpenGenerator,
   onUnauthorized,
@@ -113,12 +115,12 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   };
 
   return (
-    <div className="bg-[#111113] border border-zinc-800/80 rounded-xl overflow-hidden">
+    <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-hidden transition-colors">
       {/* Table Controls */}
-      <div className="p-3.5 sm:p-4 border-b border-zinc-800/80 flex flex-col md:flex-row gap-2.5 items-center justify-between">
+      <div className="p-3.5 sm:p-4 border-b border-[var(--unit-border)] flex flex-col md:flex-row gap-2.5 items-center justify-between">
         <div className="relative w-full md:w-80">
           <Search
-            className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"
+            className="w-4 h-4 text-[var(--unit-muted)] absolute left-3 top-1/2 -translate-y-1/2"
             aria-hidden="true"
           />
           <input
@@ -127,7 +129,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
             placeholder="Search guest or notes..."
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+            className="w-full pl-9 pr-3 py-2 rounded-lg bg-[var(--unit-bg)] border border-[var(--unit-border)] text-sm text-[var(--unit-fg)] placeholder-[var(--unit-muted)] focus-visible:border-[var(--unit-accent)]"
           />
         </div>
 
@@ -136,27 +138,27 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
             aria-label="Filter by platform"
             value={platformFilter}
             onChange={(event) => setPlatformFilter(event.target.value)}
-            className="min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 focus:outline-none focus:border-emerald-500"
+            className={`min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg border text-xs bg-[var(--unit-bg)] border-[var(--unit-border)] text-[var(--unit-fg)]`}
           >
-            <option value="all" className="bg-zinc-950 text-zinc-100">All Platforms</option>
-            <option value="Airbnb" className="bg-zinc-950 text-zinc-100">Airbnb</option>
-            <option value="Facebook" className="bg-zinc-950 text-zinc-100">Facebook</option>
-            <option value="Agoda" className="bg-zinc-950 text-zinc-100">Agoda</option>
-            <option value="Booking.com" className="bg-zinc-950 text-zinc-100">Booking.com</option>
-            <option value="Walk-in" className="bg-zinc-950 text-zinc-100">Walk-in</option>
-            <option value="Direct" className="bg-zinc-950 text-zinc-100">Direct</option>
+            <option value="all" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>All Platforms</option>
+            <option value="Airbnb" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Airbnb</option>
+            <option value="Facebook" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Facebook</option>
+            <option value="Agoda" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Agoda</option>
+            <option value="Booking.com" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Booking.com</option>
+            <option value="Walk-in" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Walk-in</option>
+            <option value="Direct" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Direct</option>
           </select>
 
           <select
             aria-label="Filter by status"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
-            className="min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 focus:outline-none focus:border-emerald-500"
+            className="min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg bg-[var(--unit-bg)] border border-[var(--unit-border)] text-xs text-[var(--unit-fg)]"
           >
-            <option value="all" className="bg-zinc-950 text-zinc-100">All Statuses</option>
-            <option value="confirmed" className="bg-zinc-950 text-zinc-100">Confirmed</option>
-            <option value="pending" className="bg-zinc-950 text-zinc-100">Pending</option>
-            <option value="cancelled" className="bg-zinc-950 text-zinc-100">Cancelled</option>
+            <option value="all" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>All Statuses</option>
+            <option value="confirmed" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Confirmed</option>
+            <option value="pending" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Pending</option>
+            <option value="cancelled" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Cancelled</option>
           </select>
         </div>
       </div>
@@ -185,7 +187,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
       {/* Table View */}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="bg-zinc-950/60 text-zinc-400 text-[11px] uppercase tracking-wider font-medium border-b border-zinc-800/80">
+          <thead className="bg-[var(--unit-surface-muted)] text-[var(--unit-muted)] text-[11px] uppercase tracking-wider font-medium border-b border-[var(--unit-border)]">
             <tr>
               <th className="px-3.5 sm:px-5 py-3">Guest</th>
               <th className="px-3.5 sm:px-5 py-3">Platform</th>
@@ -195,18 +197,18 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
               <th className="px-3.5 sm:px-5 py-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-800/60">
+          <tbody className="divide-y divide-[var(--unit-border)]">
             {isLoading && bookings.length === 0 ? (
               [0, 1, 2].map((rowIdx) => (
                 <tr key={rowIdx} className="animate-pulse">
                   <td colSpan={6} className="px-3.5 sm:px-5 py-4">
-                    <div className="h-4 bg-zinc-800/70 rounded w-full" />
+                    <div className="h-4 bg-[var(--unit-surface-muted)] rounded w-full" />
                   </td>
                 </tr>
               ))
             ) : filteredBookings.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-10 text-center text-zinc-500 text-sm">
+                <td colSpan={6} className="px-5 py-10 text-center text-[var(--unit-muted)] text-sm">
                   {bookings.length === 0 ? (
                     'No reservations recorded yet.'
                   ) : (
@@ -220,7 +222,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                             setPlatformFilter('all');
                             setStatusFilter('all');
                           }}
-                          className="text-xs font-medium text-emerald-400 hover:text-emerald-300 underline"
+                          className="text-xs font-medium text-[var(--unit-accent-text)] hover:opacity-80 underline"
                         >
                           Clear filters
                         </button>
@@ -231,7 +233,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
               </tr>
             ) : (
               filteredBookings.map((bookingEntry) => {
-                const config = getPlatformVisualConfig(bookingEntry.where);
+                const config = getPlatformVisualConfig(bookingEntry.where, isLight);
                 const nightsCount = Math.max(
                   1,
                   differenceInCalendarDays(
@@ -244,13 +246,13 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                 return (
                   <tr
                     key={bookingEntry.id}
-                    className="hover:bg-zinc-900/60 transition-colors"
+                    className="hover:bg-[var(--unit-surface-muted)] transition-colors"
                   >
                     {/* Who */}
-                    <td className="px-3.5 sm:px-5 py-3.5 font-medium text-zinc-100">
+                    <td className="px-3.5 sm:px-5 py-3.5 font-medium text-[var(--unit-fg)]">
                       <div>{bookingEntry.who}</div>
                       {bookingEntry.notes && (
-                        <div className="text-xs font-normal text-zinc-400 mt-0.5 line-clamp-1">
+                        <div className="text-xs font-normal text-[var(--unit-muted)] mt-0.5 line-clamp-1">
                           {bookingEntry.notes}
                         </div>
                       )}
@@ -270,21 +272,21 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                     </td>
 
                     {/* Stay Dates */}
-                    <td className="px-3.5 sm:px-5 py-3.5 text-zinc-300 whitespace-nowrap">
+                    <td className="px-3.5 sm:px-5 py-3.5 text-[var(--unit-fg)] whitespace-nowrap">
                       <div className="font-mono text-xs tabular-nums">
-                        {bookingEntry.when} <span className="text-zinc-500">→</span>{' '}
+                        {bookingEntry.when} <span className="text-[var(--unit-muted)]">→</span>{' '}
                         {bookingEntry.untilWhen}
                       </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5">
+                      <div className="text-[11px] text-[var(--unit-muted)] mt-0.5">
                         2:00 PM in · 11:00 AM out
                       </div>
                     </td>
 
                     {/* Nights / Amount */}
-                    <td className="px-3.5 sm:px-5 py-3.5 text-zinc-300 text-xs font-mono tabular-nums text-right whitespace-nowrap">
+                    <td className="px-3.5 sm:px-5 py-3.5 text-[var(--unit-fg)] text-xs font-mono tabular-nums text-right whitespace-nowrap">
                       <div>{nightsCount} {nightsCount === 1 ? 'night' : 'nights'}</div>
                       {bookingEntry.amount !== undefined && bookingEntry.amount > 0 && (
-                        <div className="text-[11px] text-emerald-400/90 mt-0.5">
+                        <div className="text-[11px] text-[var(--unit-accent-text)] mt-0.5">
                           ₱{bookingEntry.amount.toLocaleString('en-US')}
                         </div>
                       )}
@@ -295,9 +297,15 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                       <span
                         className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium capitalize ${
                           bookingEntry.status === 'confirmed'
-                            ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
+                            ? isLight
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                              : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
                             : bookingEntry.status === 'pending'
-                            ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
+                            ? isLight
+                              ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                              : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
+                            : isLight
+                            ? 'bg-rose-100 text-rose-800 border border-rose-300'
                             : 'bg-rose-500/10 text-rose-300 border border-rose-500/30'
                         }`}
                       >
@@ -313,7 +321,11 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                             type="button"
                             onClick={() => handleConfirmBooking(bookingEntry.id)}
                             disabled={updatingBookingId === bookingEntry.id}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 border border-emerald-500/30 transition-colors disabled:opacity-50 inline-flex items-center gap-1"
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 inline-flex items-center gap-1 ${
+                              isLight
+                                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border-emerald-300'
+                                : 'bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 border-emerald-500/30'
+                            }`}
                             aria-label={`Confirm reservation for ${bookingEntry.who}`}
                           >
                             <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -334,7 +346,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                              className="px-2 py-1.5 rounded-lg text-xs font-medium text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors"
                             >
                               Cancel
                             </button>
@@ -345,7 +357,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onOpenGenerator(bookingEntry)}
-                                className="p-2 rounded-lg text-zinc-400 hover:text-emerald-300 hover:bg-emerald-500/10 transition-colors inline-flex items-center"
+                                className="p-2 rounded-lg text-[var(--unit-muted)] hover:text-[var(--unit-accent-text)] hover:bg-[var(--unit-accent-soft)] transition-colors inline-flex items-center"
                                 aria-label={`Open Receipt & Auth Generator for ${bookingEntry.who}`}
                                 title="Open Receipt & Auth Generator"
                               >
@@ -356,7 +368,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                                 href={buildGeneratorUrl(bookingEntry)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="p-2 rounded-lg text-zinc-400 hover:text-emerald-300 hover:bg-emerald-500/10 transition-colors inline-flex items-center"
+                                className="p-2 rounded-lg text-[var(--unit-muted)] hover:text-[var(--unit-accent-text)] hover:bg-[var(--unit-accent-soft)] transition-colors inline-flex items-center"
                                 aria-label={`Open Receipt & Auth Generator for ${bookingEntry.who}`}
                                 title="Open Receipt & Auth Generator"
                               >
@@ -366,7 +378,11 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(bookingEntry.id)}
-                              className="p-2 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                              className={`p-2 rounded-lg text-[var(--unit-muted)] transition-colors ${
+                                isLight
+                                  ? 'hover:text-rose-700 hover:bg-rose-100'
+                                  : 'hover:text-rose-300 hover:bg-rose-500/10'
+                              }`}
                               aria-label={`Delete reservation for ${bookingEntry.who}`}
                               title="Delete reservation"
                             >

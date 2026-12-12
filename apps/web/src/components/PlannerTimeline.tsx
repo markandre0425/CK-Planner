@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   format,
   startOfMonth,
@@ -7,17 +7,42 @@ import {
   getDay,
   addMonths,
   subMonths,
+  differenceInCalendarDays,
+  parseISO,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  ArrowLeftRight,
+  FileText,
+  Check,
+  X,
+  AlertTriangle,
+} from 'lucide-react';
 import { BookingRecord, BookingPlatform } from '../types.js';
+import { updateBookingStatus, UnauthorizedError } from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
+import {
+  CalendarArtMode,
+  getPhCalendarEvent,
+  loadSavedCalendarArtMode,
+  loadThemeBannerUrl,
+  saveCalendarArtMode,
+  UnitThemeConfig,
+} from '../utils/calendarThemes.js';
+import { CalendarThemeMotif } from './CalendarThemeMotif.js';
 import { PlatformIcon } from './PlatformIcon.js';
 
 interface PlannerTimelineProps {
   bookings: BookingRecord[];
   displayMonth: Date;
+  activeTheme: UnitThemeConfig;
   onChangeDisplayMonth: (month: Date) => void;
   onSelectBookingDate?: (selectedIsoDate: string) => void;
+  onBookingsChanged?: () => void;
+  onOpenGenerator?: (booking: BookingRecord) => void;
+  onUnauthorized?: () => void;
   isLoading?: boolean;
 }
 
@@ -32,13 +57,86 @@ const PLATFORMS_LIST: BookingPlatform[] = [
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+const ART_MODE_OPTIONS: Array<{ id: CalendarArtMode; label: string }> = [
+  { id: 'watermark', label: 'Grid watermark' },
+  { id: 'full', label: 'Full grid art' },
+];
+
 export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   bookings,
   displayMonth,
+  activeTheme,
   onChangeDisplayMonth,
   onSelectBookingDate,
+  onBookingsChanged,
+  onOpenGenerator,
+  onUnauthorized,
   isLoading = false,
 }) => {
+  const [bannerUrl, setBannerUrl] = useState<string | null>(null);
+  const [bannerLoadFailed, setBannerLoadFailed] = useState(false);
+  const [artMode, setArtMode] = useState<CalendarArtMode>(() => loadSavedCalendarArtMode());
+  const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  const handleArtModeChange = (next: CalendarArtMode) => {
+    setArtMode(next);
+    saveCalendarArtMode(next);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    setBannerLoadFailed(false);
+    loadThemeBannerUrl(activeTheme.id).then((url) => {
+      if (!cancelled) setBannerUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTheme.id]);
+
+  const activeSelectedBooking = selectedBooking
+    ? bookings.find((b) => b.id === selectedBooking.id) || null
+    : null;
+
+  useEffect(() => {
+    if (!selectedBooking) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelectedBooking(null);
+        setConfirmError(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedBooking]);
+
+  const closeQuickPeek = () => {
+    setSelectedBooking(null);
+    setConfirmError(null);
+  };
+
+  const handleConfirmSelected = async (bookingId: string) => {
+    try {
+      setConfirmError(null);
+      setIsConfirming(true);
+      await updateBookingStatus(bookingId, 'confirmed');
+      onBookingsChanged?.();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        closeQuickPeek();
+        onUnauthorized?.();
+        return;
+      }
+      setConfirmError(
+        err instanceof Error ? err.message : 'Failed to confirm reservation.'
+      );
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
   const monthStart = startOfMonth(displayMonth);
   const monthEnd = endOfMonth(displayMonth);
   const calendarDays = eachDayOfInterval({ start: monthStart, end: monthEnd });
@@ -54,183 +152,518 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   const hasOvernightStay = (dayIso: string): boolean =>
     activeBookings.some((b) => dayIso >= b.when && dayIso < b.untilWhen);
 
-  return (
-    <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 sm:p-5 space-y-4">
-      {/* Month Navigation & Legend */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-zinc-800/80">
-        <div className="flex items-center justify-between sm:justify-start gap-3">
-          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-50">
-            {format(displayMonth, 'MMMM yyyy')}
-          </h2>
+  const isTurnoverDay = (dayIso: string): boolean =>
+    activeBookings.some((b) => b.untilWhen === dayIso) &&
+    activeBookings.some((b) => b.when === dayIso);
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onChangeDisplayMonth(startOfMonth(new Date()))}
-              className="px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:text-zinc-50 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors"
-            >
-              Today
-            </button>
-            <div className="flex items-center bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
-              <button
-                type="button"
-                aria-label="Previous month"
-                onClick={() => onChangeDisplayMonth(subMonths(displayMonth, 1))}
-                className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Next month"
-                onClick={() => onChangeDisplayMonth(addMonths(displayMonth, 1))}
-                className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 transition-colors"
-              >
-                <ChevronRight className="w-4 h-4" aria-hidden="true" />
-              </button>
+  const bookedNightsCount = calendarDays.filter((d) =>
+    hasOvernightStay(format(d, 'yyyy-MM-dd'))
+  ).length;
+  const turnoverCount = calendarDays.filter((d) =>
+    isTurnoverDay(format(d, 'yyyy-MM-dd'))
+  ).length;
+
+  const hasBannerImg = Boolean(bannerUrl && !bannerLoadFailed);
+  const isLight = activeTheme.isLight;
+
+  return (
+    <>
+      <div className="relative overflow-hidden border rounded-2xl border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] transition-colors duration-200">
+        {/* Photo / Illustrated Header Banner (full uncropped artwork on right) */}
+        <div
+          className="relative overflow-hidden px-4 sm:px-6 pt-5 pb-4 border-b border-[var(--unit-border)] min-h-[185px] sm:h-[215px] flex items-end"
+          style={{ backgroundColor: 'var(--unit-art-bg)' }}
+        >
+          <div className="absolute inset-0 pointer-events-none select-none overflow-hidden flex justify-end">
+            {hasBannerImg ? (
+              <img
+                src={bannerUrl!}
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                onError={() => setBannerLoadFailed(true)}
+                className="h-full w-auto max-w-full ml-auto object-contain object-right banner-feather"
+              />
+            ) : (
+              <CalendarThemeMotif
+                themeId={activeTheme.id}
+                className={activeTheme.motifColor}
+              />
+            )}
+          </div>
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 pointer-events-none ${
+              hasBannerImg
+                ? isLight
+                  ? 'banner-veil-light'
+                  : 'banner-veil-dark'
+                : ''
+            }`}
+            style={hasBannerImg ? undefined : { backgroundColor: 'var(--unit-scrim)' }}
+          />
+
+          <div className="relative z-10 w-full max-w-xl">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <h2
+                  className={`text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--unit-fg)] ${activeTheme.fontClass}`}
+                >
+                  {format(displayMonth, 'MMMM yyyy')}
+                </h2>
+                <span className="text-xs font-medium text-[var(--unit-accent-text)]">
+                  · {activeTheme.tag}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangeDisplayMonth(startOfMonth(new Date()))}
+                  className={`px-2.5 py-1.5 text-xs font-medium border rounded-lg border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeTheme.focusRing}`}
+                >
+                  Today
+                </button>
+                <div className="flex items-center p-0.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-surface)]">
+                  <button
+                    type="button"
+                    aria-label="Previous month"
+                    onClick={() => onChangeDisplayMonth(subMonths(displayMonth, 1))}
+                    className={`p-1.5 rounded-md text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeTheme.focusRing}`}
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next month"
+                    onClick={() => onChangeDisplayMonth(addMonths(displayMonth, 1))}
+                    className={`p-1.5 rounded-md text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeTheme.focusRing}`}
+                  >
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <span className="text-xs font-medium tabular-nums text-[var(--unit-muted)] ml-1">
+                  {bookedNightsCount}/{calendarDays.length} nights booked
+                  {turnoverCount > 0 && (
+                    <span>
+                      {' '}
+                      · {turnoverCount} {turnoverCount === 1 ? 'turnover' : 'turnovers'}
+                    </span>
+                  )}
+                </span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Quiet inline legend */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {PLATFORMS_LIST.map((platformName) => {
-            const config = getPlatformVisualConfig(platformName);
-            return (
-              <span
-                key={platformName}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-medium ${config.badgeBg} ${config.badgeText} border ${config.borderAccent}`}
-              >
-                <PlatformIcon
-                  platform={platformName}
-                  className={`w-3.5 h-3.5 shrink-0 ${config.iconColor}`}
-                />
-                <span>{platformName}</span>
-              </span>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Calendar Grid (horizontally swipeable on narrow screens) */}
-      <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-        <div className="min-w-[720px] space-y-1.5">
-          {/* Day of Week Headers */}
-          <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium text-zinc-500 uppercase tracking-wider pb-1">
-            {WEEKDAYS.map((day) => (
-              <span key={day}>{day}</span>
-            ))}
+        {/* Platform Legend Strip (below banner so right-side illustration stays uncovered) */}
+        <div className="px-4 sm:px-6 py-2.5 border-b border-[var(--unit-border)] bg-[var(--unit-surface)] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {PLATFORMS_LIST.map((platformName) => {
+              const config = getPlatformVisualConfig(platformName, isLight);
+              return (
+                <span
+                  key={platformName}
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-medium ${config.badgeBg} ${config.badgeText} border ${config.borderAccent}`}
+                >
+                  <PlatformIcon
+                    platform={platformName}
+                    className={`w-3.5 h-3.5 shrink-0 ${config.iconColor}`}
+                  />
+                  <span>{platformName}</span>
+                </span>
+              );
+            })}
           </div>
 
-          {/* Calendar Cells */}
-          <div className="grid grid-cols-7 gap-1.5">
-            {Array.from({ length: leadingBlanks }).map((_, idx) => (
-              <div
-                key={`lead-${idx}`}
-                className="min-h-[86px] md:min-h-[100px] rounded-lg bg-zinc-950/30 border border-zinc-900/60"
-                aria-hidden="true"
-              />
-            ))}
-
-            {calendarDays.map((dayItem) => {
-              const dayIso = format(dayItem, 'yyyy-MM-dd');
-              const bookingsOnThisDay = getBookingsForDay(dayIso);
-              const isOccupiedNight = hasOvernightStay(dayIso);
-              const isTodayDate = dayIso === todayIso;
-
+          <div
+            role="group"
+            aria-label="Calendar grid artwork style"
+            className="inline-flex items-center p-0.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-bg)] text-xs font-medium"
+          >
+            {ART_MODE_OPTIONS.map((opt) => {
+              const isActive = artMode === opt.id;
               return (
                 <button
-                  key={dayIso}
+                  key={opt.id}
                   type="button"
-                  onClick={() => onSelectBookingDate?.(dayIso)}
-                  aria-label={`Add reservation starting ${format(dayItem, 'MMMM d, yyyy')}`}
-                  className={`group text-left min-h-[86px] md:min-h-[100px] p-2 rounded-lg border transition-colors flex flex-col justify-between ${
-                    isOccupiedNight
-                      ? 'bg-zinc-900/90 border-zinc-700/80 hover:border-zinc-600'
-                      : 'bg-zinc-950/60 border-zinc-800/60 hover:border-zinc-700 hover:bg-zinc-900/40'
-                  } ${isTodayDate ? 'ring-1 ring-emerald-500/70' : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleArtModeChange(opt.id)}
+                  className={`px-2.5 py-1 rounded-md transition-colors focus-visible:ring-2 ${activeTheme.focusRing} ${
+                    isActive
+                      ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                      : 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
+                  }`}
                 >
-                  <div className="flex items-center justify-between w-full">
-                    <span
-                      className={`text-xs font-medium tabular-nums ${
-                        isTodayDate
-                          ? 'text-emerald-400 font-semibold'
-                          : 'text-zinc-300'
-                      }`}
-                    >
-                      {format(dayItem, 'd')}
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      {isTodayDate && (
-                        <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                          Today
-                        </span>
-                      )}
-                      <Plus
-                        className="w-3 h-3 text-zinc-600 opacity-0 group-hover:opacity-100 transition-opacity"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Booking chips */}
-                  <div className="space-y-1 mt-1.5 w-full">
-                    {isLoading && bookings.length === 0 ? (
-                      <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
-                    ) : (
-                      bookingsOnThisDay.map((bookingEntry) => {
-                        const visualConfig = getPlatformVisualConfig(bookingEntry.where);
-                        const isCheckInDay = dayIso === bookingEntry.when;
-                        const isCheckOutDay = dayIso === bookingEntry.untilWhen;
-
-                        return (
-                          <div
-                            key={bookingEntry.id}
-                            title={`${bookingEntry.who} (${bookingEntry.where}, ${bookingEntry.status}): ${bookingEntry.when} to ${bookingEntry.untilWhen}`}
-                            className={`px-1.5 py-1 rounded text-[11px] font-medium leading-tight flex items-center justify-between gap-1 ${visualConfig.barColor} ${
-                              bookingEntry.status === 'pending' ? 'border border-dashed opacity-80' : ''
-                            }`}
-                          >
-                            <span className="flex items-center gap-1 min-w-0">
-                              <PlatformIcon
-                                platform={bookingEntry.where}
-                                className={`w-3 h-3 shrink-0 ${visualConfig.iconColor}`}
-                              />
-                              <span className="truncate">
-                                {bookingEntry.who}
-                                {bookingEntry.status === 'pending' ? ' · Pending' : ''}
-                              </span>
-                            </span>
-                            {isCheckInDay && (
-                              <span className="text-[9px] font-semibold bg-black/30 px-1 rounded shrink-0">
-                                IN
-                              </span>
-                            )}
-                            {isCheckOutDay && (
-                              <span className="text-[9px] font-semibold bg-black/30 px-1 rounded shrink-0">
-                                OUT
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                  {opt.label}
                 </button>
               );
             })}
+          </div>
+        </div>
 
-            {Array.from({ length: trailingBlanks }).map((_, idx) => (
-              <div
-                key={`trail-${idx}`}
-                className="min-h-[86px] md:min-h-[100px] rounded-lg bg-zinc-950/30 border border-zinc-900/60"
+        {/* Calendar Grid Body (watermark / full art layer behind frosted cells, horizontally swipeable on narrow screens) */}
+        <div
+          className={`relative overflow-hidden ${
+            hasBannerImg
+              ? artMode === 'full'
+                ? 'unit-grid-full'
+                : 'unit-grid-watermark'
+              : ''
+          }`}
+        >
+          {hasBannerImg && (
+            <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+              <img
+                src={bannerUrl!}
+                alt=""
                 aria-hidden="true"
+                className={
+                  artMode === 'full'
+                    ? 'w-full h-full object-cover object-center opacity-[0.42]'
+                    : 'w-full h-full object-cover object-right opacity-[0.14]'
+                }
               />
-            ))}
+            </div>
+          )}
+
+          <div className="relative z-10 p-3 sm:p-5 overflow-x-auto">
+          <div className="min-w-[720px] space-y-1.5">
+            {/* Day of Week Headers */}
+            <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-medium pb-1 text-[var(--unit-muted)]">
+              {WEEKDAYS.map((day) => (
+                <span key={day}>{day}</span>
+              ))}
+            </div>
+
+            {/* Calendar Cells */}
+            <div className="grid grid-cols-7 gap-1.5">
+              {Array.from({ length: leadingBlanks }).map((_, idx) => (
+                <div
+                  key={`lead-${idx}`}
+                  className="min-h-[86px] md:min-h-[100px] rounded-lg border border-[var(--unit-cell-border)] unit-cell-blank bg-[var(--unit-cell-blank)]"
+                  aria-hidden="true"
+                />
+              ))}
+
+              {calendarDays.map((dayItem) => {
+                const dayIso = format(dayItem, 'yyyy-MM-dd');
+                const dayEvent = getPhCalendarEvent(dayIso);
+                const bookingsOnThisDay = getBookingsForDay(dayIso);
+                const isOccupiedNight = hasOvernightStay(dayIso);
+                const isTurnover = isTurnoverDay(dayIso);
+                const isTodayDate = dayIso === todayIso;
+
+                return (
+                  <div
+                    key={dayIso}
+                    className={`relative group text-left min-h-[86px] md:min-h-[100px] p-2 rounded-lg border transition-colors flex flex-col justify-between ${
+                      isOccupiedNight
+                        ? 'unit-cell-occupied bg-[var(--unit-cell-occupied)]'
+                        : 'unit-cell-vacant bg-[var(--unit-cell-vacant)] hover:bg-[var(--unit-cell-occupied)]'
+                    }`}
+                    style={{
+                      borderColor: isTodayDate
+                        ? 'var(--unit-accent)'
+                        : 'var(--unit-cell-border)',
+                      boxShadow: isTodayDate
+                        ? 'inset 0 0 0 1px var(--unit-accent)'
+                        : undefined,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectBookingDate?.(dayIso)}
+                      aria-label={`Add reservation starting ${format(dayItem, 'MMMM d, yyyy')}${
+                        dayEvent ? ` (${dayEvent.label})` : ''
+                      }`}
+                      className={`absolute inset-0 rounded-lg focus-visible:ring-2 ${activeTheme.focusRing}`}
+                    />
+
+                    <div className="relative z-10 w-full pointer-events-none">
+                      <div className="flex items-center justify-between w-full">
+                        <span
+                          className={`text-xs tabular-nums ${
+                            isTodayDate
+                              ? 'text-[var(--unit-accent-text)] font-semibold'
+                              : 'text-[var(--unit-fg)] font-medium'
+                          }`}
+                        >
+                          {format(dayItem, 'd')}
+                        </span>
+
+                        <div className="flex items-center gap-1">
+                          {isTurnover && (
+                            <span
+                              title="Same-day turnover: 11 AM out, 2 PM in"
+                              className={`inline-flex items-center gap-0.5 text-[10px] font-medium px-1 py-0.5 rounded ${
+                                isLight
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-amber-500/20 text-amber-300'
+                              }`}
+                            >
+                              <ArrowLeftRight className="w-2.5 h-2.5" aria-hidden="true" />
+                            </span>
+                          )}
+                          {isTodayDate && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]">
+                              Today
+                            </span>
+                          )}
+                          <Plus
+                            className="w-3 h-3 text-[var(--unit-muted)] opacity-0 group-hover:opacity-100 transition-opacity"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </div>
+
+                      {dayEvent && (
+                        <div
+                          title={dayEvent.label}
+                          className="text-[10px] font-medium leading-tight truncate mt-0.5 text-[var(--unit-accent-text)]"
+                        >
+                          {dayEvent.label}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Booking chips */}
+                    <div className="relative z-10 space-y-1 mt-1.5 w-full">
+                      {isLoading && bookings.length === 0 ? (
+                        // unslop-anything-ignore decorative-pulse
+                        <div className="h-4 w-full rounded motion-safe:animate-pulse motion-reduce:animate-none bg-[var(--unit-surface-muted)]" />
+                      ) : (
+                        bookingsOnThisDay.map((bookingEntry) => {
+                          const visualConfig = getPlatformVisualConfig(
+                            bookingEntry.where,
+                            isLight
+                          );
+                          const isCheckInDay = dayIso === bookingEntry.when;
+                          const isCheckOutDay = dayIso === bookingEntry.untilWhen;
+
+                          return (
+                            <button
+                              key={bookingEntry.id}
+                              type="button"
+                              onClick={() => {
+                                setConfirmError(null);
+                                setSelectedBooking(bookingEntry);
+                              }}
+                              title={`${bookingEntry.who} (${bookingEntry.where}, ${bookingEntry.status}): ${bookingEntry.when} to ${bookingEntry.untilWhen}`}
+                              className={`w-full text-left px-1.5 py-1 rounded text-[11px] font-medium leading-tight flex items-center justify-between gap-1 cursor-pointer focus-visible:ring-2 ${activeTheme.focusRing} ${visualConfig.barColor} ${
+                                bookingEntry.status === 'pending'
+                                  ? 'border border-dashed opacity-80'
+                                  : ''
+                              }`}
+                            >
+                              <span className="flex items-center gap-1 min-w-0">
+                                <PlatformIcon
+                                  platform={bookingEntry.where}
+                                  className={`w-3 h-3 shrink-0 ${visualConfig.iconColor}`}
+                                />
+                                <span className="truncate">
+                                  {bookingEntry.who}
+                                  {bookingEntry.status === 'pending' ? ' · Pending' : ''}
+                                </span>
+                              </span>
+                              {isCheckInDay && (
+                                <span
+                                  className={`text-[9px] font-semibold px-1 rounded shrink-0 ${activeTheme.inOutBadge}`}
+                                >
+                                  IN
+                                </span>
+                              )}
+                              {isCheckOutDay && (
+                                <span
+                                  className={`text-[9px] font-semibold px-1 rounded shrink-0 ${activeTheme.inOutBadge}`}
+                                >
+                                  OUT
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {Array.from({ length: trailingBlanks }).map((_, idx) => (
+                <div
+                  key={`trail-${idx}`}
+                  className="min-h-[86px] md:min-h-[100px] rounded-lg border border-[var(--unit-cell-border)] unit-cell-blank bg-[var(--unit-cell-blank)]"
+                  aria-hidden="true"
+                />
+              ))}
+            </div>
+          </div>
           </div>
         </div>
       </div>
-    </div>
+
+      {activeSelectedBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quick-peek-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            aria-label="Close reservation details"
+            onClick={closeQuickPeek}
+            className="fixed inset-0 bg-black/65"
+          />
+          <div className="relative z-10 w-full max-w-md rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] p-5 shadow-2xl text-[var(--unit-fg)] space-y-4">
+            {(() => {
+              const pConfig = getPlatformVisualConfig(
+                activeSelectedBooking.where,
+                isLight
+              );
+              const nights = Math.max(
+                1,
+                differenceInCalendarDays(
+                  parseISO(activeSelectedBooking.untilWhen),
+                  parseISO(activeSelectedBooking.when)
+                )
+              );
+              const totalAmount = activeSelectedBooking.amount ?? 0;
+              const dpAmount = activeSelectedBooking.dp ?? 0;
+              const balanceAmount = Math.max(0, totalAmount - dpAmount);
+
+              return (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1.5">
+                      <h3
+                        id="quick-peek-title"
+                        className="text-base font-semibold text-[var(--unit-fg)] truncate"
+                      >
+                        {activeSelectedBooking.who}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${pConfig.badgeBg} ${pConfig.badgeText} border ${pConfig.borderAccent}`}
+                        >
+                          <PlatformIcon
+                            platform={activeSelectedBooking.where}
+                            className="w-3.5 h-3.5 shrink-0"
+                          />
+                          {activeSelectedBooking.where}
+                        </span>
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium capitalize ${
+                            activeSelectedBooking.status === 'confirmed'
+                              ? isLight
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
+                              : isLight
+                              ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                              : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
+                          }`}
+                        >
+                          {activeSelectedBooking.status}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closeQuickPeek}
+                      aria-label="Close"
+                      className={`p-1.5 rounded-lg text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeTheme.focusRing}`}
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="rounded-lg border border-[var(--unit-border)] bg-[var(--unit-surface-muted)] p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--unit-muted)]">Stay</span>
+                      <span className="font-mono tabular-nums text-[var(--unit-fg)]">
+                        {activeSelectedBooking.when} → {activeSelectedBooking.untilWhen} ({nights}{' '}
+                        {nights === 1 ? 'night' : 'nights'})
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--unit-muted)]">Schedule</span>
+                      <span className="text-[var(--unit-fg)]">2:00 PM in · 11:00 AM out</span>
+                    </div>
+                    {(totalAmount > 0 || dpAmount > 0) && (
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--unit-border)] tabular-nums">
+                        <span className="text-[var(--unit-muted)]">Rate / DP / Bal</span>
+                        <span className="text-[var(--unit-accent-text)] font-medium">
+                          ₱{totalAmount.toLocaleString('en-US')} · DP ₱
+                          {dpAmount.toLocaleString('en-US')} · Bal ₱
+                          {balanceAmount.toLocaleString('en-US')}
+                        </span>
+                      </div>
+                    )}
+                    {activeSelectedBooking.notes && (
+                      <div className="pt-1.5 border-t border-[var(--unit-border)] text-[var(--unit-fg)]">
+                        {activeSelectedBooking.notes}
+                      </div>
+                    )}
+                  </div>
+
+                  {confirmError && (
+                    <div
+                      role="alert"
+                      className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{confirmError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    {activeSelectedBooking.status === 'pending' && (
+                      <button
+                        type="button"
+                        disabled={isConfirming}
+                        onClick={() => handleConfirmSelected(activeSelectedBooking.id)}
+                        className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 ${
+                          isLight
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border-emerald-300'
+                            : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border-emerald-500/30'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{isConfirming ? 'Confirming...' : 'Confirm'}</span>
+                      </button>
+                    )}
+                    {onOpenGenerator && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeQuickPeek();
+                          onOpenGenerator(activeSelectedBooking);
+                        }}
+                        className="px-3 py-2 rounded-lg text-xs font-medium bg-[var(--unit-accent)] text-white hover:opacity-90 transition-opacity inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Open in Generator</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const checkInDate = activeSelectedBooking.when;
+                        closeQuickPeek();
+                        onSelectBookingDate?.(checkInDate);
+                      }}
+                      className="px-3 py-2 rounded-lg text-xs font-medium border border-[var(--unit-border)] bg-[var(--unit-surface-muted)] text-[var(--unit-fg)] hover:opacity-85 transition-opacity"
+                    >
+                      Add on {activeSelectedBooking.when}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+    </>
   );
 };

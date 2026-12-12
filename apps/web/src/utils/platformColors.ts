@@ -10,8 +10,69 @@ export interface PlatformVisualConfig {
 }
 
 export function getPlatformVisualConfig(
-  platform: BookingPlatform
+  platform: BookingPlatform,
+  isLight = false
 ): PlatformVisualConfig {
+  if (isLight) {
+    switch (platform) {
+      case 'Airbnb':
+        return {
+          badgeBg: 'bg-rose-100',
+          badgeText: 'text-rose-800',
+          dotColor: 'bg-rose-500',
+          borderAccent: 'border-rose-300',
+          barColor: 'bg-rose-100 text-rose-900 border-l-2 border-rose-500',
+          iconColor: 'text-rose-600',
+        };
+      case 'Facebook':
+        return {
+          badgeBg: 'bg-sky-100',
+          badgeText: 'text-sky-800',
+          dotColor: 'bg-sky-500',
+          borderAccent: 'border-sky-300',
+          barColor: 'bg-sky-100 text-sky-900 border-l-2 border-sky-500',
+          iconColor: 'text-sky-600',
+        };
+      case 'Agoda':
+        return {
+          badgeBg: 'bg-amber-100',
+          badgeText: 'text-amber-900',
+          dotColor: 'bg-amber-500',
+          borderAccent: 'border-amber-300',
+          barColor: 'bg-amber-100 text-amber-950 border-l-2 border-amber-500',
+          iconColor: 'text-amber-600',
+        };
+      case 'Booking.com':
+        return {
+          badgeBg: 'bg-violet-100',
+          badgeText: 'text-violet-800',
+          dotColor: 'bg-violet-500',
+          borderAccent: 'border-violet-300',
+          barColor: 'bg-violet-100 text-violet-900 border-l-2 border-violet-500',
+          iconColor: 'text-violet-600',
+        };
+      case 'Walk-in':
+        return {
+          badgeBg: 'bg-emerald-100',
+          badgeText: 'text-emerald-800',
+          dotColor: 'bg-emerald-500',
+          borderAccent: 'border-emerald-300',
+          barColor: 'bg-emerald-100 text-emerald-900 border-l-2 border-emerald-600',
+          iconColor: 'text-emerald-600',
+        };
+      case 'Direct':
+      default:
+        return {
+          badgeBg: 'bg-zinc-200',
+          badgeText: 'text-zinc-800',
+          dotColor: 'bg-zinc-500',
+          borderAccent: 'border-zinc-300',
+          barColor: 'bg-zinc-200 text-zinc-900 border-l-2 border-zinc-500',
+          iconColor: 'text-zinc-700',
+        };
+    }
+  }
+
   switch (platform) {
     case 'Airbnb':
       return {

@@ -32,6 +32,91 @@ body {
   outline-offset: 2px;
 }
 
+.ff-cormorant {
+  font-family: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+}
+
+.ff-playfair {
+  font-family: 'Playfair Display', 'Iowan Old Style', Georgia, serif;
+}
+
+.ff-fraunces {
+  font-family: 'Fraunces', 'Iowan Old Style', Georgia, serif;
+}
+
+.ff-dmserif {
+  font-family: 'DM Serif Display', 'Iowan Old Style', Georgia, serif;
+}
+
+.ff-caveat {
+  font-family: 'Caveat', 'Segoe Script', cursive;
+}
+
+.ff-clean {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.paper-dots-light {
+  background-image: radial-gradient(rgba(100, 92, 78, 0.16) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.paper-graph-dark {
+  background-image:
+    linear-gradient(to right, rgba(212, 175, 55, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(212, 175, 55, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.paper-linen-light {
+  background-image:
+    repeating-linear-gradient(0deg, rgba(120, 100, 95, 0.03) 0px, rgba(120, 100, 95, 0.03) 1px, transparent 1px, transparent 7px),
+    repeating-linear-gradient(90deg, rgba(120, 100, 95, 0.025) 0px, rgba(120, 100, 95, 0.025) 1px, transparent 1px, transparent 7px);
+}
+
+.paper-checker {
+  background-image: conic-gradient(rgba(255, 143, 177, 0.11) 25%, transparent 0 50%, rgba(122, 215, 193, 0.11) 0 75%, transparent 0);
+  background-size: 44px 44px;
+}
+
+.banner-feather {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 36%);
+  mask-image: linear-gradient(to right, transparent 0%, black 36%);
+}
+
+.banner-veil-light {
+  background: linear-gradient(to right, var(--unit-art-bg) 0%, var(--unit-art-bg) 28%, transparent 56%);
+}
+
+.banner-veil-dark {
+  background: linear-gradient(to right, var(--unit-art-bg) 0%, var(--unit-art-bg) 38%, transparent 70%);
+}
+
+.unit-grid-watermark .unit-cell-vacant {
+  background-color: rgb(var(--unit-cell-vacant-rgb) / 0.82);
+}
+.unit-grid-watermark .unit-cell-vacant:hover,
+.unit-grid-watermark .unit-cell-occupied {
+  background-color: rgb(var(--unit-cell-occupied-rgb) / 0.82);
+}
+.unit-grid-watermark .unit-cell-blank {
+  background-color: rgb(var(--unit-cell-blank-rgb) / 0.82);
+}
+
+.unit-grid-full .unit-cell-vacant {
+  background-color: rgb(var(--unit-cell-vacant-rgb) / 0.68);
+  backdrop-filter: blur(2px);
+}
+.unit-grid-full .unit-cell-vacant:hover,
+.unit-grid-full .unit-cell-occupied {
+  background-color: rgb(var(--unit-cell-occupied-rgb) / 0.68);
+  backdrop-filter: blur(2px);
+}
+.unit-grid-full .unit-cell-blank {
+  background-color: rgb(var(--unit-cell-blank-rgb) / 0.68);
+  backdrop-filter: blur(2px);
+}
+
 dialog:modal {
   overscroll-behavior: contain;
 }
