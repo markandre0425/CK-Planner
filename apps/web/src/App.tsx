@@ -548,6 +548,7 @@ export function App() {
               onSelectBookingDate={openModalWithDate}
               onBookingsChanged={loadAllBookings}
               onOpenGenerator={openInGenerator}
+              onExportNotice={showToast}
               onUnauthorized={handleUnauthorized}
               isLoading={isLoadingBookings}
             />

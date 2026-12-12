@@ -27,6 +27,23 @@ export type CalendarThemeSelection = 'auto' | CalendarThemeId;
 export type CalendarThemeGroup = 'auto' | 'aesthetic' | 'seasonal';
 export type CalendarArtMode = 'watermark' | 'full';
 
+export interface UnitThemePalette {
+  pageBg: string;
+  pageFg: string;
+  mutedFg: string;
+  cardBg: string;
+  surfaceMuted: string;
+  cardBorder: string;
+  cellVacant: string;
+  cellOccupied: string;
+  cellBlank: string;
+  cellBorder: string;
+  accent: string;
+  accentText: string;
+  accentSoft: string;
+  artBg: string;
+}
+
 export interface UnitThemeConfig {
   id: CalendarThemeId;
   group: Exclude<CalendarThemeGroup, 'auto'>;
@@ -39,6 +56,7 @@ export interface UnitThemeConfig {
   focusRing: string;
   inOutBadge: string;
   motifColor: string;
+  palette: UnitThemePalette;
   cssVars: CSSProperties;
 }
 
@@ -65,6 +83,15 @@ function hexToRgb(hex: string): string {
   const green = parseInt(clean.slice(2, 4), 16);
   const blue = parseInt(clean.slice(4, 6), 16);
   return `${red} ${green} ${blue}`;
+}
+
+export function hexToRgba(hexColor: string, alpha: number): string {
+  const cleanHex = hexColor.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(cleanHex)) return hexColor;
+  const red = parseInt(cleanHex.slice(0, 2), 16);
+  const green = parseInt(cleanHex.slice(2, 4), 16);
+  const blue = parseInt(cleanHex.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
 interface PaletteInput {
@@ -108,6 +135,22 @@ function defineTheme(p: PaletteInput): UnitThemeConfig {
     focusRing: p.focusRing,
     inOutBadge: p.isLight ? 'bg-black/10 text-current' : 'bg-black/30 text-current',
     motifColor: p.motifColor,
+    palette: {
+      pageBg: p.pageBg,
+      pageFg: p.pageFg,
+      mutedFg: p.mutedFg,
+      cardBg: p.cardBg,
+      surfaceMuted: p.surfaceMuted,
+      cardBorder: p.cardBorder,
+      cellVacant: p.cellVacant,
+      cellOccupied: p.cellOccupied,
+      cellBlank: p.cellBlank,
+      cellBorder: p.cellBorder,
+      accent: p.accent,
+      accentText: p.accentText,
+      accentSoft: p.accentSoft,
+      artBg: p.artBg,
+    },
     cssVars: vars({
       '--unit-bg': p.pageBg,
       '--unit-fg': p.pageFg,

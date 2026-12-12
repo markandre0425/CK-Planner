@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   format,
   startOfMonth,
@@ -13,6 +13,11 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Download,
+  Share2,
+  Smartphone,
+  Image as ImageIcon,
   Plus,
   ArrowLeftRight,
   FileText,
@@ -31,6 +36,12 @@ import {
   saveCalendarArtMode,
   UnitThemeConfig,
 } from '../utils/calendarThemes.js';
+import {
+  CalendarExportFormat,
+  downloadCalendarBlob,
+  exportUnitCalendarPng,
+} from '../utils/exportCalendarImage.js';
+import logoImg from '../assets/icons/logo.webp';
 import { CalendarThemeMotif } from './CalendarThemeMotif.js';
 import { PlatformIcon } from './PlatformIcon.js';
 
@@ -42,6 +53,7 @@ interface PlannerTimelineProps {
   onSelectBookingDate?: (selectedIsoDate: string) => void;
   onBookingsChanged?: () => void;
   onOpenGenerator?: (booking: BookingRecord) => void;
+  onExportNotice?: (message: string, level?: 'success' | 'error') => void;
   onUnauthorized?: () => void;
   isLoading?: boolean;
 }
@@ -70,12 +82,25 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   onSelectBookingDate,
   onBookingsChanged,
   onOpenGenerator,
+  onExportNotice,
   onUnauthorized,
   isLoading = false,
 }) => {
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const [bannerLoadFailed, setBannerLoadFailed] = useState(false);
   const [artMode, setArtMode] = useState<CalendarArtMode>(() => loadSavedCalendarArtMode());
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const [iosSavePreview, setIosSavePreview] = useState<{
+    previewUrl: string;
+    filename: string;
+    pngFile: File;
+    pngBlob: Blob;
+    shareTitle: string;
+    formatLabel: string;
+  } | null>(null);
+  const iosPreviewUrlRef = useRef<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -83,6 +108,160 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   const handleArtModeChange = (next: CalendarArtMode) => {
     setArtMode(next);
     saveCalendarArtMode(next);
+  };
+
+  const closeIosSavePreview = () => {
+    setIosSavePreview((currentPreview) => {
+      if (currentPreview?.previewUrl) {
+        URL.revokeObjectURL(currentPreview.previewUrl);
+      }
+      iosPreviewUrlRef.current = null;
+      return null;
+    });
+  };
+
+  useEffect(() => {
+    iosPreviewUrlRef.current = iosSavePreview?.previewUrl ?? null;
+  }, [iosSavePreview]);
+
+  useEffect(() => {
+    return () => {
+      if (iosPreviewUrlRef.current) {
+        URL.revokeObjectURL(iosPreviewUrlRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!iosSavePreview) return;
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        closeIosSavePreview();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [iosSavePreview]);
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const onPointerDown = (pointerEvent: MouseEvent) => {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(pointerEvent.target as Node)
+      ) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        setIsExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isExportMenuOpen]);
+
+  const handleExportPng = async (formatType: CalendarExportFormat) => {
+    if (isExporting) return;
+    try {
+      setIsExporting(true);
+      setIsExportMenuOpen(false);
+      const exportOutcome = await exportUnitCalendarPng({
+        displayMonth,
+        bookings,
+        activeTheme,
+        artMode,
+        bannerUrl: bannerLoadFailed ? null : bannerUrl,
+        logoUrl: logoImg,
+        formatType,
+      });
+      const formatLabel =
+        formatType === 'story' ? 'Story (9:16)' : 'Calendar Card';
+      const monthText = format(displayMonth, 'MMMM yyyy');
+
+      if (exportOutcome.outcome === 'downloaded') {
+        onExportNotice?.(
+          `Downloaded ${monthText} ${formatLabel} PNG.`,
+          'success'
+        );
+      } else if (exportOutcome.outcome === 'shared') {
+        onExportNotice?.(`Saved ${monthText} ${formatLabel} PNG.`, 'success');
+      } else if (
+        exportOutcome.outcome === 'ios-preview' &&
+        exportOutcome.previewUrl &&
+        exportOutcome.pngFile &&
+        exportOutcome.pngBlob
+      ) {
+        setIosSavePreview((previousPreview) => {
+          if (previousPreview?.previewUrl) {
+            URL.revokeObjectURL(previousPreview.previewUrl);
+          }
+          return {
+            previewUrl: exportOutcome.previewUrl!,
+            filename: exportOutcome.filename,
+            pngFile: exportOutcome.pngFile!,
+            pngBlob: exportOutcome.pngBlob!,
+            shareTitle:
+              exportOutcome.shareTitle ||
+              `Unit 4-224 Availability · ${monthText}`,
+            formatLabel,
+          };
+        });
+      }
+    } catch (exportError) {
+      onExportNotice?.(
+        exportError instanceof Error
+          ? exportError.message
+          : 'Failed to export calendar PNG.',
+        'error'
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleIosNativeShare = () => {
+    if (!iosSavePreview) return;
+    const activePreview = iosSavePreview;
+    if (typeof navigator.share !== 'function') {
+      downloadCalendarBlob(activePreview.pngBlob, activePreview.filename);
+      closeIosSavePreview();
+      onExportNotice?.(
+        `Downloaded ${format(displayMonth, 'MMMM yyyy')} ${activePreview.formatLabel} PNG.`,
+        'success'
+      );
+      return;
+    }
+
+    // Call navigator.share synchronously inside the tap handler to preserve iOS user gesture.
+    navigator
+      .share({
+        files: [activePreview.pngFile],
+        title: activePreview.shareTitle,
+      })
+      .then(() => {
+        closeIosSavePreview();
+        onExportNotice?.(
+          `Saved ${format(displayMonth, 'MMMM yyyy')} ${activePreview.formatLabel} PNG.`,
+          'success'
+        );
+      })
+      .catch((shareError) => {
+        if (shareError instanceof DOMException && shareError.name === 'AbortError') {
+          return;
+        }
+        downloadCalendarBlob(activePreview.pngBlob, activePreview.filename);
+        closeIosSavePreview();
+        onExportNotice?.(
+          `Downloaded ${format(displayMonth, 'MMMM yyyy')} ${activePreview.formatLabel} PNG.`,
+          'success'
+        );
+      });
   };
 
   useEffect(() => {
@@ -168,10 +347,10 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
 
   return (
     <>
-      <div className="relative overflow-hidden border rounded-2xl border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] transition-colors duration-200">
+      <div className="relative border rounded-2xl border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] transition-colors duration-200">
         {/* Photo / Illustrated Header Banner (full uncropped artwork on right) */}
         <div
-          className="relative overflow-hidden px-4 sm:px-6 pt-5 pb-4 border-b border-[var(--unit-border)] min-h-[185px] sm:h-[215px] flex items-end"
+          className="relative overflow-hidden rounded-t-2xl px-4 sm:px-6 pt-5 pb-4 border-b border-[var(--unit-border)] min-h-[185px] sm:h-[215px] flex items-end"
           style={{ backgroundColor: 'var(--unit-art-bg)' }}
         >
           <div className="absolute inset-0 pointer-events-none select-none overflow-hidden flex justify-end">
@@ -258,7 +437,7 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
         </div>
 
         {/* Platform Legend Strip (below banner so right-side illustration stays uncovered) */}
-        <div className="px-4 sm:px-6 py-2.5 border-b border-[var(--unit-border)] bg-[var(--unit-surface)] flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3 sm:px-5 lg:px-6 py-2.5 border-b border-[var(--unit-border)] bg-[var(--unit-surface)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             {PLATFORMS_LIST.map((platformName) => {
               const config = getPlatformVisualConfig(platformName, isLight);
@@ -277,35 +456,109 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
             })}
           </div>
 
-          <div
-            role="group"
-            aria-label="Calendar grid artwork style"
-            className="inline-flex items-center p-0.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-bg)] text-xs font-medium"
-          >
-            {ART_MODE_OPTIONS.map((opt) => {
-              const isActive = artMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => handleArtModeChange(opt.id)}
-                  className={`px-2.5 py-1 rounded-md transition-colors focus-visible:ring-2 ${activeTheme.focusRing} ${
-                    isActive
-                      ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
-                      : 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
+          <div className="relative flex flex-wrap items-center justify-between sm:justify-start lg:justify-end gap-2 w-full lg:w-auto">
+            <div
+              role="group"
+              aria-label="Calendar grid artwork style"
+              className="inline-flex items-center p-0.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-bg)] font-medium"
+            >
+              {ART_MODE_OPTIONS.map((opt) => {
+                const isActive = artMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handleArtModeChange(opt.id)}
+                    className={`px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs whitespace-nowrap rounded-md transition-colors focus-visible:ring-2 ${activeTheme.focusRing} ${
+                      isActive
+                        ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                        : 'text-[var(--unit-muted)] hover:text-[var(--unit-fg)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="sm:relative" ref={exportMenuRef}>
+              <button
+                type="button"
+                disabled={isExporting}
+                aria-haspopup="menu"
+                aria-expanded={isExportMenuOpen}
+                onClick={() => setIsExportMenuOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-bg)] text-[11px] sm:text-xs whitespace-nowrap shrink-0 font-medium text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors disabled:opacity-50 focus-visible:ring-2 ${activeTheme.focusRing}`}
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{isExporting ? 'Exporting...' : 'Export PNG'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 opacity-70 transition-transform ${
+                    isExportMenuOpen ? 'rotate-180' : ''
                   }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {isExportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Export calendar as PNG"
+                  className="absolute inset-x-0 top-full mt-1.5 sm:inset-x-auto sm:left-0 lg:left-auto lg:right-0 sm:w-64 md:w-72 rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] shadow-2xl p-1.5 z-30 space-y-1"
                 >
-                  {opt.label}
-                </button>
-              );
-            })}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleExportPng('story')}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg hover:bg-[var(--unit-surface-muted)] transition-colors flex items-start gap-2.5 focus-visible:ring-2 ${activeTheme.focusRing}`}
+                  >
+                    <Smartphone
+                      className="w-4 h-4 mt-0.5 shrink-0 text-[var(--unit-accent-text)]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-[var(--unit-fg)]">
+                        FB My Day / Story (9:16)
+                      </span>
+                      <span className="block text-[11px] text-[var(--unit-muted)]">
+                        1080×1920 · Public availability
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleExportPng('card')}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg hover:bg-[var(--unit-surface-muted)] transition-colors flex items-start gap-2.5 focus-visible:ring-2 ${activeTheme.focusRing}`}
+                  >
+                    <ImageIcon
+                      className="w-4 h-4 mt-0.5 shrink-0 text-[var(--unit-accent-text)]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-[var(--unit-fg)]">
+                        Full Calendar Card
+                      </span>
+                      <span className="block text-[11px] text-[var(--unit-muted)]">
+                        Unclipped landscape · Public availability
+                      </span>
+                    </span>
+                  </button>
+
+                  <div className="px-2.5 pt-1.5 pb-1 border-t border-[var(--unit-border)] text-[10px] text-[var(--unit-muted)]">
+                    Hides guest names, profit &amp; admin controls
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Calendar Grid Body (watermark / full art layer behind frosted cells, horizontally swipeable on narrow screens) */}
         <div
-          className={`relative overflow-hidden ${
+          className={`relative overflow-hidden rounded-b-2xl ${
             hasBannerImg
               ? artMode === 'full'
                 ? 'unit-grid-full'
@@ -661,6 +914,87 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
                 </>
               );
             })()}
+          </div>
+        </div>
+      )}
+
+      {iosSavePreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ios-save-preview-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            aria-label="Close image preview"
+            onClick={closeIosSavePreview}
+            className="fixed inset-0 bg-black/65"
+          />
+          <div className="relative z-10 w-full max-w-md rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] p-4 sm:p-5 shadow-2xl text-[var(--unit-fg)] space-y-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3
+                  id="ios-save-preview-title"
+                  className="text-base font-semibold text-[var(--unit-fg)]"
+                >
+                  Save {iosSavePreview.formatLabel}
+                </h3>
+                <p className="text-xs text-[var(--unit-muted)] mt-0.5">
+                  Tap Save to Photos (then pick Save Image), or press &amp; hold
+                  the image to save directly to Photos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeIosSavePreview}
+                aria-label="Close"
+                className={`p-1.5 rounded-lg text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeTheme.focusRing}`}
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="rounded-lg bg-[var(--unit-bg)] border border-[var(--unit-border)] p-2">
+              <img
+                src={iosSavePreview.previewUrl}
+                alt="Unit 4-224 calendar preview"
+                className="max-h-[58vh] w-auto mx-auto rounded-lg border border-[var(--unit-border)] object-contain"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const activePreview = iosSavePreview;
+                  downloadCalendarBlob(
+                    activePreview.pngBlob,
+                    activePreview.filename
+                  );
+                  closeIosSavePreview();
+                  onExportNotice?.(
+                    `Downloaded ${format(displayMonth, 'MMMM yyyy')} ${activePreview.formatLabel} PNG.`,
+                    'success'
+                  );
+                }}
+                className={`px-3 py-2 rounded-lg text-xs font-medium border border-[var(--unit-border)] bg-[var(--unit-surface-muted)] text-[var(--unit-fg)] hover:opacity-85 transition-opacity inline-flex items-center gap-1.5 focus-visible:ring-2 ${activeTheme.focusRing}`}
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Download File</span>
+              </button>
+
+              {typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  onClick={handleIosNativeShare}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--unit-accent)] text-white hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 focus-visible:ring-2 ${activeTheme.focusRing}`}
+                >
+                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Save to Photos</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
