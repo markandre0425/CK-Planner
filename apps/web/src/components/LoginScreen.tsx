@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Lock, AlertTriangle } from 'lucide-react';
 import { loginAdmin, SessionRole } from '../api.js';
 import livingroomBg from '../assets/backgrounds/livingroom.webp';
-import logoImg from '../assets/icons/logo.webp';
+import logoHorizontalDark from '../assets/icons/ck-horizontal-on-dark.svg';
 
 interface LoginScreenProps {
   onLoggedIn: (username: string, role: SessionRole) => void;
@@ -44,16 +44,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoggedIn }) => {
         className="fixed inset-0 bg-gradient-to-b from-[#09090b]/75 via-[#09090b]/70 to-[#09090b]/90 pointer-events-none"
       />
       <div className="relative z-10 w-full max-w-sm bg-[#111113]/90 backdrop-blur-md border border-zinc-800/90 rounded-xl shadow-2xl p-6 space-y-5">
-        <div className="flex items-center gap-3">
+        <div className="space-y-1.5">
           <img
-            src={logoImg}
-            alt="CK Transient Inn"
-            className="w-11 h-11 rounded-xl object-cover border border-zinc-800 shrink-0"
+            src={logoHorizontalDark}
+            alt="CK Transient Inn · Baguio City"
+            className="h-12 w-auto max-w-full object-contain"
           />
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-zinc-50">CK-Planner</h1>
-            <p className="text-xs text-zinc-400">Admin &amp; Staff sign-in</p>
-          </div>
+          <h1 className="sr-only">CK Transient Inn — CK-Planner</h1>
+          <p className="text-xs text-zinc-400">CK-Planner · Admin &amp; Staff sign-in</p>
         </div>
 
         {errorMessage && (

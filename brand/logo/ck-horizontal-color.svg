@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 817 256" width="817" height="256"
+     role="img" aria-labelledby="title">
+  <title id="title">CK Transient Inn horizontal logo</title>
+  <g id="symbol" transform="translate(24 14) scale(0.88)">
+    <path fill="#C89B54" d="M 128 24 L 202 98 H 168 L 128 58 L 88 98 H 54 Z"/>
+    <path fill="#1E4D3B" d="M 128.2 129.8 A 54 54 0 1 0 128.2 206.2 L 111.2 189.2 A 30 30 0 1 1 111.2 146.8 Z"/>
+    <path fill="#1E4D3B" d="M 144 116 H 168 V 136 L 188 116 H 220 L 168 168 L 220 220 H 188 L 168 200 V 220 H 144 Z"/>
+  </g>
+  <g id="wordmark">
+    <path fill="#1E4D3B" transform="translate(252.0 96.0) scale(0.42)" d="M 68 32 A 34 34 0 0 0 0 32 V 68 A 34 34 0 0 0 68 68 H 50 A 16 16 0 0 1 18 68 V 32 A 16 16 0 0 1 50 32 Z"/>
+    <path fill="#1E4D3B" transform="translate(287.1 96.0) scale(0.42)" d="M 0 0 H 18 V 40 L 49 0 H 71 L 31 48 L 71 100 H 48 L 18 60 V 100 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(351.7 96.0) scale(0.42)" d="M 0 0 H 70 V 18 H 44 V 100 H 26 V 18 H 0 Z"/>
+    <path fill="#1E4D3B" fill-rule="evenodd" transform="translate(387.6 96.0) scale(0.42)" d="M 0 0 H 41 A 28 28 0 0 1 46 55.5 L 69 100 H 49 L 28 57 H 18 V 100 H 0 Z  M 18 17 V 41 H 39 A 12 12 0 0 0 39 17 Z"/>
+    <path fill="#1E4D3B" fill-rule="evenodd" transform="translate(422.7 96.0) scale(0.42)" d="M 28 0 H 48 L 76 100 H 57 L 51 77 H 25 L 19 100 H 0 Z  M 29.5 60 H 46.5 L 38 26 Z"/>
+    <path fill="#1E4D3B" transform="translate(461.1 96.0) scale(0.42)" d="M 0 0 H 20 L 54 64 V 0 H 72 V 100 H 52 L 18 36 V 100 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(497.9 96.0) scale(0.42)" d="M 60 28 H 43 A 11 11 0 0 0 21 28 C 21 38 30 40 42 44 C 56 49 64 57 64 74 A 28 28 0 0 1 36 102 H 28 A 28 28 0 0 1 0 74 H 18 A 11 11 0 0 0 40 74 C 40 63 32 61 20 56 C 7 51 0 43 0 28 A 28 28 0 0 1 28 -2 H 36 A 28 28 0 0 1 60 28 Z"/>
+    <path fill="#1E4D3B" transform="translate(531.2 96.0) scale(0.42)" d="M 0 0 H 18 V 100 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(545.3 96.0) scale(0.42)" d="M 0 0 H 62 V 18 H 18 V 41 H 54 V 59 H 18 V 82 H 62 V 100 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(577.8 96.0) scale(0.42)" d="M 0 0 H 20 L 54 64 V 0 H 72 V 100 H 52 L 18 36 V 100 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(614.6 96.0) scale(0.42)" d="M 0 0 H 70 V 18 H 44 V 100 H 26 V 18 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(679.3 96.0) scale(0.42)" d="M 0 0 H 18 V 100 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(693.3 96.0) scale(0.42)" d="M 0 0 H 20 L 54 64 V 0 H 72 V 100 H 52 L 18 36 V 100 H 0 Z"/>
+    <path fill="#1E4D3B" transform="translate(730.1 96.0) scale(0.42)" d="M 0 0 H 20 L 54 64 V 0 H 72 V 100 H 52 L 18 36 V 100 H 0 Z"/>
+    <path fill="#52645B" fill-rule="evenodd" transform="translate(254.0 158.0) scale(0.17)" d="M 0 0 H 38 A 25 25 0 0 1 55.5 43.2 A 27.5 27.5 0 0 1 40.5 100 H 0 Z  M 18 17 V 40 H 37 A 11.5 11.5 0 0 0 37 17 Z  M 18 57 V 83 H 39 A 13 13 0 0 0 39 57 Z"/>
+    <path fill="#52645B" fill-rule="evenodd" transform="translate(273.1 158.0) scale(0.17)" d="M 28 0 H 48 L 76 100 H 57 L 51 77 H 25 L 19 100 H 0 Z  M 29.5 60 H 46.5 L 38 26 Z"/>
+    <path fill="#52645B" transform="translate(293.5 158.0) scale(0.17)" d="M 68 32 A 34 34 0 0 0 0 32 V 68 A 34 34 0 0 0 68 68 V 48 H 38 V 64 H 50 V 68 A 16 16 0 0 1 18 68 V 32 A 16 16 0 0 1 50 32 Z"/>
+    <path fill="#52645B" transform="translate(312.9 158.0) scale(0.17)" d="M 0 0 H 18 V 68 A 16 16 0 0 0 50 68 V 0 H 68 V 68 A 34 34 0 0 1 0 68 Z"/>
+    <path fill="#52645B" transform="translate(331.9 158.0) scale(0.17)" d="M 0 0 H 18 V 100 H 0 Z"/>
+    <path fill="#52645B" fill-rule="evenodd" transform="translate(342.5 158.0) scale(0.17)" d="M 0 34 A 36 36 0 0 1 72 34 V 66 A 36 36 0 0 1 0 66 Z  M 18 34 V 66 A 18 18 0 0 0 54 66 V 34 A 18 18 0 0 0 18 34 Z"/>
+    <path fill="#52645B" transform="translate(369.0 158.0) scale(0.17)" d="M 68 32 A 34 34 0 0 0 0 32 V 68 A 34 34 0 0 0 68 68 H 50 A 16 16 0 0 1 18 68 V 32 A 16 16 0 0 1 50 32 Z"/>
+    <path fill="#52645B" transform="translate(388.1 158.0) scale(0.17)" d="M 0 0 H 18 V 100 H 0 Z"/>
+    <path fill="#52645B" transform="translate(398.6 158.0) scale(0.17)" d="M 0 0 H 70 V 18 H 44 V 100 H 26 V 18 H 0 Z"/>
+    <path fill="#52645B" transform="translate(418.0 158.0) scale(0.17)" d="M 0 0 H 20 L 34 41 L 48 0 H 68 L 43 58 V 100 H 25 V 58 Z"/>
+  </g>
+</svg>

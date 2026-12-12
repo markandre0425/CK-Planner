@@ -1,0 +1,32 @@
+{
+  "setName": "CK Transient Inn UI & Hospitality Icons",
+  "preset": "clean",
+  "grid": 24,
+  "strokeWidth": 1.5,
+  "padding": 2,
+  "strokeLinecap": "round",
+  "strokeLinejoin": "round",
+  "cornerRadius": 2,
+  "minGap": 4.5,
+  "diagonalAxis": "bl-tr",
+  "icons": [
+    { "name": "calendar-stay", "aliases": ["schedule", "dates", "booking"] },
+    { "name": "key-card", "aliases": ["check-in", "access", "room-key"] },
+    { "name": "clock-turnover", "aliases": ["turnover", "hours", "check-out"] },
+    { "name": "moon-nights", "aliases": ["nights", "overnight", "dark-mode"] },
+    { "name": "door-arch", "aliases": ["unit", "entrance", "courtyards"] },
+    { "name": "pine-location", "aliases": ["baguio", "location", "pine"] },
+    { "name": "guest-user", "aliases": ["guest", "lead-guest", "profile"] },
+    { "name": "guests-group", "aliases": ["pax", "companions", "occupancy"] },
+    { "name": "car-parking", "aliases": ["vehicle", "parking", "taxi"] },
+    { "name": "paw-pet", "aliases": ["pet", "pet-friendly", "dog-cat"] },
+    { "name": "wifi-signal", "aliases": ["wifi", "internet", "online"] },
+    { "name": "no-smoking", "aliases": ["smoke-free", "house-rules"] },
+    { "name": "receipt-doc", "aliases": ["receipt", "invoice", "statement"] },
+    { "name": "gate-permit", "aliases": ["authorization", "permit", "verified"] },
+    { "name": "banknote-peso", "aliases": ["profit", "rate", "payment"] },
+    { "name": "camera-export", "aliases": ["export-png", "my-day", "snapshot"] },
+    { "name": "palette-theme", "aliases": ["themes", "appearance", "calendar-style"] },
+    { "name": "refresh-sync", "aliases": ["sync", "refresh", "ical"] }
+  ]
+}

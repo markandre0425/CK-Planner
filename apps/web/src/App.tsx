@@ -25,6 +25,8 @@ import {
 } from './utils/calendarThemes.js';
 import salaBg from './assets/backgrounds/sala.webp';
 import logoImg from './assets/icons/logo.webp';
+import logoHorizontalColor from './assets/icons/ck-horizontal-color.svg';
+import logoHorizontalDark from './assets/icons/ck-horizontal-on-dark.svg';
 
 type ActivePlanner = 'unit' | 'taxi';
 
@@ -272,44 +274,40 @@ export function App() {
           isUnitView ? 'border-[var(--unit-border)]' : 'border-zinc-800/80'
         }`}
       >
-        <div className="flex items-center gap-3">
-          <img
-            src={logoImg}
-            alt="CK Transient Inn"
-            className={`w-10 h-10 rounded-xl object-cover border shrink-0 ${
-              isUnitView ? 'border-[var(--unit-border)]' : 'border-zinc-800'
-            }`}
-          />
-          <div>
-            <div className="flex items-center gap-2">
-              <h1
-                className={`text-lg sm:text-xl font-semibold tracking-tight ${
-                  isUnitView ? 'text-[var(--unit-fg)]' : 'text-zinc-50'
-                }`}
-              >
-                CK-Planner
-              </h1>
-              <span
-                className={`text-[11px] px-2 py-0.5 rounded-md border font-medium ${
-                  isUnitView
-                    ? 'bg-[var(--unit-accent-soft)] border-[var(--unit-border)] text-[var(--unit-accent-text)]'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                {resolvedPlanner === 'taxi'
-                  ? isAdmin
-                    ? 'Taxi'
-                    : 'Taxi · Read-only'
-                  : 'Unit 4-224'}
-              </span>
-            </div>
-            <p className={`text-xs ${isUnitView ? 'text-[var(--unit-muted)]' : 'text-zinc-500'}`}>
-              {resolvedPlanner === 'taxi'
-                ? 'Taxi Operations · Baguio City'
-                : 'The Courtyards · Baguio City'}
-            </p>
+        {isUnitView ? (
+          <div className="flex items-center gap-2.5">
+            <img
+              src={activeUnitTheme.isLight ? logoHorizontalColor : logoHorizontalDark}
+              alt="CK Transient Inn · Baguio City"
+              className="h-12 sm:h-14 w-auto max-w-[205px] sm:max-w-[240px] object-contain shrink-0"
+            />
+            <h1 className="sr-only">CK Transient Inn — Unit 4-224</h1>
+            <span className="text-[11px] px-2 py-0.5 rounded-md border font-medium bg-[var(--unit-accent-soft)] border-[var(--unit-border)] text-[var(--unit-accent-text)] shrink-0">
+              Unit 4-224
+            </span>
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <img
+              src={logoImg}
+              alt="CK Transient Inn"
+              className="w-10 h-10 rounded-xl object-cover border shrink-0 border-zinc-800"
+            />
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-50">
+                  CK-Planner
+                </h1>
+                <span className="text-[11px] px-2 py-0.5 rounded-md border font-medium bg-zinc-900 border-zinc-800 text-zinc-300">
+                  {isAdmin ? 'Taxi' : 'Taxi · Read-only'}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-500">
+                Taxi Operations · Baguio City
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           {isAdmin && (

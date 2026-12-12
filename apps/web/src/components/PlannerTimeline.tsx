@@ -41,7 +41,8 @@ import {
   downloadCalendarBlob,
   exportUnitCalendarPng,
 } from '../utils/exportCalendarImage.js';
-import logoImg from '../assets/icons/logo.webp';
+import logoHorizontalColor from '../assets/icons/ck-horizontal-color.svg';
+import logoHorizontalDark from '../assets/icons/ck-horizontal-on-dark.svg';
 import { CalendarThemeMotif } from './CalendarThemeMotif.js';
 import { PlatformIcon } from './PlatformIcon.js';
 
@@ -177,7 +178,9 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
         activeTheme,
         artMode,
         bannerUrl: bannerLoadFailed ? null : bannerUrl,
-        logoUrl: logoImg,
+        footerLockupUrl: activeTheme.isLight
+          ? logoHorizontalColor
+          : logoHorizontalDark,
         formatType,
       });
       const formatLabel =

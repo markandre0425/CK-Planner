@@ -36,7 +36,7 @@ export interface ExportCalendarOptions {
   activeTheme: UnitThemeConfig;
   artMode: CalendarArtMode;
   bannerUrl: string | null;
-  logoUrl: string;
+  footerLockupUrl: string;
   formatType: CalendarExportFormat;
 }
 
@@ -303,10 +303,9 @@ function drawHeaderBanner(
   bannerHeight: number,
   activeTheme: UnitThemeConfig,
   bannerImage: HTMLImageElement | null,
-  logoImage: HTMLImageElement | null,
   monthLabel: string,
   availabilitySummary: string,
-  showInlineBrand: boolean
+  titleFontSize: number
 ): void {
   const themePalette = activeTheme.palette;
   canvasContext.save();
@@ -362,45 +361,15 @@ function drawHeaderBanner(
   }
 
   const contentLeft = bannerX + 36;
-  if (showInlineBrand) {
-    const brandY = bannerY + 26;
-    if (logoImage) {
-      canvasContext.save();
-      traceRoundedRect(canvasContext, contentLeft, brandY, 44, 44, 11);
-      canvasContext.clip();
-      canvasContext.drawImage(logoImage, contentLeft, brandY, 44, 44);
-      canvasContext.restore();
-      traceRoundedRect(canvasContext, contentLeft, brandY, 44, 44, 11);
-      canvasContext.strokeStyle = themePalette.cardBorder;
-      canvasContext.lineWidth = 1.5;
-      canvasContext.stroke();
-    }
-    const textStartX = logoImage ? contentLeft + 58 : contentLeft;
-    canvasContext.font = getUiFont(600, 19);
-    canvasContext.fillStyle = themePalette.pageFg;
-    canvasContext.textBaseline = 'top';
-    canvasContext.textAlign = 'left';
-    canvasContext.fillText('CK Transient Inn · Unit 4-224', textStartX, brandY + 2);
-
-    canvasContext.font = getUiFont(500, 15);
-    canvasContext.fillStyle = themePalette.mutedFg;
-    canvasContext.fillText(
-      'The Courtyards Condominium · Baguio City',
-      textStartX,
-      brandY + 25
-    );
-  }
-
-  const titleSize = showInlineBrand ? 52 : 60;
-  const titleY = bannerY + bannerHeight - (showInlineBrand ? 96 : 108);
-  canvasContext.font = getDisplayFont(activeTheme.fontClass, titleSize);
+  const titleY = bannerY + bannerHeight - 102;
+  canvasContext.font = getDisplayFont(activeTheme.fontClass, titleFontSize);
   canvasContext.fillStyle = themePalette.pageFg;
   canvasContext.textBaseline = 'top';
   canvasContext.textAlign = 'left';
   canvasContext.fillText(monthLabel, contentLeft, titleY);
 
   const monthTitleWidth = canvasContext.measureText(monthLabel).width;
-  canvasContext.font = getUiFont(600, showInlineBrand ? 18 : 20);
+  canvasContext.font = getUiFont(600, 20);
   canvasContext.fillStyle = themePalette.accentText;
   const maxTagWidth = Math.max(80, bannerWidth - 72 - monthTitleWidth - 14);
   const fittedTag = truncateTextToWidth(
@@ -411,15 +380,15 @@ function drawHeaderBanner(
   canvasContext.fillText(
     fittedTag,
     contentLeft + monthTitleWidth + 14,
-    titleY + (showInlineBrand ? 24 : 28)
+    titleY + 26
   );
 
-  canvasContext.font = getUiFont(500, showInlineBrand ? 19 : 22);
+  canvasContext.font = getUiFont(500, 21);
   canvasContext.fillStyle = themePalette.mutedFg;
   canvasContext.fillText(
     availabilitySummary,
     contentLeft,
-    bannerY + bannerHeight - (showInlineBrand ? 38 : 42)
+    bannerY + bannerHeight - 38
   );
 
   canvasContext.restore();
@@ -687,7 +656,7 @@ export async function exportUnitCalendarPng(
     activeTheme,
     artMode,
     bannerUrl,
-    logoUrl,
+    footerLockupUrl,
     formatType,
   } = options;
 
@@ -728,9 +697,9 @@ export async function exportUnitCalendarPng(
       .catch(() => []),
   ]);
 
-  const [bannerImage, logoImage] = await Promise.all([
+  const [bannerImage, footerLockupImage] = await Promise.all([
     bannerUrl ? loadHtmlImage(bannerUrl) : Promise.resolve(null),
-    loadHtmlImage(logoUrl),
+    loadHtmlImage(footerLockupUrl),
   ]);
 
   const themePalette = activeTheme.palette;
@@ -755,43 +724,24 @@ export async function exportUnitCalendarPng(
       canvasHeight
     );
 
-    // Top safe header (below Facebook / Messenger Story top chrome)
-    const brandX = 48;
-    const brandY = 114;
-    if (logoImage) {
-      canvasContext.save();
-      traceRoundedRect(canvasContext, brandX, brandY, 64, 64, 16);
-      canvasContext.clip();
-      canvasContext.drawImage(logoImage, brandX, brandY, 64, 64);
-      canvasContext.restore();
-      traceRoundedRect(canvasContext, brandX, brandY, 64, 64, 16);
-      canvasContext.strokeStyle = themePalette.cardBorder;
-      canvasContext.lineWidth = 2;
-      canvasContext.stroke();
-    }
-
-    const brandTextX = logoImage ? brandX + 82 : brandX;
-    canvasContext.font = getUiFont(700, 28);
-    canvasContext.fillStyle = themePalette.pageFg;
-    canvasContext.textBaseline = 'top';
-    canvasContext.textAlign = 'left';
-    canvasContext.fillText('CK Transient Inn · Unit 4-224', brandTextX, brandY + 4);
-
-    canvasContext.font = getUiFont(500, 20);
+    // Top eyebrow above card (respects Facebook / Messenger Story top chrome)
+    canvasContext.font = getUiFont(600, 20);
     canvasContext.fillStyle = themePalette.mutedFg;
+    canvasContext.textBaseline = 'middle';
+    canvasContext.textAlign = 'center';
     canvasContext.fillText(
-      'The Courtyards Condominium · Baguio City',
-      brandTextX,
-      brandY + 38
+      'UNIT 4-224  ·  THE COURTYARDS CONDOMINIUM  ·  BAGUIO CITY',
+      canvasWidth / 2,
+      136
     );
 
     const cardX = 46;
-    const cardY = 218;
+    const cardY = 188;
     const cardWidth = 988;
-    const cardHeight = 1460;
+    const cardHeight = 1422;
     const cardRadius = 28;
-    const bannerHeight = 310;
-    const legendHeight = 68;
+    const bannerHeight = 296;
+    const legendHeight = 66;
     const gridHeight = cardHeight - bannerHeight - legendHeight;
 
     canvasContext.save();
@@ -808,10 +758,9 @@ export async function exportUnitCalendarPng(
       bannerHeight,
       activeTheme,
       bannerImage,
-      logoImage,
       monthLabel,
       availabilitySummary,
-      false
+      60
     );
 
     drawLegendStrip(
@@ -864,25 +813,40 @@ export async function exportUnitCalendarPng(
     canvasContext.lineWidth = 2;
     canvasContext.stroke();
 
-    // Bottom CTA safely above Story UI
-    canvasContext.font = getUiFont(600, 24);
+    // Story footer with horizontal brand lockup safely above FB Story bottom UI
+    if (footerLockupImage) {
+      const lockupHeight = 88;
+      const lockupAspect =
+        (footerLockupImage.naturalWidth || 858) /
+        (footerLockupImage.naturalHeight || 256);
+      const lockupWidth = Math.round(lockupHeight * lockupAspect);
+      canvasContext.drawImage(
+        footerLockupImage,
+        Math.round((canvasWidth - lockupWidth) / 2),
+        1638,
+        lockupWidth,
+        lockupHeight
+      );
+    }
+
+    canvasContext.font = getUiFont(500, 21);
     canvasContext.fillStyle = themePalette.mutedFg;
     canvasContext.textBaseline = 'middle';
     canvasContext.textAlign = 'center';
     canvasContext.fillText(
-      'Message us to check rates & reserve · Baguio City',
+      'Message us to check rates & reserve  ·  Public Availability Calendar',
       canvasWidth / 2,
-      1742
+      1758
     );
   } else {
     const canvasWidth = 1600;
-    const outerMargin = 44;
+    const outerMargin = 40;
     const cardWidth = canvasWidth - outerMargin * 2;
     const cardRadius = 24;
-    const bannerHeight = 260;
+    const bannerHeight = 232;
     const legendHeight = 62;
     const gridPadding = 28;
-    const cardCellHeight = 124;
+    const cardCellHeight = 110;
     const rowGap = 12;
     const gridHeight =
       gridPadding +
@@ -890,7 +854,7 @@ export async function exportUnitCalendarPng(
       totalRows * cardCellHeight +
       (totalRows - 1) * rowGap +
       gridPadding;
-    const footerHeight = 56;
+    const footerHeight = 88;
     const cardHeight = bannerHeight + legendHeight + gridHeight + footerHeight;
     const canvasHeight = cardHeight + outerMargin * 2;
 
@@ -927,10 +891,9 @@ export async function exportUnitCalendarPng(
       bannerHeight,
       activeTheme,
       bannerImage,
-      logoImage,
       monthLabel,
       availabilitySummary,
-      true
+      56
     );
 
     drawLegendStrip(
@@ -980,22 +943,37 @@ export async function exportUnitCalendarPng(
     canvasContext.lineTo(cardX + cardWidth, footerY);
     canvasContext.stroke();
 
+    if (footerLockupImage) {
+      const lockupHeight = 62;
+      const lockupAspect =
+        (footerLockupImage.naturalWidth || 858) /
+        (footerLockupImage.naturalHeight || 256);
+      const lockupWidth = Math.round(lockupHeight * lockupAspect);
+      canvasContext.drawImage(
+        footerLockupImage,
+        cardX + 26,
+        footerY + Math.round((footerHeight - lockupHeight) / 2),
+        lockupWidth,
+        lockupHeight
+      );
+    }
+
     canvasContext.font = getUiFont(600, 16);
-    canvasContext.fillStyle = themePalette.mutedFg;
-    canvasContext.textBaseline = 'middle';
-    canvasContext.textAlign = 'left';
+    canvasContext.fillStyle = themePalette.pageFg;
+    canvasContext.textBaseline = 'top';
+    canvasContext.textAlign = 'right';
     canvasContext.fillText(
-      'Message us to reserve · Unit 4-224, The Courtyards Condominium, Baguio City',
-      cardX + 36,
-      footerY + footerHeight / 2
+      'Unit 4-224 · The Courtyards Condominium',
+      cardX + cardWidth - 36,
+      footerY + 22
     );
 
     canvasContext.font = getUiFont(500, 15);
-    canvasContext.textAlign = 'right';
+    canvasContext.fillStyle = themePalette.mutedFg;
     canvasContext.fillText(
-      'Public Availability Calendar',
+      'Message us to reserve · Public Availability Calendar',
       cardX + cardWidth - 36,
-      footerY + footerHeight / 2
+      footerY + 46
     );
 
     canvasContext.restore();
