@@ -3,7 +3,7 @@
 This folder holds the 3:1 header banner illustrations for Unit 4-224's Pinterest-style calendar themes.
 `apps/web/src/utils/calendarThemes.ts` auto-discovers every `*.webp` file here via `import.meta.glob` and lazy-loads it only when that theme is selected.
 
-## Status (16 ready · 5 missing)
+## Status (21/21 ready)
 
 | File | Theme | Status |
 |---|---|---|
@@ -23,11 +23,11 @@ This folder holds the 3:1 header banner illustrations for Unit 4-224's Pinterest
 | `baguio-pine.webp` | Baguio Pine & Mist | Ready |
 | `halloween.webp` | Halloween / Undas | Ready |
 | `christmas.webp` | Pasko / Christmas | Ready |
-| `sakura.webp` | Sakura Spring | **Missing** (quota limit hit) |
-| `lavender.webp` | Lavender Dream | **Missing** (quota limit hit) |
-| `autumn.webp` | Autumn Harvest | **Missing** (quota limit hit) |
-| `winter.webp` | Winter Frost | **Missing** (quota limit hit) |
-| `retro.webp` | Retro Checker | **Missing** (quota limit hit) |
+| `sakura.webp` | Sakura Spring | Ready |
+| `lavender.webp` | Lavender Dream | Ready |
+| `autumn.webp` | Autumn Harvest | Ready |
+| `winter.webp` | Winter Frost | Ready |
+| `retro.webp` | Retro Checker | Ready |
 
 ## Specs for the 5 Missing Banners
 

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="goldMark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F5D28E"/>
+      <stop offset="100%" stop-color="#C69642"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer Precision Diamond Alignment Frame -->
+  <polygon points="100,12 188,100 100,188 12,100" fill="none" stroke="#FAF6EE" stroke-width="1.5" opacity="0.4"/>
+  <circle cx="100" cy="100" r="74" fill="none" stroke="url(#goldMark)" stroke-width="1.5" stroke-dasharray="90, 15, 30, 15"/>
+  
+  <!-- Architectural C -->
+  <path d="M 94 64 C 74 64, 58 80, 58 100 C 58 120, 74 136, 94 136 C 106 136, 116 128, 122 120" fill="none" stroke="#FAF6EE" stroke-width="4" stroke-linecap="round"/>
+  
+  <!-- Interlocking K with Gold Alpine Peak Arm -->
+  <line x1="102" y1="64" x2="102" y2="136" stroke="#FAF6EE" stroke-width="4" stroke-linecap="round"/>
+  <line x1="134" y1="64" x2="103" y2="100" stroke="url(#goldMark)" stroke-width="4" stroke-linecap="round"/>
+  <line x1="104" y1="98" x2="136" y2="136" stroke="url(#goldMark)" stroke-width="4" stroke-linecap="round"/>
+</svg>

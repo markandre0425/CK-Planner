@@ -9,7 +9,7 @@ Booking & schedule planner for CK Transient Inn (Unit 4-224, The Courtyards, Bag
 ### Unit 4-224 (admin only)
 - **Field Tracking**: `Who` (guest), `Where` (`Facebook`, `Airbnb`, `Agoda`, `Booking.com`, `Walk-in`, `Direct`), `When` (check-in, 2:00 PM), `Until When` (check-out, 11:00 AM), plus `Amount` and `DP`.
 - **Conflict Prevention Engine**: rejects overlaps `(newWhen < existing.untilWhen && newUntilWhen > existing.when)`; same-day turnovers (11:00 AM out / 2:00 PM in) are allowed.
-- **Calendar**: monthly grid with platform color + icon on every chip, matching legend pills, `IN`/`OUT` markers, dashed outlines for **pending** bookings, same-day turnover badges, Quick-Peek detail modal, PH/Baguio holiday labels, and 21 selectable Pinterest/seasonal full-page themes (`Auto by Month` + swatch picker). Theme banner artwork status and instructions for the 5 remaining banners live in [apps/web/src/assets/themes/README.md](apps/web/src/assets/themes/README.md).
+- **Calendar**: monthly grid with platform color + icon on every chip, matching legend pills, `IN`/`OUT` markers, dashed outlines for **pending** bookings, same-day turnover badges, Quick-Peek detail modal, PH/Baguio holiday labels, and 21 selectable Pinterest/seasonal full-page themes (`Auto by Month` + swatch picker), all with custom 3:1 watercolor banners in [apps/web/src/assets/themes/README.md](apps/web/src/assets/themes/README.md).
 - **Bookings Table**: filter by platform/status, search guest names and notes, confirm/delete, open any booking in the Generator.
 - **Monthly profit**: stat cards show the selected month's profit from booking amounts.
 
