@@ -11,12 +11,17 @@ import {
   ChevronDown,
   Layers,
   CircleDot,
+  ArrowUpDown,
+  Banknote,
+  Copy,
 } from 'lucide-react';
 import { BookingPlatform, BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
+import { formatGuestCheckInSummary } from '../utils/bookingSummary.js';
 import { PlatformIcon } from './PlatformIcon.js';
 import {
   deleteBookingById,
+  updateBooking,
   updateBookingStatus,
   UnauthorizedError,
 } from '../api.js';
@@ -84,9 +89,13 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const [highlightedStatusIndex, setHighlightedStatusIndex] = useState<number>(-1);
   const statusMenuRef = useRef<HTMLDivElement>(null);
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<'soonest' | 'latest' | 'amount-desc'>('soonest');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingBookingId, setDeletingBookingId] = useState<string | null>(null);
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null);
+  const [settlingPaymentId, setSettlingPaymentId] = useState<string | null>(null);
+  const [copiedBookingId, setCopiedBookingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -178,23 +187,46 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
     }
   };
 
-  const filteredBookings = bookings.filter((bookingItem) => {
-    const matchesSearch =
-      bookingItem.who.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (bookingItem.notes &&
-        bookingItem.notes.toLowerCase().includes(searchQuery.toLowerCase()));
+  const unpaidBookingsCount = bookings.filter(
+    (b) => b.status !== 'cancelled' && Math.max(0, (b.amount ?? 0) - (b.dp ?? 0)) > 0
+  ).length;
 
-    const matchesPlatform =
-      platformFilter === 'all' || bookingItem.where === platformFilter;
+  const filteredBookings = bookings
+    .filter((bookingItem) => {
+      const matchesSearch =
+        bookingItem.who.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (bookingItem.notes &&
+          bookingItem.notes.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    const matchesStatus =
-      statusFilter === 'all' || bookingItem.status === statusFilter;
+      const matchesPlatform =
+        platformFilter === 'all' || bookingItem.where === platformFilter;
 
-    return matchesSearch && matchesPlatform && matchesStatus;
-  });
+      const matchesStatus =
+        statusFilter === 'all' || bookingItem.status === statusFilter;
+
+      const matchesUnpaid =
+        !unpaidOnly ||
+        (bookingItem.status !== 'cancelled' &&
+          Math.max(0, (bookingItem.amount ?? 0) - (bookingItem.dp ?? 0)) > 0);
+
+      return matchesSearch && matchesPlatform && matchesStatus && matchesUnpaid;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'latest') {
+        return b.when.localeCompare(a.when);
+      }
+      if (sortBy === 'amount-desc') {
+        const diff = (b.amount ?? 0) - (a.amount ?? 0);
+        return diff !== 0 ? diff : a.when.localeCompare(b.when);
+      }
+      return a.when.localeCompare(b.when);
+    });
 
   const hasActiveFilters =
-    searchQuery.trim() !== '' || platformFilter !== 'all' || statusFilter !== 'all';
+    searchQuery.trim() !== '' ||
+    platformFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    unpaidOnly;
 
   const handleConfirmBooking = async (bookingId: string) => {
     try {
@@ -215,6 +247,39 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
     } finally {
       setUpdatingBookingId(null);
     }
+  };
+
+  const handleMarkPaid = async (bookingEntry: BookingRecord) => {
+    try {
+      setActionError(null);
+      setSettlingPaymentId(bookingEntry.id);
+      await updateBooking(bookingEntry.id, {
+        dp: bookingEntry.amount ?? 0,
+        status: bookingEntry.status === 'pending' ? 'confirmed' : bookingEntry.status,
+      });
+      onBookingsChanged();
+    } catch (updateError) {
+      if (updateError instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setActionError(
+        updateError instanceof Error
+          ? updateError.message
+          : 'Failed to mark reservation as paid.'
+      );
+    } finally {
+      setSettlingPaymentId(null);
+    }
+  };
+
+  const handleCopyCheckInSummary = (bookingEntry: BookingRecord) => {
+    const text = formatGuestCheckInSummary(bookingEntry);
+    void navigator.clipboard?.writeText(text);
+    setCopiedBookingId(bookingEntry.id);
+    window.setTimeout(() => {
+      setCopiedBookingId((prev) => (prev === bookingEntry.id ? null : prev));
+    }, 2000);
   };
 
   const handleDeleteBooking = async (bookingId: string) => {
@@ -476,6 +541,39 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            aria-pressed={unpaidOnly}
+            onClick={() => setUnpaidOnly((prev) => !prev)}
+            className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              unpaidOnly
+                ? isLight
+                  ? 'bg-amber-100 border-amber-400 text-amber-900'
+                  : 'bg-amber-500/15 border-amber-500/45 text-amber-200'
+                : 'bg-[var(--unit-bg)] border-[var(--unit-border)] text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)]'
+            }`}
+            title="Show only bookings with an unpaid balance"
+          >
+            <Banknote className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Unpaid ({unpaidBookingsCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setSortBy((prev) =>
+                prev === 'soonest' ? 'latest' : prev === 'latest' ? 'amount-desc' : 'soonest'
+              )
+            }
+            className="px-3 py-2 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-bg)] hover:bg-[var(--unit-surface-muted)] text-xs font-medium text-[var(--unit-fg)] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+            title="Cycle sort order (Soonest, Latest, Highest ₱)"
+          >
+            <ArrowUpDown className="w-3.5 h-3.5 text-[var(--unit-muted)] shrink-0" aria-hidden="true" />
+            <span>
+              {sortBy === 'soonest' ? 'Soonest' : sortBy === 'latest' ? 'Latest' : 'Highest ₱'}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -537,6 +635,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                             setSearchQuery('');
                             setPlatformFilter('all');
                             setStatusFilter('all');
+                            setUnpaidOnly(false);
                           }}
                           className="text-xs font-medium text-[var(--unit-accent-text)] hover:opacity-80 underline"
                         >
@@ -683,6 +782,24 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                           </button>
                         )}
 
+                        {unpaidBalance > 0 && !isConfirmingDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkPaid(bookingEntry)}
+                            disabled={settlingPaymentId === bookingEntry.id}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 inline-flex items-center gap-1 ${
+                              isLight
+                                ? 'bg-amber-100 text-amber-900 hover:bg-amber-200 border-amber-300'
+                                : 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 border-amber-500/35'
+                            }`}
+                            aria-label={`Mark paid for ${bookingEntry.who}`}
+                            title={`Settle remaining ₱${unpaidBalance.toLocaleString('en-US')} balance`}
+                          >
+                            <Banknote className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{settlingPaymentId === bookingEntry.id ? '...' : 'Mark Paid'}</span>
+                          </button>
+                        )}
+
                         {isConfirmingDelete ? (
                           <div className="inline-flex items-center gap-1">
                             <button
@@ -703,6 +820,19 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                           </div>
                         ) : (
                           <>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCheckInSummary(bookingEntry)}
+                              className="p-2 rounded-lg text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors inline-flex items-center"
+                              aria-label={`Copy check-in summary for ${bookingEntry.who}`}
+                              title="Copy guest check-in summary"
+                            >
+                              {copiedBookingId === bookingEntry.id ? (
+                                <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                              ) : (
+                                <Copy className="w-4 h-4" aria-hidden="true" />
+                              )}
+                            </button>
                             {onEditBooking && (
                               <button
                                 type="button"

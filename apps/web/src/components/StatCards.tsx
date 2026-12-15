@@ -6,6 +6,7 @@ import {
   format,
   parseISO,
   startOfMonth,
+  subMonths,
 } from 'date-fns';
 import { ArrowRight, LogIn, LogOut as LogOutIcon } from 'lucide-react';
 import { BookingRecord } from '../types.js';
@@ -65,6 +66,27 @@ export const StatCards: React.FC<StatCardsProps> = ({
   const monthBookings = activeBookings.filter((b) => b.when.startsWith(monthPrefix));
   const monthProfit = monthBookings.reduce((sum, b) => sum + Math.max(0, b.amount ?? 0), 0);
 
+  const prevMonthDate = subMonths(displayMonth, 1);
+  const prevMonthLabel = format(prevMonthDate, 'MMM');
+  const prevMonthPrefix = format(prevMonthDate, 'yyyy-MM');
+  const prevMonthDays = eachDayOfInterval({
+    start: startOfMonth(prevMonthDate),
+    end: endOfMonth(prevMonthDate),
+  });
+  const prevBookedDaysInMonth = prevMonthDays.reduce((count, day) => {
+    const dayIso = format(day, 'yyyy-MM-dd');
+    const isOccupied = activeBookings.some(
+      (b) => dayIso >= b.when && dayIso < b.untilWhen
+    );
+    return isOccupied ? count + 1 : count;
+  }, 0);
+  const prevOccupancyPct = Math.round((prevBookedDaysInMonth / prevMonthDays.length) * 100);
+  const prevMonthBookings = activeBookings.filter((b) => b.when.startsWith(prevMonthPrefix));
+  const prevMonthProfit = prevMonthBookings.reduce((sum, b) => sum + Math.max(0, b.amount ?? 0), 0);
+  const hasPrevMonthData = prevMonthBookings.length > 0 || prevBookedDaysInMonth > 0;
+  const occupancyDelta = occupancyPct - prevOccupancyPct;
+  const profitDelta = Math.round((monthProfit - prevMonthProfit) * 100) / 100;
+
   const todayIso = format(new Date(), 'yyyy-MM-dd');
   const checkingInToday = activeBookings.filter((b) => b.when === todayIso);
   const checkingOutToday = activeBookings.filter((b) => b.untilWhen === todayIso);
@@ -119,7 +141,7 @@ export const StatCards: React.FC<StatCardsProps> = ({
               {bookedDaysInMonth}/{monthDays.length} nights
             </span>
           </div>
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 space-y-1.5">
             <span className="block text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
               {occupancyPct}%
             </span>
@@ -129,6 +151,21 @@ export const StatCards: React.FC<StatCardsProps> = ({
                 style={{ width: `${occupancyPct}%` }}
               />
             </div>
+            {hasPrevMonthData && (
+              <span
+                className={`block text-[10px] font-medium tabular-nums ${
+                  occupancyDelta >= 0
+                    ? isLight
+                      ? 'text-emerald-700'
+                      : 'text-emerald-400/90'
+                    : isLight
+                    ? 'text-rose-700'
+                    : 'text-rose-400/90'
+                }`}
+              >
+                {occupancyDelta >= 0 ? `+${occupancyDelta}%` : `${occupancyDelta}%`} vs {prevMonthLabel}
+              </span>
+            )}
           </div>
         </div>
 
@@ -157,6 +194,24 @@ export const StatCards: React.FC<StatCardsProps> = ({
                 {monthBookings.length} {monthBookings.length === 1 ? 'stay' : 'stays'}
               </span>
             </div>
+            {hasPrevMonthData && (
+              <span
+                className={`block text-[10px] font-medium tabular-nums ${
+                  profitDelta >= 0
+                    ? isLight
+                      ? 'text-emerald-700'
+                      : 'text-emerald-400/90'
+                    : isLight
+                    ? 'text-rose-700'
+                    : 'text-rose-400/90'
+                }`}
+              >
+                {profitDelta >= 0
+                  ? `+₱${profitDelta.toLocaleString('en-US')}`
+                  : `-₱${Math.abs(profitDelta).toLocaleString('en-US')}`}{' '}
+                vs {prevMonthLabel}
+              </span>
+            )}
             {upcomingUnpaidBalance > 0 && (
               <span
                 title="Remaining unpaid balance (Total Rate - Downpayment) across active upcoming stays"

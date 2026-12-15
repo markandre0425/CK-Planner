@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -200,6 +201,7 @@ test('Zero native <select> elements remain in #taxi components or BookingsTable'
     'apps/web/src/components/TaxiExpensesPanel.tsx',
     'apps/web/src/components/TaxiCashbondPanel.tsx',
     'apps/web/src/components/TaxiPlanner.tsx',
+    'apps/web/src/components/TaxiQuickFillModal.tsx',
   ];
 
   for (const relPath of checkedFiles) {
@@ -458,4 +460,320 @@ test('Unit 4-224 and #taxi components wire up unpaid balance, turnover pills, CS
   const cashbondSrc = readRepoFile('apps/web/src/components/TaxiCashbondPanel.tsx');
   assert.match(cashbondSrc, /downloadDriverMonthlyCsv/, 'Missing per-driver CSV export in TaxiCashbondPanel');
   assert.match(cashbondSrc, /monthCashbond/, 'Missing current month cashbond in TaxiCashbondPanel statement');
+});
+
+test('formatGuestCheckInSummary formats Messenger/Viber check-in confirmation cleanly', async () => {
+  const { formatGuestCheckInSummary } = await importBundledWebModule(
+    'apps/web/src/utils/bookingSummary.ts'
+  );
+
+  const partial = formatGuestCheckInSummary({
+    who: 'Maria Santos',
+    when: '2026-12-20',
+    untilWhen: '2026-12-22',
+    amount: 3600,
+    dp: 1000,
+    notes: 'Extra pillow',
+  });
+  assert.match(partial, /CK Transient Inn — Unit 4-224/);
+  assert.match(partial, /Guest: Maria Santos/);
+  assert.match(partial, /Check-in: Dec 20, 2026 \(2:00 PM\)/);
+  assert.match(partial, /Check-out: Dec 22, 2026 \(11:00 AM\)/);
+  assert.match(partial, /Stay: 2 nights/);
+  assert.match(partial, /Total Rate: ₱3,600/);
+  assert.match(partial, /Downpayment Paid: ₱1,000/);
+  assert.match(partial, /Remaining Balance: ₱2,600 \(due upon check-in\)/);
+  assert.match(partial, /Notes: Extra pillow/);
+
+  const paid = formatGuestCheckInSummary({
+    who: 'Jose Rizal',
+    when: '2026-12-24',
+    untilWhen: '2026-12-25',
+    amount: 1800,
+    dp: 1800,
+  });
+  assert.match(paid, /Stay: 1 night/);
+  assert.match(paid, /Payment Status: Fully Paid/);
+});
+
+test('Functional React render tests: StatCards MoM deltas, BookingsTable Mark Paid/Unpaid/Sort/Copy, BookingModal Copy, and TaxiQuickFillModal', () => {
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+
+  globalThis.__viteGlob = () => ({});
+  function loadComponent(relPath) {
+    const tmpFile = path.join(
+      REPO_ROOT,
+      'apps/web',
+      `.tmp-test-${path.basename(relPath, '.tsx')}-${Date.now()}.cjs`
+    );
+    execFileSync(
+      esbuildBin,
+      [
+        path.join(REPO_ROOT, relPath),
+        '--bundle',
+        '--format=cjs',
+        '--platform=node',
+        '--jsx=automatic',
+        '--external:react',
+        '--external:react/jsx-runtime',
+        '--external:react-dom',
+        '--define:import.meta.glob=globalThis.__viteGlob',
+        `--outfile=${tmpFile}`,
+      ],
+      { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+    );
+    try {
+      return webRequire(tmpFile);
+    } finally {
+      fs.rmSync(tmpFile, { force: true });
+    }
+  }
+
+  const { StatCards } = loadComponent('apps/web/src/components/StatCards.tsx');
+  const statHtml = renderToStaticMarkup(
+    React.createElement(StatCards, {
+      displayMonth: new Date(2026, 11, 1),
+      isLoading: false,
+      bookings: [
+        {
+          id: 'nov-1',
+          who: 'Nov Guest',
+          where: 'Airbnb',
+          when: '2026-11-10',
+          untilWhen: '2026-11-12',
+          amount: 3000,
+          dp: 3000,
+          status: 'confirmed',
+        },
+        {
+          id: 'dec-1',
+          who: 'Dec Guest',
+          where: 'Facebook',
+          when: '2026-12-10',
+          untilWhen: '2026-12-14',
+          amount: 7200,
+          dp: 2000,
+          status: 'confirmed',
+        },
+      ],
+    })
+  );
+  assert.match(statHtml, /\+₱4,200.*vs Nov/, 'Expected MoM profit delta vs Nov');
+  assert.match(statHtml, /\+6% vs Nov/, 'Expected MoM occupancy delta vs Nov (13% vs 7%)');
+
+  const { BookingsTable } = loadComponent('apps/web/src/components/BookingsTable.tsx');
+  const tableHtml = renderToStaticMarkup(
+    React.createElement(BookingsTable, {
+      bookings: [
+        {
+          id: 'b-unpaid',
+          who: 'Maria Santos',
+          where: 'Airbnb',
+          when: '2026-12-20',
+          untilWhen: '2026-12-22',
+          amount: 3600,
+          dp: 1000,
+          status: 'confirmed',
+        },
+        {
+          id: 'b-paid',
+          who: 'Paid Guest',
+          where: 'Direct',
+          when: '2026-12-23',
+          untilWhen: '2026-12-24',
+          amount: 1800,
+          dp: 1800,
+          status: 'confirmed',
+        },
+      ],
+      onBookingsChanged: () => {},
+    })
+  );
+  assert.match(tableHtml, /Unpaid \(1\)/, 'Expected Unpaid (1) filter button');
+  assert.match(tableHtml, /Soonest/, 'Expected Soonest sort button');
+  assert.match(tableHtml, /Mark Paid/, 'Expected Mark Paid action button for unpaid booking');
+  assert.match(tableHtml, /Copy check-in summary for Maria Santos/, 'Expected Copy Summary action');
+
+  const { BookingModal } = loadComponent('apps/web/src/components/BookingModal.tsx');
+  const modalHtml = renderToStaticMarkup(
+    React.createElement(BookingModal, {
+      isOpen: true,
+      editingBooking: {
+        id: 'b-edit',
+        who: 'Maria Santos',
+        where: 'Airbnb',
+        when: '2026-12-20',
+        untilWhen: '2026-12-22',
+        amount: 3600,
+        dp: 1000,
+        status: 'confirmed',
+      },
+      onCloseModal: () => {},
+      onBookingCreated: () => {},
+    })
+  );
+  assert.match(modalHtml, /Copy Check-in Info/, 'Expected Copy Check-in Info button in BookingModal');
+
+  const { TaxiQuickFillModal } = loadComponent('apps/web/src/components/TaxiQuickFillModal.tsx');
+  const qfHtml = renderToStaticMarkup(
+    React.createElement(TaxiQuickFillModal, {
+      isOpen: true,
+      drivers: [
+        {
+          id: 'drv-1',
+          name: 'Juan',
+          initialCashbond: 0,
+          cashbondCap: null,
+          deductions: [],
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      daysByDate: new Map([
+        [
+          '2026-12-08',
+          {
+            date: '2026-12-08',
+            driverId: 'drv-1',
+            driverName: 'Juan',
+            boundary: 1700,
+            cashbond: 100,
+            note: '',
+            updatedAt: '2026-12-08T18:00:00Z',
+          },
+        ],
+      ]),
+      driverBalances: new Map([['drv-1', 100]]),
+      defaultBoundary: 1700,
+      defaultCashbond: 100,
+      initialStartDate: '2026-12-07', // Mon
+      initialEndDate: '2026-12-11', // Fri (includes Wed Dec 9 + logged Tue Dec 8 => 3 driving days)
+      onClose: () => {},
+      onSaved: () => {},
+    })
+  );
+  assert.match(qfHtml, /Quick-Fill Driving Days/);
+  assert.match(qfHtml, /3 driving days/, 'Expected 5 days - 1 Wed - 1 logged = 3 driving days');
+  assert.match(qfHtml, /1 Wed/, 'Expected skipped Wednesday count');
+  assert.match(qfHtml, /1 logged/, 'Expected skipped already-logged count');
+  assert.match(qfHtml, /Fill 3 Days/);
+
+  const dragModalHtml = renderToStaticMarkup(
+    React.createElement(BookingModal, {
+      isOpen: true,
+      initialCheckIn: '2026-12-17',
+      initialCheckOut: '2026-12-20',
+      weekdayRate: 1500,
+      weekendRate: 1800,
+      onCloseModal: () => {},
+      onBookingCreated: () => {},
+    })
+  );
+  assert.match(dragModalHtml, /value="2026-12-17"/, 'Expected prefilled drag check-in date');
+  assert.match(dragModalHtml, /value="2026-12-20"/, 'Expected prefilled drag check-out date');
+  assert.match(dragModalHtml, /3 nights/, 'Expected 3 nights auto-calculated from drag range');
+});
+
+test('formatMonthlyOpenDatesReply groups open dates into ranges, skips past days in current month, and handles fully booked', async () => {
+  const { formatMonthlyOpenDatesReply } = await importBundledWebModule(
+    'apps/web/src/utils/bookingSummary.ts'
+  );
+
+  const reply = formatMonthlyOpenDatesReply({
+    displayMonth: new Date(2026, 11, 1), // December 2026
+    todayIso: '2026-12-16',
+    weekdayRate: 1500,
+    weekendRate: 1800,
+    bookings: [
+      { when: '2026-12-15', untilWhen: '2026-12-17', status: 'confirmed' }, // occupies 15, 16; turnover open on 17
+      { when: '2026-12-20', untilWhen: '2026-12-22', status: 'confirmed' }, // occupies 20, 21; open on 22
+      { when: '2026-12-25', untilWhen: '2027-01-01', status: 'confirmed' }, // occupies 25..31
+      { when: '2026-12-18', untilWhen: '2026-12-19', status: 'cancelled' }, // cancelled should stay open
+    ],
+  });
+
+  assert.match(reply, /CK Transient Inn — Unit 4-224 \(Baguio City\)/);
+  assert.match(reply, /Available Dates for December 2026:/);
+  assert.match(reply, /• Dec 17–19, Dec 22–24/);
+  assert.match(reply, /Weekday: ₱1,500 \/ night/);
+  assert.match(reply, /Weekend \/ Peak: ₱1,800 \/ night/);
+
+  const fullyBooked = formatMonthlyOpenDatesReply({
+    displayMonth: new Date(2026, 11, 1),
+    todayIso: '2026-12-28',
+    bookings: [{ when: '2026-12-28', untilWhen: '2027-01-02', status: 'confirmed' }],
+  });
+  assert.match(fullyBooked, /December 2026 is currently fully booked\./);
+
+  const timelineSrc = readRepoFile('apps/web/src/components/PlannerTimeline.tsx');
+  assert.match(timelineSrc, /Copy Open Dates/, 'Expected Copy Open Dates button in PlannerTimeline');
+  assert.match(timelineSrc, /Select Range/, 'Expected Select Range tap-mode button in PlannerTimeline');
+  assert.match(timelineSrc, /Tap check-in date, then tap check-out date/, 'Expected Tap Range prompt banner');
+  assert.match(timelineSrc, /startDateDrag/, 'Expected click-and-drag range selection in PlannerTimeline');
+  assert.match(timelineSrc, /Release to open booking modal/, 'Expected live drag banner in PlannerTimeline');
+  assert.match(timelineSrc, /inline-flex lg:hidden[\s\S]*Select Range/, 'Expected Select Range hidden on desktop (lg:hidden)');
+
+  const flatReply = formatMonthlyOpenDatesReply({
+    displayMonth: new Date(2026, 11, 1),
+    todayIso: '2026-12-16',
+    weekdayRate: 2000,
+    weekendRate: 2000,
+    bookings: [],
+  });
+  assert.match(flatReply, /Flat Rate: ₱2,000 \/ night/, 'Expected Flat Rate label when weekday and weekend rates match');
+
+  const appSrc = readRepoFile('apps/web/src/App.tsx');
+  assert.match(appSrc, /UnitRatesPopover/, 'Expected UnitRatesPopover wired in App.tsx');
+  assert.match(appSrc, /handleUnitRatesSave/, 'Expected handleUnitRatesSave in App.tsx');
+  assert.match(appSrc, /ck-rates-sync/, 'Expected ck-rates-sync postMessage to Generator');
+
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+  const tmpFile = path.join(REPO_ROOT, 'apps/web', `.tmp-test-UnitRatesPopover-${Date.now()}.cjs`);
+  execFileSync(
+    esbuildBin,
+    [
+      path.join(REPO_ROOT, 'apps/web/src/components/UnitRatesPopover.tsx'),
+      '--bundle',
+      '--format=cjs',
+      '--platform=node',
+      '--jsx=automatic',
+      '--external:react',
+      '--external:react/jsx-runtime',
+      '--external:react-dom',
+      `--outfile=${tmpFile}`,
+    ],
+    { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+  );
+  try {
+    const { UnitRatesPopover } = webRequire(tmpFile);
+    const mockTheme = { focusRing: 'focus-visible:ring-emerald-500' };
+    const splitHtml = renderToStaticMarkup(
+      React.createElement(UnitRatesPopover, {
+        weekdayRate: 1500,
+        weekendRate: 1800,
+        activeTheme: mockTheme,
+        onSaveRates: () => {},
+      })
+    );
+    assert.match(splitHtml, /Rates/, 'Expected Rates button label');
+    assert.match(splitHtml, /₱1,500\/₱1,800/, 'Expected compact weekday/weekend summary');
+
+    const flatHtml = renderToStaticMarkup(
+      React.createElement(UnitRatesPopover, {
+        weekdayRate: 2200,
+        weekendRate: 2200,
+        activeTheme: mockTheme,
+        onSaveRates: () => {},
+      })
+    );
+    assert.match(flatHtml, /₱2,200 flat/, 'Expected compact flat rate summary');
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
 });

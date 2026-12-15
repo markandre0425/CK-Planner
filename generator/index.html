@@ -4747,6 +4747,21 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
           applySyncedUnitTheme(messageEvent.data.theme);
         } else if (messageEvent.data.type === 'ck-load-booking' && messageEvent.data.booking) {
           loadBookingIntoForm(messageEvent.data.booking, true);
+        } else if (messageEvent.data.type === 'ck-rates-sync') {
+          const nextWeekday = Number(messageEvent.data.weekdayRate);
+          const nextWeekend = Number(messageEvent.data.weekendRate);
+          const weekdayEl = document.getElementById('inputWeekdayRate');
+          const weekendEl = document.getElementById('inputWeekendRate');
+          if (!isNaN(nextWeekday) && nextWeekday > 0) {
+            defaultWeekdayRate = nextWeekday;
+            if (weekdayEl) weekdayEl.value = String(nextWeekday);
+          }
+          if (!isNaN(nextWeekend) && nextWeekend > 0) {
+            defaultWeekendRate = nextWeekend;
+            if (weekendEl) weekendEl.value = String(nextWeekend);
+          }
+          updateFinancialBanner();
+          updatePreviews();
         }
       });
 

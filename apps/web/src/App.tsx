@@ -21,6 +21,7 @@ import { TaxiAddDriverModal } from './components/TaxiAddDriverModal.js';
 import { IcalSyncModal } from './components/IcalSyncModal.js';
 import { ThemePicker } from './components/ThemePicker.js';
 import { FontPicker } from './components/FontPicker.js';
+import { UnitRatesPopover } from './components/UnitRatesPopover.js';
 import {
   CALENDAR_THEME_OPTIONS,
   CalendarArtMode,
@@ -57,6 +58,7 @@ export function App() {
   const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [prefillCheckInDate, setPrefillCheckInDate] = useState<string | undefined>(undefined);
+  const [prefillCheckOutDate, setPrefillCheckOutDate] = useState<string | undefined>(undefined);
   const [editingBooking, setEditingBooking] = useState<BookingRecord | null>(null);
   const [isIcalModalOpen, setIsIcalModalOpen] = useState(false);
   const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table' | 'generator'>('timeline');
@@ -332,14 +334,16 @@ export function App() {
     handleUnauthorized();
   };
 
-  const openModalWithDate = (isoDate?: string) => {
+  const openModalWithDate = (isoDate?: string, isoCheckOut?: string) => {
     setEditingBooking(null);
     setPrefillCheckInDate(isoDate);
+    setPrefillCheckOutDate(isoCheckOut);
     setIsModalOpen(true);
   };
 
   const openModalToEdit = (booking: BookingRecord) => {
     setPrefillCheckInDate(undefined);
+    setPrefillCheckOutDate(undefined);
     setEditingBooking(booking);
     setIsModalOpen(true);
   };
@@ -437,6 +441,43 @@ export function App() {
       promoSaveTimerRef.current = null;
       saveUnitPreferences({ exportPromoText: next }).catch(() => {});
     }, 500);
+  };
+
+  const handleUnitRatesSave = async (nextRates: { weekdayRate: number; weekendRate: number }) => {
+    setUnitWeekdayRate(nextRates.weekdayRate);
+    setUnitWeekendRate(nextRates.weekendRate);
+    try {
+      window.localStorage.setItem(
+        'ck_generator_rates_v1',
+        JSON.stringify({
+          weekdayRate: nextRates.weekdayRate,
+          weekendRate: nextRates.weekendRate,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    if (generatorIframeRef.current?.contentWindow) {
+      generatorIframeRef.current.contentWindow.postMessage(
+        {
+          type: 'ck-rates-sync',
+          weekdayRate: nextRates.weekdayRate,
+          weekendRate: nextRates.weekendRate,
+        },
+        window.location.origin
+      );
+    }
+    await saveUnitPreferences({
+      weekdayRate: nextRates.weekdayRate,
+      weekendRate: nextRates.weekendRate,
+    });
+    if (nextRates.weekdayRate === nextRates.weekendRate) {
+      showToast(`Saved flat rate: ₱${nextRates.weekdayRate.toLocaleString('en-US')}/night`);
+    } else {
+      showToast(
+        `Saved rates: ₱${nextRates.weekdayRate.toLocaleString('en-US')} weekday · ₱${nextRates.weekendRate.toLocaleString('en-US')} weekend/peak`
+      );
+    }
   };
 
   return (
@@ -739,6 +780,12 @@ export function App() {
                 <Download className="w-3.5 h-3.5 text-[var(--unit-accent-text)]" aria-hidden="true" />
                 <span>Export CSV</span>
               </button>
+              <UnitRatesPopover
+                weekdayRate={unitWeekdayRate}
+                weekendRate={unitWeekendRate}
+                activeTheme={activeUnitTheme}
+                onSaveRates={handleUnitRatesSave}
+              />
               <button
                 type="button"
                 onClick={() => setIsIcalModalOpen(true)}
@@ -773,6 +820,8 @@ export function App() {
               onArtModeChange={handleUnitArtModeChange}
               exportPromoText={unitExportPromoText}
               onExportPromoTextChange={handleUnitExportPromoChange}
+              weekdayRate={unitWeekdayRate}
+              weekendRate={unitWeekendRate}
               onChangeDisplayMonth={setDisplayMonth}
               onSelectBookingDate={openModalWithDate}
               onEditBooking={openModalToEdit}
@@ -827,12 +876,14 @@ export function App() {
           <BookingModal
             isOpen={isModalOpen}
             initialCheckIn={prefillCheckInDate}
+            initialCheckOut={prefillCheckOutDate}
             editingBooking={editingBooking}
             weekdayRate={unitWeekdayRate}
             weekendRate={unitWeekendRate}
             onCloseModal={() => {
               setIsModalOpen(false);
               setPrefillCheckInDate(undefined);
+              setPrefillCheckOutDate(undefined);
               setEditingBooking(null);
             }}
             onBookingCreated={loadAllBookings}

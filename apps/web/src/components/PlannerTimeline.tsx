@@ -25,10 +25,13 @@ import {
   X,
   AlertTriangle,
   Pencil,
+  Copy,
+  CalendarRange,
 } from 'lucide-react';
 import { BookingRecord, BookingPlatform } from '../types.js';
 import { updateBookingStatus, UnauthorizedError } from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
+import { formatMonthlyOpenDatesReply } from '../utils/bookingSummary.js';
 import {
   CalendarArtMode,
   getPhCalendarEvent,
@@ -56,8 +59,10 @@ interface PlannerTimelineProps {
   onArtModeChange?: (mode: CalendarArtMode) => void;
   exportPromoText?: string;
   onExportPromoTextChange?: (text: string) => void;
+  weekdayRate?: number;
+  weekendRate?: number;
   onChangeDisplayMonth: (month: Date) => void;
-  onSelectBookingDate?: (selectedIsoDate: string) => void;
+  onSelectBookingDate?: (selectedIsoDate: string, selectedCheckOutIso?: string) => void;
   onEditBooking?: (booking: BookingRecord) => void;
   onBookingsChanged?: () => void;
   onOpenGenerator?: (booking: BookingRecord) => void;
@@ -96,6 +101,8 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   onArtModeChange,
   exportPromoText: controlledPromoText,
   onExportPromoTextChange,
+  weekdayRate = 1500,
+  weekendRate = 1800,
   onChangeDisplayMonth,
   onSelectBookingDate,
   onEditBooking,
@@ -113,6 +120,12 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   const promoText = controlledPromoText ?? localPromoText;
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [copiedOpenDates, setCopiedOpenDates] = useState(false);
+  const [isRangeMode, setIsRangeMode] = useState(false);
+  const [rangeStartIso, setRangeStartIso] = useState<string | null>(null);
+  const [dragRange, setDragRange] = useState<{ start: string; current: string } | null>(null);
+  const dragRangeRef = useRef<{ start: string; current: string } | null>(null);
+  const suppressNextClickRef = useRef(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const [iosSavePreview, setIosSavePreview] = useState<{
     previewUrl: string;
@@ -335,6 +348,102 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
     setConfirmError(null);
   };
 
+  const handleCopyOpenDates = () => {
+    const replyText = formatMonthlyOpenDatesReply({
+      displayMonth,
+      bookings,
+      weekdayRate,
+      weekendRate,
+    });
+    void navigator.clipboard?.writeText(replyText);
+    setCopiedOpenDates(true);
+    window.setTimeout(() => setCopiedOpenDates(false), 2000);
+    onExportNotice?.(
+      `Copied ${format(displayMonth, 'MMMM yyyy')} open dates to clipboard.`,
+      'success'
+    );
+  };
+
+  useEffect(() => {
+    if (!dragRange) return;
+    const handleWindowMouseUp = () => {
+      const activeDrag = dragRangeRef.current;
+      dragRangeRef.current = null;
+      setDragRange(null);
+      if (!activeDrag) return;
+      const [rangeStart, rangeEnd] =
+        activeDrag.start <= activeDrag.current
+          ? [activeDrag.start, activeDrag.current]
+          : [activeDrag.current, activeDrag.start];
+      if (rangeStart !== rangeEnd) {
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
+        onSelectBookingDate?.(rangeStart, rangeEnd);
+      }
+    };
+    const handleKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        dragRangeRef.current = null;
+        setDragRange(null);
+      }
+    };
+    window.addEventListener('mouseup', handleWindowMouseUp);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mouseup', handleWindowMouseUp);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [dragRange, onSelectBookingDate]);
+
+  useEffect(() => {
+    if (!isRangeMode) return;
+    const handleEscape = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        setIsRangeMode(false);
+        setRangeStartIso(null);
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isRangeMode]);
+
+  const handleDayClick = (dayIso: string) => {
+    if (suppressNextClickRef.current) return;
+    if (!isRangeMode) {
+      onSelectBookingDate?.(dayIso);
+      return;
+    }
+    if (!rangeStartIso) {
+      setRangeStartIso(dayIso);
+      return;
+    }
+    if (dayIso === rangeStartIso) {
+      setRangeStartIso(null);
+      return;
+    }
+    const [selStart, selEnd] =
+      rangeStartIso <= dayIso ? [rangeStartIso, dayIso] : [dayIso, rangeStartIso];
+    setIsRangeMode(false);
+    setRangeStartIso(null);
+    onSelectBookingDate?.(selStart, selEnd);
+  };
+
+  const startDateDrag = (dayIso: string) => {
+    if (isRangeMode) return;
+    const next = { start: dayIso, current: dayIso };
+    dragRangeRef.current = next;
+    setDragRange(next);
+  };
+
+  const updateDateDrag = (dayIso: string) => {
+    if (!dragRangeRef.current || dragRangeRef.current.current === dayIso) return;
+    const next = { start: dragRangeRef.current.start, current: dayIso };
+    dragRangeRef.current = next;
+    setDragRange(next);
+  };
+
   const handleConfirmSelected = async (bookingId: string) => {
     try {
       setConfirmError(null);
@@ -521,6 +630,46 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
               })}
             </div>
 
+            <button
+              type="button"
+              aria-pressed={isRangeMode}
+              onClick={() => {
+                setIsRangeMode((prev) => {
+                  const next = !prev;
+                  if (!next) setRangeStartIso(null);
+                  return next;
+                });
+              }}
+              className={`inline-flex lg:hidden items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-[11px] sm:text-xs whitespace-nowrap shrink-0 font-medium transition-colors focus-visible:ring-2 ${activeTheme.focusRing} ${
+                isRangeMode
+                  ? 'border-[var(--unit-accent)] bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                  : 'border-[var(--unit-border)] bg-[var(--unit-bg)] text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)]'
+              }`}
+              title="Tap check-in then check-out to book a multi-night range (mobile-friendly)"
+            >
+              <CalendarRange className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{isRangeMode ? 'Selecting Range' : 'Select Range'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyOpenDates}
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-bg)] text-[11px] sm:text-xs whitespace-nowrap shrink-0 font-medium text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeTheme.focusRing}`}
+              title={`Copy ${format(displayMonth, 'MMMM yyyy')} open dates reply for Messenger/Facebook`}
+            >
+              {copiedOpenDates ? (
+                <>
+                  <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                  <span className="text-emerald-400">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Copy Open Dates</span>
+                </>
+              )}
+            </button>
+
             <div className="sm:relative" ref={exportMenuRef}>
               <button
                 type="button"
@@ -671,7 +820,42 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
             </div>
 
             {/* Calendar Cells */}
-            <div className="grid grid-cols-7 gap-1.5">
+            {isRangeMode && (
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-[var(--unit-accent)] bg-[var(--unit-accent-soft)] text-xs font-medium text-[var(--unit-accent-text)]">
+                <span>
+                  {rangeStartIso
+                    ? `Check-in: ${format(parseISO(rangeStartIso), 'MMM d, yyyy')} — tap check-out date`
+                    : 'Tap check-in date, then tap check-out date'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRangeMode(false);
+                    setRangeStartIso(null);
+                  }}
+                  className="text-[11px] font-semibold underline hover:opacity-80 shrink-0"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {dragRange && dragRange.start !== dragRange.current && (() => {
+              const [selStart, selEnd] = dragRange.start <= dragRange.current
+                ? [dragRange.start, dragRange.current]
+                : [dragRange.current, dragRange.start];
+              const dragNights = Math.max(1, differenceInCalendarDays(parseISO(selEnd), parseISO(selStart)));
+              return (
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg border border-[var(--unit-accent)] bg-[var(--unit-accent-soft)] text-xs font-medium text-[var(--unit-accent-text)]">
+                  <span>
+                    Selected stay: {format(parseISO(selStart), 'MMM d')} → {format(parseISO(selEnd), 'MMM d')} ({dragNights} {dragNights === 1 ? 'night' : 'nights'})
+                  </span>
+                  <span className="text-[11px] opacity-80">Release to open booking modal</span>
+                </div>
+              );
+            })()}
+
+            <div className={`grid grid-cols-7 gap-1.5 ${dragRange ? 'select-none' : ''}`}>
               {Array.from({ length: leadingBlanks }).map((_, idx) => (
                 <div
                   key={`lead-${idx}`}
@@ -687,27 +871,49 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
                 const isOccupiedNight = hasOvernightStay(dayIso);
                 const isTurnover = isTurnoverDay(dayIso);
                 const isTodayDate = dayIso === todayIso;
+                const dragMin = dragRange
+                  ? dragRange.start <= dragRange.current
+                    ? dragRange.start
+                    : dragRange.current
+                  : null;
+                const dragMax = dragRange
+                  ? dragRange.start <= dragRange.current
+                    ? dragRange.current
+                    : dragRange.start
+                  : null;
+                const isTapRangeStart = isRangeMode && rangeStartIso === dayIso;
+                const isInDragRange = Boolean(
+                  isTapRangeStart ||
+                    (dragMin && dragMax && dayIso >= dragMin && dayIso <= dragMax)
+                );
 
                 return (
                   <div
                     key={dayIso}
+                    onMouseEnter={() => updateDateDrag(dayIso)}
                     className={`relative group text-left min-h-[86px] md:min-h-[100px] p-2 rounded-lg border transition-colors flex flex-col justify-between ${
-                      isOccupiedNight
+                      isInDragRange
+                        ? 'bg-[var(--unit-accent-soft)] ring-2 ring-inset ring-[var(--unit-accent)]'
+                        : isOccupiedNight
                         ? 'unit-cell-occupied bg-[var(--unit-cell-occupied)]'
                         : 'unit-cell-vacant bg-[var(--unit-cell-vacant)] hover:bg-[var(--unit-cell-occupied)]'
                     }`}
                     style={{
-                      borderColor: isTodayDate
+                      borderColor: isInDragRange || isTodayDate
                         ? 'var(--unit-accent)'
                         : 'var(--unit-cell-border)',
-                      boxShadow: isTodayDate
+                      boxShadow: !isInDragRange && isTodayDate
                         ? 'inset 0 0 0 1px var(--unit-accent)'
                         : undefined,
                     }}
                   >
                     <button
                       type="button"
-                      onClick={() => onSelectBookingDate?.(dayIso)}
+                      onMouseDown={(mouseEvent) => {
+                        if (mouseEvent.button !== 0) return;
+                        startDateDrag(dayIso);
+                      }}
+                      onClick={() => handleDayClick(dayIso)}
                       aria-label={`Add reservation starting ${format(dayItem, 'MMMM d, yyyy')}${
                         dayEvent ? ` (${dayEvent.label})` : ''
                       }`}

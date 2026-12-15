@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { addDays, format, parseISO } from 'date-fns';
-import { X, AlertTriangle, CheckCircle } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle, Copy, Check } from 'lucide-react';
 import {
   BookingPlatform,
   BookingRecord,
@@ -15,11 +15,13 @@ import {
 } from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
 import { calculateSuggestedStayRate } from '../utils/stayRates.js';
+import { formatGuestCheckInSummary } from '../utils/bookingSummary.js';
 import { PlatformIcon } from './PlatformIcon.js';
 
 interface BookingModalProps {
   isOpen: boolean;
   initialCheckIn?: string;
+  initialCheckOut?: string;
   editingBooking?: BookingRecord | null;
   weekdayRate?: number;
   weekendRate?: number;
@@ -40,6 +42,7 @@ const PLATFORM_OPTIONS: BookingPlatform[] = [
 export const BookingModal: React.FC<BookingModalProps> = ({
   isOpen,
   initialCheckIn,
+  initialCheckOut,
   editingBooking = null,
   weekdayRate = 1500,
   weekendRate = 1800,
@@ -48,14 +51,20 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   onUnauthorized,
 }) => {
   const isEditing = Boolean(editingBooking);
-  const [guestName, setGuestName] = useState('');
-  const [platform, setPlatform] = useState<BookingPlatform>('Facebook');
-  const [status, setStatus] = useState<BookingStatus>('confirmed');
-  const [checkInDate, setCheckInDate] = useState('');
-  const [checkOutDate, setCheckOutDate] = useState('');
-  const [amountInput, setAmountInput] = useState('');
-  const [dpInput, setDpInput] = useState('');
-  const [notes, setNotes] = useState('');
+  const [guestName, setGuestName] = useState(editingBooking?.who ?? '');
+  const [platform, setPlatform] = useState<BookingPlatform>(editingBooking?.where ?? 'Facebook');
+  const [status, setStatus] = useState<BookingStatus>(editingBooking?.status ?? 'confirmed');
+  const [checkInDate, setCheckInDate] = useState(editingBooking?.when ?? initialCheckIn ?? '');
+  const [checkOutDate, setCheckOutDate] = useState(
+    editingBooking?.untilWhen ?? initialCheckOut ?? ''
+  );
+  const [amountInput, setAmountInput] = useState(
+    editingBooking?.amount && editingBooking.amount > 0 ? String(editingBooking.amount) : ''
+  );
+  const [dpInput, setDpInput] = useState(
+    editingBooking?.dp && editingBooking.dp > 0 ? String(editingBooking.dp) : ''
+  );
+  const [notes, setNotes] = useState(editingBooking?.notes ?? '');
   const hasManualAmountEditRef = useRef(false);
 
   const [isCheckingConflict, setIsCheckingConflict] = useState(false);
@@ -63,6 +72,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [isDateRangeAvailable, setIsDateRangeAvailable] = useState<boolean | null>(null);
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   const suggestedStay = useMemo(
     () => calculateSuggestedStayRate(checkInDate, checkOutDate, weekdayRate, weekendRate),
@@ -93,16 +103,20 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     setNotes('');
     if (initialCheckIn) {
       setCheckInDate(initialCheckIn);
-      try {
-        setCheckOutDate(format(addDays(parseISO(initialCheckIn), 1), 'yyyy-MM-dd'));
-      } catch {
-        setCheckOutDate('');
+      if (initialCheckOut && initialCheckOut > initialCheckIn) {
+        setCheckOutDate(initialCheckOut);
+      } else {
+        try {
+          setCheckOutDate(format(addDays(parseISO(initialCheckIn), 1), 'yyyy-MM-dd'));
+        } catch {
+          setCheckOutDate('');
+        }
       }
     } else {
       setCheckInDate('');
       setCheckOutDate('');
     }
-  }, [isOpen, initialCheckIn, editingBooking]);
+  }, [isOpen, initialCheckIn, initialCheckOut, editingBooking]);
 
   useEffect(() => {
     if (!isOpen || isEditing || hasManualAmountEditRef.current) return;
@@ -552,25 +566,61 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-800">
-            <button
-              type="button"
-              onClick={onCloseModal}
-              className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 rounded-lg transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmittingForm || (status !== 'cancelled' && isDateRangeAvailable === false)}
-              className="px-4 py-2 text-sm font-medium bg-zinc-100 hover:bg-white text-zinc-950 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
-            >
-              {isSubmittingForm
-                ? 'Saving...'
-                : isEditing
-                ? 'Update Reservation'
-                : 'Save Reservation'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-zinc-800">
+            {guestName.trim() && checkInDate && checkOutDate ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const text = formatGuestCheckInSummary({
+                    who: guestName,
+                    when: checkInDate,
+                    untilWhen: checkOutDate,
+                    amount: amountInput.trim() === '' ? 0 : Number(amountInput) || 0,
+                    dp: dpInput.trim() === '' ? 0 : Number(dpInput) || 0,
+                    notes,
+                  });
+                  void navigator.clipboard?.writeText(text);
+                  setCopiedSummary(true);
+                  window.setTimeout(() => setCopiedSummary(false), 2000);
+                }}
+                className="px-3 py-2 text-xs font-medium text-zinc-300 hover:text-zinc-50 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors inline-flex items-center gap-1.5"
+                title="Copy guest check-in confirmation message"
+              >
+                {copiedSummary ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                    <span className="text-emerald-400">Copied Summary</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copy Check-in Info</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onCloseModal}
+                className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingForm || (status !== 'cancelled' && isDateRangeAvailable === false)}
+                className="px-4 py-2 text-sm font-medium bg-zinc-100 hover:bg-white text-zinc-950 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
+              >
+                {isSubmittingForm
+                  ? 'Saving...'
+                  : isEditing
+                  ? 'Update Reservation'
+                  : 'Save Reservation'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

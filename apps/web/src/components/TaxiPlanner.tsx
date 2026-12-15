@@ -10,7 +10,7 @@ import {
   subDays,
   subMonths,
 } from 'date-fns';
-import { AlertCircle, CalendarPlus, ChevronLeft, ChevronRight, Download, Gauge, Pencil, Plus, X } from 'lucide-react';
+import { AlertCircle, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, Download, Gauge, Pencil, Plus, X } from 'lucide-react';
 import { TaxiDayEntry, TaxiDriver, TaxiExpense, TaxiSettings } from '../types.js';
 import {
   fetchPublicTaxiState,
@@ -28,6 +28,7 @@ import {
 import { TaxiDriverDropdown } from './TaxiDriverDropdown.js';
 import { TaxiDayModal } from './TaxiDayModal.js';
 import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
+import { TaxiQuickFillModal } from './TaxiQuickFillModal.js';
 import { getDriverColor } from '../utils/taxiDriverColors.js';
 import { downloadTaxiMonthlyCsv } from '../utils/exportTaxiCsv.js';
 
@@ -54,6 +55,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [selectedDriverId, setSelectedDriverId] = useState<string | 'all'>('all');
   const [editingDateIso, setEditingDateIso] = useState<string | null>(null);
+  const [isQuickFillOpen, setIsQuickFillOpen] = useState(false);
   const [taxiSettings, setTaxiSettings] = useState<TaxiSettings>({
     defaultBoundary: 1700,
     defaultCashbond: 100,
@@ -329,6 +331,17 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                 >
                   <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Log Today</span>
+                </button>
+              )}
+              {!readOnly && drivers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsQuickFillOpen(true)}
+                  title="Batch-fill multiple driving days at once (skips Wednesdays)"
+                  className="px-2.5 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 rounded-lg transition-colors inline-flex items-center gap-1"
+                >
+                  <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Quick Fill</span>
                 </button>
               )}
               {!readOnly && unloggedPastDates.length > 0 && (
@@ -770,6 +783,30 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
             }
           }}
           onClose={() => setEditingDateIso(null)}
+          onSaved={() => loadTaxiState()}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+
+      {!readOnly && isQuickFillOpen && (
+        <TaxiQuickFillModal
+          isOpen
+          drivers={drivers}
+          daysByDate={daysByDate}
+          driverBalances={driverBalances}
+          defaultBoundary={defaultBoundary}
+          defaultCashbond={defaultCashbond}
+          initialStartDate={
+            unloggedPastDates.length > 0
+              ? unloggedPastDates[0]
+              : format(monthStart, 'yyyy-MM-dd')
+          }
+          initialEndDate={
+            unloggedPastDates.length > 0
+              ? unloggedPastDates[unloggedPastDates.length - 1]
+              : todayIso
+          }
+          onClose={() => setIsQuickFillOpen(false)}
           onSaved={() => loadTaxiState()}
           onUnauthorized={onUnauthorized}
         />
