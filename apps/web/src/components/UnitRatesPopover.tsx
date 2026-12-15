@@ -122,7 +122,7 @@ export const UnitRatesPopover: React.FC<UnitRatesPopoverProps> = ({
     : `₱${weekdayRate.toLocaleString('en-US')}/₱${weekendRate.toLocaleString('en-US')}`;
 
   return (
-    <div className="relative" ref={anchorRef}>
+    <div className="sm:relative" ref={anchorRef}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -149,7 +149,7 @@ export const UnitRatesPopover: React.FC<UnitRatesPopoverProps> = ({
         <div
           role="dialog"
           aria-label="Unit 4-224 Nightly Rates"
-          className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[90vw] rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] shadow-2xl p-3.5 z-50"
+          className="absolute inset-x-0 top-full mt-2 sm:inset-x-auto sm:right-0 sm:w-80 rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] shadow-2xl p-3.5 z-50"
         >
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--unit-border)]">

@@ -764,7 +764,7 @@ export function App() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+            <div className="relative flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
               <span className="text-xs text-[var(--unit-muted)] tabular-nums">
                 {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
               </span>
