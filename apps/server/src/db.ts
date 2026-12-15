@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import { MongoClient, Collection, Db } from 'mongodb';
 import {
   Booking,
+  IcalFeed,
   TaxiDayEntry,
   TaxiDeduction,
   TaxiDriver,
@@ -8,6 +10,9 @@ import {
   TaxiExpense,
   TaxiSettings,
   TaxiWednesdayNote,
+  UnitArtMode,
+  UnitIcalConfig,
+  UnitPreferences,
 } from './types.js';
 import { DEFAULT_TAXI_BOUNDARY, DEFAULT_TAXI_CASHBOND } from './taxiUtils.js';
 
@@ -19,6 +24,20 @@ type TaxiSettingsDoc = {
   _id: string;
   defaultBoundary?: number;
   defaultCashbond?: number;
+  updatedAt: string;
+};
+type UnitPreferencesDoc = {
+  _id: string;
+  theme?: string;
+  font?: string;
+  artMode?: UnitArtMode;
+  exportPromoText?: string;
+  updatedAt: string;
+};
+type UnitIcalConfigDoc = {
+  _id: string;
+  exportToken: string;
+  feeds?: IcalFeed[];
   updatedAt: string;
 };
 
@@ -133,6 +152,16 @@ async function getTaxiExpensesCollection(): Promise<Collection<TaxiExpenseDoc>> 
 async function getTaxiSettingsCollection(): Promise<Collection<TaxiSettingsDoc>> {
   const db = await getDb();
   return db.collection<TaxiSettingsDoc>('taxi_settings');
+}
+
+async function getUnitPreferencesCollection(): Promise<Collection<UnitPreferencesDoc>> {
+  const db = await getDb();
+  return db.collection<UnitPreferencesDoc>('unit_preferences');
+}
+
+async function getUnitIcalConfigCollection(): Promise<Collection<UnitIcalConfigDoc>> {
+  const db = await getDb();
+  return db.collection<UnitIcalConfigDoc>('unit_ical_config');
 }
 
 export async function getAllBookings(): Promise<Booking[]> {
@@ -395,4 +424,90 @@ export async function saveTaxiSettings(
     { upsert: true }
   );
   return { defaultBoundary, defaultCashbond, updatedAt };
+}
+
+export async function getUnitPreferences(): Promise<UnitPreferences> {
+  const col = await getUnitPreferencesCollection();
+  const doc = await col.findOne({ _id: 'default' });
+  const artMode: UnitArtMode = doc?.artMode === 'full' ? 'full' : 'watermark';
+  return {
+    theme: typeof doc?.theme === 'string' && doc.theme.trim() ? doc.theme : 'obsidian',
+    font: typeof doc?.font === 'string' && doc.font.trim() ? doc.font : 'theme-default',
+    artMode,
+    exportPromoText: typeof doc?.exportPromoText === 'string' ? doc.exportPromoText : '',
+    updatedAt: doc?.updatedAt,
+  };
+}
+
+export async function saveUnitPreferences(
+  prefs: { theme: string; font: string; artMode: UnitArtMode; exportPromoText: string },
+  updatedAt: string
+): Promise<UnitPreferences> {
+  const col = await getUnitPreferencesCollection();
+  await col.updateOne(
+    { _id: 'default' },
+    { $set: { ...prefs, updatedAt } },
+    { upsert: true }
+  );
+  return { ...prefs, updatedAt };
+}
+
+export async function getOrCreateUnitIcalConfig(): Promise<UnitIcalConfig> {
+  const col = await getUnitIcalConfigCollection();
+  const existing = await col.findOne({ _id: 'default' });
+  if (existing && typeof existing.exportToken === 'string' && existing.exportToken.length > 0) {
+    return {
+      exportToken: existing.exportToken,
+      feeds: Array.isArray(existing.feeds) ? existing.feeds : [],
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const now = new Date().toISOString();
+  const token = crypto.randomBytes(24).toString('hex');
+  const doc: UnitIcalConfigDoc = {
+    _id: 'default',
+    exportToken: token,
+    feeds: [],
+    updatedAt: now,
+  };
+  await col.updateOne({ _id: 'default' }, { $setOnInsert: doc }, { upsert: true });
+  const created = await col.findOne({ _id: 'default' });
+  return {
+    exportToken: created?.exportToken || token,
+    feeds: Array.isArray(created?.feeds) ? created.feeds : [],
+    updatedAt: created?.updatedAt || now,
+  };
+}
+
+export async function addUnitIcalFeed(feed: IcalFeed, updatedAt: string): Promise<UnitIcalConfig> {
+  const current = await getOrCreateUnitIcalConfig();
+  const col = await getUnitIcalConfigCollection();
+  const nextFeeds = [...current.feeds, feed];
+  await col.updateOne({ _id: 'default' }, { $set: { feeds: nextFeeds, updatedAt } });
+  return { exportToken: current.exportToken, feeds: nextFeeds, updatedAt };
+}
+
+export async function removeUnitIcalFeed(
+  feedId: string,
+  updatedAt: string
+): Promise<{ removed: boolean; config: UnitIcalConfig }> {
+  const current = await getOrCreateUnitIcalConfig();
+  const nextFeeds = current.feeds.filter((f) => f.id !== feedId);
+  if (nextFeeds.length === current.feeds.length) {
+    return { removed: false, config: current };
+  }
+  const col = await getUnitIcalConfigCollection();
+  await col.updateOne({ _id: 'default' }, { $set: { feeds: nextFeeds, updatedAt } });
+  return { removed: true, config: { exportToken: current.exportToken, feeds: nextFeeds, updatedAt } };
+}
+
+export async function updateUnitIcalFeeds(
+  feeds: IcalFeed[],
+  updatedAt: string
+): Promise<UnitIcalConfig> {
+  const current = await getOrCreateUnitIcalConfig();
+  const col = await getUnitIcalConfigCollection();
+  await col.updateOne({ _id: 'default' }, { $set: { feeds, updatedAt } });
+  return { exportToken: current.exportToken, feeds, updatedAt };
 }

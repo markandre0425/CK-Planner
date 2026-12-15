@@ -1,7 +1,9 @@
 import {
+  BookingPlatform,
   BookingRecord,
   BookingStatus,
   CreateBookingPayload,
+  UpdateBookingPayload,
   AvailabilityCheckResponse,
   CreateTaxiExpensePayload,
   SaveTaxiDayPayload,
@@ -12,6 +14,10 @@ import {
   TaxiExpense,
   TaxiSettings,
   TaxiStateResponse,
+  UnitPreferences,
+  UpdateUnitPreferencesPayload,
+  UnitIcalConfig,
+  IcalSyncResponse,
 } from './types.js';
 
 const API_BASE_URL = '/api';
@@ -122,15 +128,15 @@ export async function createNewBooking(
   return responseBody.booking as BookingRecord;
 }
 
-export async function updateBookingStatus(
+export async function updateBooking(
   bookingId: string,
-  status: BookingStatus
+  payload: UpdateBookingPayload
 ): Promise<BookingRecord> {
-  const response = await fetch(`${API_BASE_URL}/bookings/${bookingId}`, {
+  const response = await fetch(`${API_BASE_URL}/bookings/${encodeURIComponent(bookingId)}`, {
     method: 'PATCH',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(payload),
   });
 
   if (response.status === 401) {
@@ -147,6 +153,126 @@ export async function updateBookingStatus(
   }
 
   return responseBody.booking as BookingRecord;
+}
+
+export async function updateBookingStatus(
+  bookingId: string,
+  status: BookingStatus
+): Promise<BookingRecord> {
+  return updateBooking(bookingId, { status });
+}
+
+export async function fetchUnitPreferences(): Promise<UnitPreferences> {
+  const response = await fetch(`${API_BASE_URL}/unit/preferences`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Failed to load unit preferences'
+    );
+  }
+  return body.preferences as UnitPreferences;
+}
+
+export async function saveUnitPreferences(
+  patch: UpdateUnitPreferencesPayload
+): Promise<UnitPreferences> {
+  const response = await fetch(`${API_BASE_URL}/unit/preferences`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Failed to save unit preferences'
+    );
+  }
+  return body.preferences as UnitPreferences;
+}
+
+export async function fetchIcalConfig(): Promise<UnitIcalConfig> {
+  const response = await fetch(`${API_BASE_URL}/ical/config`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Failed to load iCal settings'
+    );
+  }
+  return body.config as UnitIcalConfig;
+}
+
+export async function addIcalFeed(payload: {
+  platform: BookingPlatform;
+  label: string;
+  url: string;
+}): Promise<UnitIcalConfig> {
+  const response = await fetch(`${API_BASE_URL}/ical/feeds`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Failed to add iCal feed'
+    );
+  }
+  return body.config as UnitIcalConfig;
+}
+
+export async function deleteIcalFeed(feedId: string): Promise<UnitIcalConfig> {
+  const response = await fetch(
+    `${API_BASE_URL}/ical/feeds/${encodeURIComponent(feedId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    }
+  );
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Failed to remove iCal feed'
+    );
+  }
+  return body.config as UnitIcalConfig;
+}
+
+export async function syncIcalFeeds(): Promise<IcalSyncResponse> {
+  const response = await fetch(`${API_BASE_URL}/ical/sync`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Failed to sync iCal feeds'
+    );
+  }
+  return body as unknown as IcalSyncResponse;
 }
 
 export async function deleteBookingById(bookingId: string): Promise<void> {

@@ -24,6 +24,7 @@ import {
   Check,
   X,
   AlertTriangle,
+  Pencil,
 } from 'lucide-react';
 import { BookingRecord, BookingPlatform } from '../types.js';
 import { updateBookingStatus, UnauthorizedError } from '../api.js';
@@ -50,8 +51,14 @@ interface PlannerTimelineProps {
   bookings: BookingRecord[];
   displayMonth: Date;
   activeTheme: UnitThemeConfig;
+  activeFontClass?: string;
+  artMode?: CalendarArtMode;
+  onArtModeChange?: (mode: CalendarArtMode) => void;
+  exportPromoText?: string;
+  onExportPromoTextChange?: (text: string) => void;
   onChangeDisplayMonth: (month: Date) => void;
   onSelectBookingDate?: (selectedIsoDate: string) => void;
+  onEditBooking?: (booking: BookingRecord) => void;
   onBookingsChanged?: () => void;
   onOpenGenerator?: (booking: BookingRecord) => void;
   onExportNotice?: (message: string, level?: 'success' | 'error') => void;
@@ -75,12 +82,23 @@ const ART_MODE_OPTIONS: Array<{ id: CalendarArtMode; label: string }> = [
   { id: 'full', label: 'Full grid art' },
 ];
 
+const PROMO_PRESETS = [
+  'Weekday ₱1,800 · Weekend ₱2,200',
+  'PM for rates & promos',
+];
+
 export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   bookings,
   displayMonth,
   activeTheme,
+  activeFontClass,
+  artMode: controlledArtMode,
+  onArtModeChange,
+  exportPromoText: controlledPromoText,
+  onExportPromoTextChange,
   onChangeDisplayMonth,
   onSelectBookingDate,
+  onEditBooking,
   onBookingsChanged,
   onOpenGenerator,
   onExportNotice,
@@ -89,7 +107,10 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
 }) => {
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const [bannerLoadFailed, setBannerLoadFailed] = useState(false);
-  const [artMode, setArtMode] = useState<CalendarArtMode>(() => loadSavedCalendarArtMode());
+  const [localArtMode, setLocalArtMode] = useState<CalendarArtMode>(() => loadSavedCalendarArtMode());
+  const [localPromoText, setLocalPromoText] = useState<string>('');
+  const artMode = controlledArtMode ?? localArtMode;
+  const promoText = controlledPromoText ?? localPromoText;
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
@@ -107,8 +128,21 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
   const handleArtModeChange = (next: CalendarArtMode) => {
-    setArtMode(next);
-    saveCalendarArtMode(next);
+    if (onArtModeChange) {
+      onArtModeChange(next);
+    } else {
+      setLocalArtMode(next);
+      saveCalendarArtMode(next);
+    }
+  };
+
+  const handlePromoTextChange = (next: string) => {
+    const trimmedLen = next.slice(0, 140);
+    if (onExportPromoTextChange) {
+      onExportPromoTextChange(trimmedLen);
+    } else {
+      setLocalPromoText(trimmedLen);
+    }
   };
 
   const closeIosSavePreview = () => {
@@ -176,12 +210,14 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
         displayMonth,
         bookings,
         activeTheme,
+        fontClass: activeFontClass || activeTheme.fontClass,
         artMode,
         bannerUrl: bannerLoadFailed ? null : bannerUrl,
         footerLockupUrl: activeTheme.isLight
           ? logoHorizontalColor
           : logoHorizontalDark,
         formatType,
+        promoText,
       });
       const formatLabel =
         formatType === 'story' ? 'Story (9:16)' : 'Calendar Card';
@@ -389,7 +425,7 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
             <div className="space-y-2">
               <div className="flex flex-wrap items-baseline gap-2.5">
                 <h2
-                  className={`text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--unit-fg)] ${activeTheme.fontClass}`}
+                  className={`text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--unit-fg)] ${activeFontClass || activeTheme.fontClass}`}
                 >
                   {format(displayMonth, 'MMMM yyyy')}
                 </h2>
@@ -508,8 +544,49 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
                 <div
                   role="menu"
                   aria-label="Export calendar as PNG"
-                  className="absolute inset-x-0 top-full mt-1.5 sm:inset-x-auto sm:left-0 lg:left-auto lg:right-0 sm:w-64 md:w-72 rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] shadow-2xl p-1.5 z-30 space-y-1"
+                  className="absolute inset-x-0 top-full mt-1.5 sm:inset-x-auto sm:left-0 lg:left-auto lg:right-0 sm:w-72 md:w-80 rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] shadow-2xl p-2 z-30 space-y-1.5"
                 >
+                  <div className="px-1.5 pt-1 pb-2 border-b border-[var(--unit-border)] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="export-promo-callout"
+                        className="text-[11px] font-medium text-[var(--unit-muted)]"
+                      >
+                        Footer promo / rate callout (optional)
+                      </label>
+                      {promoText && (
+                        <button
+                          type="button"
+                          onClick={() => handlePromoTextChange('')}
+                          className="text-[10px] font-medium text-[var(--unit-muted)] hover:text-[var(--unit-fg)]"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="export-promo-callout"
+                      type="text"
+                      maxLength={140}
+                      placeholder="e.g., Weekday ₱1,800 · Weekend ₱2,200"
+                      value={promoText}
+                      onChange={(e) => handlePromoTextChange(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--unit-bg)] border border-[var(--unit-border)] text-xs text-[var(--unit-fg)] placeholder-[var(--unit-muted)] focus:outline-none focus:border-[var(--unit-accent)]"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {PROMO_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handlePromoTextChange(preset)}
+                          className="px-2 py-0.5 rounded-md border border-[var(--unit-border)] bg-[var(--unit-surface-muted)] text-[10px] text-[var(--unit-muted)] hover:text-[var(--unit-fg)] transition-colors truncate max-w-full"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     role="menuitem"
@@ -887,6 +964,20 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{isConfirming ? 'Confirming...' : 'Confirm'}</span>
+                      </button>
+                    )}
+                    {onEditBooking && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetBooking = activeSelectedBooking;
+                          closeQuickPeek();
+                          onEditBooking(targetBooking);
+                        }}
+                        className="px-3 py-2 rounded-lg text-xs font-medium border border-[var(--unit-border)] bg-[var(--unit-surface-muted)] text-[var(--unit-fg)] hover:opacity-85 transition-opacity inline-flex items-center gap-1.5"
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Edit</span>
                       </button>
                     )}
                     {onOpenGenerator && (

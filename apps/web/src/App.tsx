@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { startOfMonth } from 'date-fns';
-import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink, CheckCircle2, AlertCircle, X, CalendarSync } from 'lucide-react';
 import { BookingRecord } from './types.js';
 import {
   fetchAllBookings,
   fetchSession,
+  fetchUnitPreferences,
   logoutAdmin,
+  saveUnitPreferences,
   SessionRole,
   UnauthorizedError,
 } from './api.js';
@@ -16,13 +18,25 @@ import { StatCards } from './components/StatCards.js';
 import { LoginScreen } from './components/LoginScreen.js';
 import { TaxiPlanner } from './components/TaxiPlanner.js';
 import { TaxiAddDriverModal } from './components/TaxiAddDriverModal.js';
+import { IcalSyncModal } from './components/IcalSyncModal.js';
 import { ThemePicker } from './components/ThemePicker.js';
+import { FontPicker } from './components/FontPicker.js';
 import {
+  CALENDAR_THEME_OPTIONS,
+  CalendarArtMode,
   CalendarThemeSelection,
+  loadSavedCalendarArtMode,
   loadSavedCalendarTheme,
   resolveCalendarTheme,
+  saveCalendarArtMode,
   saveCalendarTheme,
 } from './utils/calendarThemes.js';
+import {
+  CalendarFontSelection,
+  loadSavedCalendarFont,
+  resolveCalendarFont,
+  saveCalendarFont,
+} from './utils/calendarFonts.js';
 import salaBg from './assets/backgrounds/sala.webp';
 import logoImg from './assets/icons/logo.webp';
 import logoHorizontalColor from './assets/icons/ck-horizontal-color.svg';
@@ -42,6 +56,8 @@ export function App() {
   const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [prefillCheckInDate, setPrefillCheckInDate] = useState<string | undefined>(undefined);
+  const [editingBooking, setEditingBooking] = useState<BookingRecord | null>(null);
+  const [isIcalModalOpen, setIsIcalModalOpen] = useState(false);
   const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table' | 'generator'>('timeline');
   const [tableStatusFilter, setTableStatusFilter] = useState<string>('all');
   const [generatorUrl, setGeneratorUrl] = useState<string>('/generator/');
@@ -54,6 +70,20 @@ export function App() {
   const [unitThemeSelection, setUnitThemeSelection] = useState<CalendarThemeSelection>(() =>
     loadSavedCalendarTheme()
   );
+  const [unitFontSelection, setUnitFontSelection] = useState<CalendarFontSelection>(() =>
+    loadSavedCalendarFont()
+  );
+  const [unitArtMode, setUnitArtMode] = useState<CalendarArtMode>(() =>
+    loadSavedCalendarArtMode()
+  );
+  const [unitExportPromoText, setUnitExportPromoText] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('ck_unit_export_promo_text') || '';
+    } catch {
+      return '';
+    }
+  });
+  const promoSaveTimerRef = useRef<number | null>(null);
   const [toast, setToast] = useState<{ level: 'success' | 'error'; message: string } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -159,9 +189,41 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (authStatus === 'authenticated' && userRole === 'admin') {
-      loadAllBookings();
-    }
+    if (authStatus !== 'authenticated' || userRole !== 'admin') return;
+    loadAllBookings();
+
+    let cancelled = false;
+    fetchUnitPreferences()
+      .then((prefs) => {
+        if (cancelled) return;
+        if (CALENDAR_THEME_OPTIONS.some((opt) => opt.value === prefs.theme)) {
+          const syncedTheme = prefs.theme as CalendarThemeSelection;
+          setUnitThemeSelection(syncedTheme);
+          saveCalendarTheme(syncedTheme);
+        }
+        if (prefs.font) {
+          const syncedFont = prefs.font as CalendarFontSelection;
+          setUnitFontSelection(syncedFont);
+          saveCalendarFont(syncedFont);
+        }
+        const syncedArtMode: CalendarArtMode = prefs.artMode === 'full' ? 'full' : 'watermark';
+        setUnitArtMode(syncedArtMode);
+        saveCalendarArtMode(syncedArtMode);
+        const syncedPromo = typeof prefs.exportPromoText === 'string' ? prefs.exportPromoText : '';
+        setUnitExportPromoText(syncedPromo);
+        try {
+          window.localStorage.setItem('ck_unit_export_promo_text', syncedPromo);
+        } catch {
+          // Ignore storage errors
+        }
+      })
+      .catch(() => {
+        // Keep localStorage values silently if offline or unavailable
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [authStatus, userRole, loadAllBookings]);
 
   useEffect(() => {
@@ -189,7 +251,14 @@ export function App() {
   };
 
   const openModalWithDate = (isoDate?: string) => {
+    setEditingBooking(null);
     setPrefillCheckInDate(isoDate);
+    setIsModalOpen(true);
+  };
+
+  const openModalToEdit = (booking: BookingRecord) => {
+    setPrefillCheckInDate(undefined);
+    setEditingBooking(booking);
     setIsModalOpen(true);
   };
 
@@ -237,11 +306,41 @@ export function App() {
   const resolvedPlanner: ActivePlanner = isAdmin ? activePlanner : 'taxi';
   const isUnitView = resolvedPlanner === 'unit';
   const activeUnitTheme = resolveCalendarTheme(unitThemeSelection, displayMonth);
+  const activeUnitFont = resolveCalendarFont(unitFontSelection, activeUnitTheme);
   const showAmbientSala = !isUnitView || activeUnitTheme.id === 'obsidian';
 
   const handleUnitThemeChange = (next: CalendarThemeSelection) => {
     setUnitThemeSelection(next);
     saveCalendarTheme(next);
+    saveUnitPreferences({ theme: next }).catch(() => {});
+  };
+
+  const handleUnitFontChange = (next: CalendarFontSelection) => {
+    setUnitFontSelection(next);
+    saveCalendarFont(next);
+    saveUnitPreferences({ font: next }).catch(() => {});
+  };
+
+  const handleUnitArtModeChange = (next: CalendarArtMode) => {
+    setUnitArtMode(next);
+    saveCalendarArtMode(next);
+    saveUnitPreferences({ artMode: next }).catch(() => {});
+  };
+
+  const handleUnitExportPromoChange = (next: string) => {
+    setUnitExportPromoText(next);
+    try {
+      window.localStorage.setItem('ck_unit_export_promo_text', next);
+    } catch {
+      // Ignore storage errors
+    }
+    if (promoSaveTimerRef.current !== null) {
+      window.clearTimeout(promoSaveTimerRef.current);
+    }
+    promoSaveTimerRef.current = window.setTimeout(() => {
+      promoSaveTimerRef.current = null;
+      saveUnitPreferences({ exportPromoText: next }).catch(() => {});
+    }, 500);
   };
 
   return (
@@ -528,6 +627,21 @@ export function App() {
               <span className="text-xs text-[var(--unit-muted)] tabular-nums">
                 {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
               </span>
+              <button
+                type="button"
+                onClick={() => setIsIcalModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-surface)] text-xs font-medium text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeUnitTheme.focusRing}`}
+                title="iCal (.ics) export & external calendar sync"
+              >
+                <CalendarSync className="w-3.5 h-3.5 text-[var(--unit-accent-text)]" aria-hidden="true" />
+                <span>iCal Sync</span>
+              </button>
+              <FontPicker
+                selection={unitFontSelection}
+                activeTheme={activeUnitTheme}
+                activeFont={activeUnitFont}
+                onSelect={handleUnitFontChange}
+              />
               <ThemePicker
                 selection={unitThemeSelection}
                 activeTheme={activeUnitTheme}
@@ -542,8 +656,14 @@ export function App() {
               bookings={bookings}
               displayMonth={displayMonth}
               activeTheme={activeUnitTheme}
+              activeFontClass={activeUnitFont.cssClass}
+              artMode={unitArtMode}
+              onArtModeChange={handleUnitArtModeChange}
+              exportPromoText={unitExportPromoText}
+              onExportPromoTextChange={handleUnitExportPromoChange}
               onChangeDisplayMonth={setDisplayMonth}
               onSelectBookingDate={openModalWithDate}
+              onEditBooking={openModalToEdit}
               onBookingsChanged={loadAllBookings}
               onOpenGenerator={openInGenerator}
               onExportNotice={showToast}
@@ -557,6 +677,7 @@ export function App() {
               initialStatusFilter={tableStatusFilter}
               isLight={activeUnitTheme.isLight}
               onBookingsChanged={loadAllBookings}
+              onEditBooking={openModalToEdit}
               onOpenGenerator={openInGenerator}
               onUnauthorized={handleUnauthorized}
             />
@@ -583,15 +704,28 @@ export function App() {
             </div>
           )}
 
-          {/* Booking Intake Modal */}
+          {/* Booking Intake / Edit Modal */}
           <BookingModal
             isOpen={isModalOpen}
             initialCheckIn={prefillCheckInDate}
+            editingBooking={editingBooking}
             onCloseModal={() => {
               setIsModalOpen(false);
               setPrefillCheckInDate(undefined);
+              setEditingBooking(null);
             }}
             onBookingCreated={loadAllBookings}
+            onUnauthorized={handleUnauthorized}
+          />
+
+          <IcalSyncModal
+            isOpen={isIcalModalOpen}
+            activeTheme={activeUnitTheme}
+            onClose={() => setIsIcalModalOpen(false)}
+            onSynced={(importedCount) => {
+              if (importedCount > 0) loadAllBookings();
+            }}
+            onNotice={showToast}
             onUnauthorized={handleUnauthorized}
           />
         </>

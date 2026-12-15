@@ -18,8 +18,45 @@ export interface Booking {
   amount?: number;
   dp?: number;
   notes?: string;
+  externalUid?: string;
+  externalFeedId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type UnitArtMode = 'watermark' | 'full';
+
+export interface UnitPreferences {
+  theme: string;
+  font: string;
+  artMode: UnitArtMode;
+  exportPromoText: string;
+  updatedAt?: string;
+}
+
+export interface UpdateUnitPreferencesInput {
+  theme?: string;
+  font?: string;
+  artMode?: UnitArtMode;
+  exportPromoText?: string;
+}
+
+export interface IcalFeed {
+  id: string;
+  platform: BookingPlatform;
+  label: string;
+  url: string;
+  createdAt: string;
+  lastSyncedAt?: string;
+  lastImportedCount?: number;
+  lastSkippedCount?: number;
+  lastError?: string | null;
+}
+
+export interface UnitIcalConfig {
+  exportToken: string;
+  feeds: IcalFeed[];
+  updatedAt?: string;
 }
 
 export interface CreateBookingInput {

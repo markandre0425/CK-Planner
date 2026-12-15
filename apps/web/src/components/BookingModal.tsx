@@ -1,14 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { addDays, format, parseISO } from 'date-fns';
 import { X, AlertTriangle, CheckCircle } from 'lucide-react';
-import { BookingPlatform, BookingStatus, CreateBookingPayload } from '../types.js';
-import { checkDatesAvailability, createNewBooking, UnauthorizedError } from '../api.js';
+import {
+  BookingPlatform,
+  BookingRecord,
+  BookingStatus,
+  CreateBookingPayload,
+} from '../types.js';
+import {
+  checkDatesAvailability,
+  createNewBooking,
+  updateBooking,
+  UnauthorizedError,
+} from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
 import { PlatformIcon } from './PlatformIcon.js';
 
 interface BookingModalProps {
   isOpen: boolean;
   initialCheckIn?: string;
+  editingBooking?: BookingRecord | null;
   onCloseModal: () => void;
   onBookingCreated: () => void;
   onUnauthorized?: () => void;
@@ -26,13 +37,15 @@ const PLATFORM_OPTIONS: BookingPlatform[] = [
 export const BookingModal: React.FC<BookingModalProps> = ({
   isOpen,
   initialCheckIn,
+  editingBooking = null,
   onCloseModal,
   onBookingCreated,
   onUnauthorized,
 }) => {
+  const isEditing = Boolean(editingBooking);
   const [guestName, setGuestName] = useState('');
   const [platform, setPlatform] = useState<BookingPlatform>('Facebook');
-  const [status, setStatus] = useState<Extract<BookingStatus, 'confirmed' | 'pending'>>('confirmed');
+  const [status, setStatus] = useState<BookingStatus>('confirmed');
   const [checkInDate, setCheckInDate] = useState('');
   const [checkOutDate, setCheckOutDate] = useState('');
   const [amountInput, setAmountInput] = useState('');
@@ -48,6 +61,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setGeneralError(null);
+    if (editingBooking) {
+      setGuestName(editingBooking.who);
+      setPlatform(editingBooking.where);
+      setStatus(editingBooking.status);
+      setCheckInDate(editingBooking.when);
+      setCheckOutDate(editingBooking.untilWhen);
+      setAmountInput(editingBooking.amount !== undefined && editingBooking.amount > 0 ? String(editingBooking.amount) : '');
+      setDpInput(editingBooking.dp !== undefined && editingBooking.dp > 0 ? String(editingBooking.dp) : '');
+      setNotes(editingBooking.notes || '');
+      return;
+    }
+    setGuestName('');
+    setPlatform('Facebook');
+    setStatus('confirmed');
+    setAmountInput('');
+    setDpInput('');
+    setNotes('');
     if (initialCheckIn) {
       setCheckInDate(initialCheckIn);
       try {
@@ -55,8 +85,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       } catch {
         setCheckOutDate('');
       }
+    } else {
+      setCheckInDate('');
+      setCheckOutDate('');
     }
-  }, [isOpen, initialCheckIn]);
+  }, [isOpen, initialCheckIn, editingBooking]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -86,7 +119,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     setIsCheckingConflict(true);
     setConflictErrorMessage(null);
 
-    checkDatesAvailability(checkInDate, checkOutDate)
+    checkDatesAvailability(checkInDate, checkOutDate, editingBooking?.id)
       .then((availabilityResult) => {
         if (isRequestCancelled) return;
         if (!availabilityResult.available && availabilityResult.conflict?.reason) {
@@ -115,7 +148,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     return () => {
       isRequestCancelled = true;
     };
-  }, [checkInDate, checkOutDate, onUnauthorized]);
+  }, [checkInDate, checkOutDate, editingBooking?.id, onUnauthorized]);
 
   if (!isOpen) {
     return null;
@@ -133,7 +166,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setGeneralError('Both check-in and check-out dates are required.');
       return;
     }
-    if (isDateRangeAvailable === false) {
+    if (status !== 'cancelled' && isDateRangeAvailable === false) {
       setGeneralError(conflictErrorMessage || 'Cannot book overlapping dates.');
       return;
     }
@@ -158,7 +191,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
     try {
       setIsSubmittingForm(true);
-      await createNewBooking(bookingPayload);
+      if (editingBooking) {
+        await updateBooking(editingBooking.id, bookingPayload);
+      } else {
+        await createNewBooking(bookingPayload);
+      }
       onBookingCreated();
       onCloseModal();
       setGuestName('');
@@ -202,7 +239,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         <div className="sticky top-0 z-10 bg-[#111113] flex items-center justify-between px-4 sm:px-6 py-4 border-b border-zinc-800">
           <div>
             <h2 id="booking-modal-title" className="text-base font-semibold text-zinc-50">
-              New Reservation
+              {isEditing ? 'Edit Reservation' : 'New Reservation'}
             </h2>
             <p className="text-xs text-zinc-400">Unit 4-224 · 2:00 PM in / 11:00 AM out</p>
           </div>
@@ -298,7 +335,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             <div
               role="radiogroup"
               aria-labelledby="booking-status-label"
-              className="grid grid-cols-2 gap-2"
+              className={`grid gap-2 ${isEditing ? 'grid-cols-3' : 'grid-cols-2'}`}
             >
               <button
                 type="button"
@@ -326,6 +363,21 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               >
                 Pending Deposit
               </button>
+              {isEditing && (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={status === 'cancelled'}
+                  onClick={() => setStatus('cancelled')}
+                  className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                    status === 'cancelled'
+                      ? 'bg-rose-500/15 border-rose-500/60 text-rose-200'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                  }`}
+                >
+                  Cancelled
+                </button>
+              )}
             </div>
           </div>
 
@@ -462,10 +514,14 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmittingForm || isDateRangeAvailable === false}
+              disabled={isSubmittingForm || (status !== 'cancelled' && isDateRangeAvailable === false)}
               className="px-4 py-2 text-sm font-medium bg-zinc-100 hover:bg-white text-zinc-950 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
             >
-              {isSubmittingForm ? 'Saving...' : 'Save Reservation'}
+              {isSubmittingForm
+                ? 'Saving...'
+                : isEditing
+                ? 'Update Reservation'
+                : 'Save Reservation'}
             </button>
           </div>
         </form>

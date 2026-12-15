@@ -19367,14 +19367,14 @@ var require_etag = __commonJS({
   "../../node_modules/.pnpm/etag@1.8.1/node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto4 = require("crypto");
+    var crypto5 = require("crypto");
     var Stats = require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto4.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto5.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -22283,11 +22283,11 @@ var require_request = __commonJS({
 // ../../node_modules/.pnpm/cookie-signature@1.0.7/node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "../../node_modules/.pnpm/cookie-signature@1.0.7/node_modules/cookie-signature/index.js"(exports2) {
-    var crypto4 = require("crypto");
+    var crypto5 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto4.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto5.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -22296,7 +22296,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto4.createHash("sha1").update(str).digest("hex");
+      return crypto5.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -23741,8 +23741,8 @@ var require_bson = __commonJS({
       return crypto.getRandomValues(nodeJsByteUtils.allocate(byteLength));
     }
     var nodejsRandomBytes = (() => {
-      const { crypto: crypto4 } = globalThis;
-      if (crypto4 != null && typeof crypto4.getRandomValues === "function") {
+      const { crypto: crypto5 } = globalThis;
+      if (crypto5 != null && typeof crypto5.getRandomValues === "function") {
         return nodejsSecureRandomBytes;
       } else {
         return nodejsMathRandomBytes;
@@ -23847,10 +23847,10 @@ var require_bson = __commonJS({
       return webByteUtils.fromNumberArray(Array.from({ length: byteLength }, () => Math.floor(Math.random() * 256)));
     }
     var webRandomBytes = (() => {
-      const { crypto: crypto4 } = globalThis;
-      if (crypto4 != null && typeof crypto4.getRandomValues === "function") {
+      const { crypto: crypto5 } = globalThis;
+      if (crypto5 != null && typeof crypto5.getRandomValues === "function") {
         return (byteLength) => {
-          return crypto4.getRandomValues(webByteUtils.allocate(byteLength));
+          return crypto5.getRandomValues(webByteUtils.allocate(byteLength));
         };
       } else {
         if (isReactNative()) {
@@ -56239,9 +56239,10 @@ function requireAdmin(req, res, next) {
 
 // src/routes.ts
 var import_express = __toESM(require_express2());
-var import_node_crypto2 = __toESM(require("node:crypto"));
+var import_node_crypto3 = __toESM(require("node:crypto"));
 
 // src/db.ts
+var import_node_crypto2 = __toESM(require("node:crypto"));
 var import_mongodb = __toESM(require_lib6());
 
 // src/taxiUtils.ts
@@ -56426,6 +56427,14 @@ async function getTaxiExpensesCollection() {
 async function getTaxiSettingsCollection() {
   const db = await getDb();
   return db.collection("taxi_settings");
+}
+async function getUnitPreferencesCollection() {
+  const db = await getDb();
+  return db.collection("unit_preferences");
+}
+async function getUnitIcalConfigCollection() {
+  const db = await getDb();
+  return db.collection("unit_ical_config");
 }
 async function getAllBookings() {
   const col = await getBookingsCollection();
@@ -56631,6 +56640,226 @@ async function saveTaxiSettings(settings, updatedAt) {
   );
   return { defaultBoundary, defaultCashbond, updatedAt };
 }
+async function getUnitPreferences() {
+  const col = await getUnitPreferencesCollection();
+  const doc = await col.findOne({ _id: "default" });
+  const artMode = doc?.artMode === "full" ? "full" : "watermark";
+  return {
+    theme: typeof doc?.theme === "string" && doc.theme.trim() ? doc.theme : "obsidian",
+    font: typeof doc?.font === "string" && doc.font.trim() ? doc.font : "theme-default",
+    artMode,
+    exportPromoText: typeof doc?.exportPromoText === "string" ? doc.exportPromoText : "",
+    updatedAt: doc?.updatedAt
+  };
+}
+async function saveUnitPreferences(prefs, updatedAt) {
+  const col = await getUnitPreferencesCollection();
+  await col.updateOne(
+    { _id: "default" },
+    { $set: { ...prefs, updatedAt } },
+    { upsert: true }
+  );
+  return { ...prefs, updatedAt };
+}
+async function getOrCreateUnitIcalConfig() {
+  const col = await getUnitIcalConfigCollection();
+  const existing = await col.findOne({ _id: "default" });
+  if (existing && typeof existing.exportToken === "string" && existing.exportToken.length > 0) {
+    return {
+      exportToken: existing.exportToken,
+      feeds: Array.isArray(existing.feeds) ? existing.feeds : [],
+      updatedAt: existing.updatedAt
+    };
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const token = import_node_crypto2.default.randomBytes(24).toString("hex");
+  const doc = {
+    _id: "default",
+    exportToken: token,
+    feeds: [],
+    updatedAt: now
+  };
+  await col.updateOne({ _id: "default" }, { $setOnInsert: doc }, { upsert: true });
+  const created = await col.findOne({ _id: "default" });
+  return {
+    exportToken: created?.exportToken || token,
+    feeds: Array.isArray(created?.feeds) ? created.feeds : [],
+    updatedAt: created?.updatedAt || now
+  };
+}
+async function addUnitIcalFeed(feed, updatedAt) {
+  const current = await getOrCreateUnitIcalConfig();
+  const col = await getUnitIcalConfigCollection();
+  const nextFeeds = [...current.feeds, feed];
+  await col.updateOne({ _id: "default" }, { $set: { feeds: nextFeeds, updatedAt } });
+  return { exportToken: current.exportToken, feeds: nextFeeds, updatedAt };
+}
+async function removeUnitIcalFeed(feedId, updatedAt) {
+  const current = await getOrCreateUnitIcalConfig();
+  const nextFeeds = current.feeds.filter((f) => f.id !== feedId);
+  if (nextFeeds.length === current.feeds.length) {
+    return { removed: false, config: current };
+  }
+  const col = await getUnitIcalConfigCollection();
+  await col.updateOne({ _id: "default" }, { $set: { feeds: nextFeeds, updatedAt } });
+  return { removed: true, config: { exportToken: current.exportToken, feeds: nextFeeds, updatedAt } };
+}
+async function updateUnitIcalFeeds(feeds, updatedAt) {
+  const current = await getOrCreateUnitIcalConfig();
+  const col = await getUnitIcalConfigCollection();
+  await col.updateOne({ _id: "default" }, { $set: { feeds, updatedAt } });
+  return { exportToken: current.exportToken, feeds, updatedAt };
+}
+
+// src/icalUtils.ts
+function escapeIcsText(value) {
+  return value.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/;/g, "\\;").replace(/,/g, "\\,");
+}
+function unescapeIcsText(value) {
+  return value.replace(/\\n/gi, " ").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\\\/g, "\\").trim();
+}
+function isoDateToIcsDate(isoDate) {
+  return isoDate.replace(/-/g, "");
+}
+function formatUtcStamp(date) {
+  const yyyy = date.getUTCFullYear();
+  const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(date.getUTCDate()).padStart(2, "0");
+  const hh = String(date.getUTCHours()).padStart(2, "0");
+  const mi = String(date.getUTCMinutes()).padStart(2, "0");
+  const ss = String(date.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}${mm}${dd}T${hh}${mi}${ss}Z`;
+}
+function foldIcsLine(line) {
+  if (line.length <= 75) return line;
+  const chunks = [];
+  let remaining = line;
+  chunks.push(remaining.slice(0, 75));
+  remaining = remaining.slice(75);
+  while (remaining.length > 0) {
+    chunks.push(" " + remaining.slice(0, 74));
+    remaining = remaining.slice(74);
+  }
+  return chunks.join("\r\n");
+}
+function generateBookingsIcs(bookings) {
+  const nowStamp = formatUtcStamp(/* @__PURE__ */ new Date());
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//CK Transient Inn//CK Planner Unit 4-224//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "X-WR-CALNAME:CK Transient Inn - Unit 4-224",
+    "X-WR-TIMEZONE:Asia/Manila"
+  ];
+  const activeBookings = bookings.filter(
+    (b) => b.status !== "cancelled" && /^\d{4}-\d{2}-\d{2}$/.test(b.when) && /^\d{4}-\d{2}-\d{2}$/.test(b.untilWhen)
+  );
+  for (const booking of activeBookings) {
+    const uid = `${booking.id}@ck-planner.local`;
+    const summary = escapeIcsText(`${booking.who} (${booking.where})`);
+    const descParts = [
+      `Guest: ${booking.who}`,
+      `Platform: ${booking.where}`,
+      `Status: ${booking.status}`
+    ];
+    if (booking.notes) {
+      descParts.push(`Notes: ${booking.notes}`);
+    }
+    const description = escapeIcsText(descParts.join("\n"));
+    const icsStatus = booking.status === "pending" ? "TENTATIVE" : "CONFIRMED";
+    lines.push(
+      "BEGIN:VEVENT",
+      foldIcsLine(`UID:${uid}`),
+      `DTSTAMP:${nowStamp}`,
+      `DTSTART;VALUE=DATE:${isoDateToIcsDate(booking.when)}`,
+      `DTEND;VALUE=DATE:${isoDateToIcsDate(booking.untilWhen)}`,
+      foldIcsLine(`SUMMARY:${summary}`),
+      foldIcsLine(`DESCRIPTION:${description}`),
+      `STATUS:${icsStatus}`,
+      "TRANSP:OPAQUE",
+      "END:VEVENT"
+    );
+  }
+  lines.push("END:VCALENDAR", "");
+  return lines.join("\r\n");
+}
+function parseIcsDateValue(raw) {
+  const trimmed = raw.trim();
+  const match = /^(\d{4})(\d{2})(\d{2})/.exec(trimmed);
+  if (!match) return null;
+  const [, yyyy, mm, dd] = match;
+  const monthNum = Number(mm);
+  const dayNum = Number(dd);
+  if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) return null;
+  return `${yyyy}-${mm}-${dd}`;
+}
+function addDaysIso(isoDate, days) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const yyyy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+function parseIcsEvents(rawIcs) {
+  const unfolded = rawIcs.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n[ \t]/g, "");
+  const rawLines = unfolded.split("\n");
+  const events = [];
+  let inEvent = false;
+  let uid = "";
+  let summary = "";
+  let dtStart = "";
+  let dtEnd = "";
+  let status = "";
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (trimmed === "BEGIN:VEVENT") {
+      inEvent = true;
+      uid = "";
+      summary = "";
+      dtStart = "";
+      dtEnd = "";
+      status = "";
+      continue;
+    }
+    if (trimmed === "END:VEVENT") {
+      if (inEvent && dtStart) {
+        const checkIn = parseIcsDateValue(dtStart);
+        let checkOut = dtEnd ? parseIcsDateValue(dtEnd) : null;
+        if (checkIn) {
+          if (!checkOut || checkOut <= checkIn) {
+            checkOut = addDaysIso(checkIn, 1);
+          }
+          if (status.toUpperCase() !== "CANCELLED") {
+            events.push({
+              uid: uid || `${checkIn}_${checkOut}_${summary}`,
+              summary: unescapeIcsText(summary || "External Reservation"),
+              checkIn,
+              checkOut,
+              status: status || void 0
+            });
+          }
+        }
+      }
+      inEvent = false;
+      continue;
+    }
+    if (!inEvent) continue;
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx === -1) continue;
+    const rawKey = trimmed.slice(0, colonIdx).toUpperCase();
+    const keyName = rawKey.split(";")[0];
+    const value = trimmed.slice(colonIdx + 1);
+    if (keyName === "UID") uid = value.trim();
+    else if (keyName === "SUMMARY") summary = value;
+    else if (keyName === "DTSTART") dtStart = value;
+    else if (keyName === "DTEND") dtEnd = value;
+    else if (keyName === "STATUS") status = value.trim();
+  }
+  return events;
+}
 
 // src/conflictEngine.ts
 function checkBookingConflict(when, untilWhen, existingBookings, excludeId) {
@@ -56772,7 +57001,7 @@ router.post(
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const wednesdayNote = {
-        id: `wnote-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+        id: `wnote-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
         driverId: rawDriverId,
         driverName: authorDriverName,
         text: noteText,
@@ -56846,6 +57075,27 @@ router.patch(
     }
   }
 );
+router.get("/ical/unit-4224.ics", async (req, res, next) => {
+  try {
+    const providedToken = typeof req.query.token === "string" ? req.query.token.trim() : "";
+    const config = await getOrCreateUnitIcalConfig();
+    const expectedBuf = Buffer.from(config.exportToken, "utf8");
+    const providedBuf = Buffer.from(providedToken, "utf8");
+    const tokenValid = providedToken.length > 0 && expectedBuf.length === providedBuf.length && import_node_crypto3.default.timingSafeEqual(expectedBuf, providedBuf);
+    if (!tokenValid) {
+      res.status(401).type("text/plain").send("Unauthorized: invalid or missing iCal token.");
+      return;
+    }
+    const bookings = await getAllBookings();
+    const icsBody = generateBookingsIcs(bookings);
+    res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+    res.setHeader("Content-Disposition", 'inline; filename="ck-unit-4-224.ics"');
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.send(icsBody);
+  } catch (err) {
+    next(err);
+  }
+});
 router.use(requireAdmin);
 router.get("/platforms", (_req, res) => {
   res.json({ platforms: VALID_PLATFORMS });
@@ -56913,7 +57163,7 @@ router.post("/bookings", async (req, res, next) => {
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const newBooking = {
-      id: `bk-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+      id: `bk-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
       who: body.who.trim(),
       where: body.where,
       when: body.when.trim(),
@@ -57007,6 +57257,235 @@ router.delete("/bookings/:id", async (req, res, next) => {
     next(err);
   }
 });
+var VALID_ART_MODES = ["watermark", "full"];
+router.get("/unit/preferences", async (_req, res, next) => {
+  try {
+    const preferences = await getUnitPreferences();
+    res.json({ preferences });
+  } catch (err) {
+    next(err);
+  }
+});
+router.patch("/unit/preferences", async (req, res, next) => {
+  try {
+    const body = req.body;
+    const current = await getUnitPreferences();
+    let theme = current.theme;
+    if (body.theme !== void 0) {
+      if (typeof body.theme !== "string" || !body.theme.trim() || body.theme.length > 40) {
+        res.status(400).json({ error: "Invalid theme identifier." });
+        return;
+      }
+      theme = body.theme.trim();
+    }
+    let font = current.font;
+    if (body.font !== void 0) {
+      if (typeof body.font !== "string" || !body.font.trim() || body.font.length > 40) {
+        res.status(400).json({ error: "Invalid font identifier." });
+        return;
+      }
+      font = body.font.trim();
+    }
+    let artMode = current.artMode;
+    if (body.artMode !== void 0) {
+      if (!VALID_ART_MODES.includes(body.artMode)) {
+        res.status(400).json({ error: "Invalid artMode. Use watermark or full." });
+        return;
+      }
+      artMode = body.artMode;
+    }
+    let exportPromoText = current.exportPromoText;
+    if (body.exportPromoText !== void 0) {
+      if (typeof body.exportPromoText !== "string" || body.exportPromoText.length > 140) {
+        res.status(400).json({ error: "Export promo text must be 140 characters or fewer." });
+        return;
+      }
+      exportPromoText = body.exportPromoText.trim();
+    }
+    const preferences = await saveUnitPreferences(
+      { theme, font, artMode, exportPromoText },
+      (/* @__PURE__ */ new Date()).toISOString()
+    );
+    res.json({ success: true, preferences });
+  } catch (err) {
+    next(err);
+  }
+});
+router.get("/ical/config", async (_req, res, next) => {
+  try {
+    const config = await getOrCreateUnitIcalConfig();
+    res.json({ config });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post("/ical/feeds", async (req, res, next) => {
+  try {
+    const body = req.body;
+    const platform = body.platform;
+    if (!VALID_PLATFORMS.includes(platform)) {
+      res.status(400).json({ error: "Select a valid platform for this iCal feed." });
+      return;
+    }
+    const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: "Enter a valid http:// or https:// iCal (.ics) URL." });
+      return;
+    }
+    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+      res.status(400).json({ error: "Only http:// and https:// iCal URLs are supported." });
+      return;
+    }
+    const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : `${platform} Calendar`;
+    const existing = await getOrCreateUnitIcalConfig();
+    if (existing.feeds.some((f) => f.url === rawUrl)) {
+      res.status(409).json({ error: "This iCal feed URL is already connected." });
+      return;
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const feed = {
+      id: `ical-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      platform,
+      label,
+      url: rawUrl,
+      createdAt: now
+    };
+    const config = await addUnitIcalFeed(feed, now);
+    res.status(201).json({ success: true, feed, config });
+  } catch (err) {
+    next(err);
+  }
+});
+router.delete("/ical/feeds/:id", async (req, res, next) => {
+  try {
+    const feedId = req.params.id;
+    const result = await removeUnitIcalFeed(feedId, (/* @__PURE__ */ new Date()).toISOString());
+    if (!result.removed) {
+      res.status(404).json({ error: "iCal feed not found." });
+      return;
+    }
+    res.json({ success: true, config: result.config });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post("/ical/sync", async (_req, res, next) => {
+  try {
+    const config = await getOrCreateUnitIcalConfig();
+    if (config.feeds.length === 0) {
+      res.json({
+        success: true,
+        imported: 0,
+        skipped: 0,
+        conflicts: 0,
+        errors: [],
+        config
+      });
+      return;
+    }
+    const bookings = await getAllBookings();
+    const existingUids = new Set(
+      bookings.map((b) => b.externalUid).filter((uid) => Boolean(uid))
+    );
+    const todayIso = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    let totalImported = 0;
+    let totalSkipped = 0;
+    let totalConflicts = 0;
+    const errors = [];
+    const updatedFeeds = [];
+    const syncTimestamp = (/* @__PURE__ */ new Date()).toISOString();
+    for (const feed of config.feeds) {
+      let feedImported = 0;
+      let feedSkipped = 0;
+      let feedError = null;
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 1e4);
+        let response;
+        try {
+          response = await fetch(feed.url, {
+            signal: controller.signal,
+            headers: { Accept: "text/calendar, text/plain, */*" }
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        }
+        const rawIcs = await response.text();
+        if (!rawIcs.includes("BEGIN:VCALENDAR")) {
+          throw new Error("Response is not a valid iCalendar (.ics) file.");
+        }
+        const events = parseIcsEvents(rawIcs);
+        for (const ev of events) {
+          if (ev.checkOut <= todayIso) {
+            feedSkipped += 1;
+            continue;
+          }
+          const scopedUid = `${feed.id}::${ev.uid}`;
+          if (existingUids.has(scopedUid) || existingUids.has(ev.uid)) {
+            feedSkipped += 1;
+            continue;
+          }
+          const conflict = checkBookingConflict(ev.checkIn, ev.checkOut, bookings);
+          if (conflict.hasConflict) {
+            totalConflicts += 1;
+            feedSkipped += 1;
+            continue;
+          }
+          const guestLabel = ev.summary && !/^(reserved|not available|blocked|unavailable)$/i.test(ev.summary) ? ev.summary.slice(0, 80) : `${feed.platform} Guest (iCal)`;
+          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+          const newBooking = {
+            id: `bk-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+            who: guestLabel,
+            where: feed.platform,
+            when: ev.checkIn,
+            untilWhen: ev.checkOut,
+            status: "confirmed",
+            amount: 0,
+            dp: 0,
+            notes: `Imported from ${feed.label} iCal`,
+            externalUid: scopedUid,
+            externalFeedId: feed.id,
+            createdAt: nowIso,
+            updatedAt: nowIso
+          };
+          await insertBooking(newBooking);
+          bookings.push(newBooking);
+          existingUids.add(scopedUid);
+          feedImported += 1;
+        }
+      } catch (err) {
+        feedError = err instanceof Error ? err.message : "Failed to fetch iCal feed.";
+        errors.push(`${feed.label}: ${feedError}`);
+      }
+      totalImported += feedImported;
+      totalSkipped += feedSkipped;
+      updatedFeeds.push({
+        ...feed,
+        lastSyncedAt: syncTimestamp,
+        lastImportedCount: feedImported,
+        lastSkippedCount: feedSkipped,
+        lastError: feedError
+      });
+    }
+    const updatedConfig = await updateUnitIcalFeeds(updatedFeeds, syncTimestamp);
+    res.json({
+      success: true,
+      imported: totalImported,
+      skipped: totalSkipped,
+      conflicts: totalConflicts,
+      errors,
+      config: updatedConfig
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 function roundCurrency2(amount) {
   return Math.round(amount * 100) / 100;
 }
@@ -57094,7 +57573,7 @@ router.post("/taxi/drivers", async (req, res, next) => {
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const driver = {
-      id: `drv-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+      id: `drv-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
       name: trimmedName,
       initialCashbond: roundCurrency2(rawInitial),
       cashbondCap: parsedCap,
@@ -57187,7 +57666,7 @@ router.post(
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const deduction = {
-        id: `ded-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+        id: `ded-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
         date: body.date,
         amount: roundCurrency2(amount),
         reason,
@@ -57348,7 +57827,7 @@ router.post("/taxi/expenses", async (req, res, next) => {
       return;
     }
     const expense = {
-      id: `exp-${Date.now()}-${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+      id: `exp-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
       date: body.date,
       category: body.category,
       amount: roundCurrency2(amount),

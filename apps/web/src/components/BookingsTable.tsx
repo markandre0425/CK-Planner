@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
-import { Search, Trash2, Check, AlertTriangle, X, FileText } from 'lucide-react';
+import { Search, Trash2, Check, AlertTriangle, X, FileText, Pencil } from 'lucide-react';
 import { BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
 import { PlatformIcon } from './PlatformIcon.js';
@@ -16,6 +16,7 @@ interface BookingsTableProps {
   initialStatusFilter?: string;
   isLight?: boolean;
   onBookingsChanged: () => void;
+  onEditBooking?: (booking: BookingRecord) => void;
   onOpenGenerator?: (booking: BookingRecord) => void;
   onUnauthorized?: () => void;
 }
@@ -38,6 +39,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   initialStatusFilter = 'all',
   isLight = false,
   onBookingsChanged,
+  onEditBooking,
   onOpenGenerator,
   onUnauthorized,
 }) => {
@@ -353,6 +355,17 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                           </div>
                         ) : (
                           <>
+                            {onEditBooking && (
+                              <button
+                                type="button"
+                                onClick={() => onEditBooking(bookingEntry)}
+                                className="p-2 rounded-lg text-[var(--unit-muted)] hover:text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors inline-flex items-center"
+                                aria-label={`Edit reservation for ${bookingEntry.who}`}
+                                title="Edit reservation"
+                              >
+                                <Pencil className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            )}
                             {onOpenGenerator ? (
                               <button
                                 type="button"

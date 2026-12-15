@@ -12,6 +12,7 @@ import {
   hexToRgba,
   UnitThemeConfig,
 } from './calendarThemes.js';
+import { getCalendarFontByClass } from './calendarFonts.js';
 
 export type CalendarExportFormat = 'story' | 'card';
 
@@ -34,10 +35,12 @@ export interface ExportCalendarOptions {
   displayMonth: Date;
   bookings: BookingRecord[];
   activeTheme: UnitThemeConfig;
+  fontClass?: string;
   artMode: CalendarArtMode;
   bannerUrl: string | null;
   footerLockupUrl: string;
   formatType: CalendarExportFormat;
+  promoText?: string;
 }
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -57,20 +60,9 @@ function loadHtmlImage(sourceUrl: string): Promise<HTMLImageElement | null> {
 }
 
 function getDisplayFont(fontClass: string, pixelSize: number): string {
-  switch (fontClass) {
-    case 'ff-cormorant':
-      return `600 ${pixelSize}px "Cormorant Garamond", Georgia, serif`;
-    case 'ff-playfair':
-      return `600 ${pixelSize}px "Playfair Display", Georgia, serif`;
-    case 'ff-fraunces':
-      return `600 ${pixelSize}px "Fraunces", Georgia, serif`;
-    case 'ff-dmserif':
-      return `400 ${pixelSize}px "DM Serif Display", Georgia, serif`;
-    case 'ff-caveat':
-      return `600 ${Math.round(pixelSize * 1.12)}px "Caveat", cursive`;
-    default:
-      return `600 ${pixelSize}px ${SANS_FONT_STACK}`;
-  }
+  const fontConfig = getCalendarFontByClass(fontClass);
+  const scaledSize = Math.round(pixelSize * fontConfig.canvasScale);
+  return `${fontConfig.canvasWeight} ${scaledSize}px ${fontConfig.canvasFamily}`;
 }
 
 function getUiFont(fontWeight: number, pixelSize: number): string {
@@ -302,6 +294,7 @@ function drawHeaderBanner(
   bannerWidth: number,
   bannerHeight: number,
   activeTheme: UnitThemeConfig,
+  fontClass: string,
   bannerImage: HTMLImageElement | null,
   monthLabel: string,
   availabilitySummary: string,
@@ -362,7 +355,7 @@ function drawHeaderBanner(
 
   const contentLeft = bannerX + 36;
   const titleY = bannerY + bannerHeight - 102;
-  canvasContext.font = getDisplayFont(activeTheme.fontClass, titleFontSize);
+  canvasContext.font = getDisplayFont(fontClass, titleFontSize);
   canvasContext.fillStyle = themePalette.pageFg;
   canvasContext.textBaseline = 'top';
   canvasContext.textAlign = 'left';
@@ -654,11 +647,15 @@ export async function exportUnitCalendarPng(
     displayMonth,
     bookings,
     activeTheme,
+    fontClass,
     artMode,
     bannerUrl,
     footerLockupUrl,
     formatType,
+    promoText,
   } = options;
+  const resolvedFontClass = fontClass || activeTheme.fontClass;
+  const trimmedPromoText = promoText?.trim() || '';
 
   const monthStart = startOfMonth(displayMonth);
   const monthEnd = endOfMonth(displayMonth);
@@ -693,7 +690,7 @@ export async function exportUnitCalendarPng(
   await Promise.all([
     document.fonts?.ready ?? Promise.resolve(),
     document.fonts
-      ?.load(getDisplayFont(activeTheme.fontClass, 56), monthLabel)
+      ?.load(getDisplayFont(resolvedFontClass, 56), monthLabel)
       .catch(() => []),
   ]);
 
@@ -757,6 +754,7 @@ export async function exportUnitCalendarPng(
       cardWidth,
       bannerHeight,
       activeTheme,
+      resolvedFontClass,
       bannerImage,
       monthLabel,
       availabilitySummary,
@@ -815,7 +813,8 @@ export async function exportUnitCalendarPng(
 
     // Story footer with horizontal brand lockup safely above FB Story bottom UI
     if (footerLockupImage) {
-      const lockupHeight = 88;
+      const lockupHeight = trimmedPromoText ? 76 : 88;
+      const lockupY = trimmedPromoText ? 1624 : 1638;
       const lockupAspect =
         (footerLockupImage.naturalWidth || 858) /
         (footerLockupImage.naturalHeight || 256);
@@ -823,10 +822,36 @@ export async function exportUnitCalendarPng(
       canvasContext.drawImage(
         footerLockupImage,
         Math.round((canvasWidth - lockupWidth) / 2),
-        1638,
+        lockupY,
         lockupWidth,
         lockupHeight
       );
+    }
+
+    if (trimmedPromoText) {
+      canvasContext.save();
+      canvasContext.font = getUiFont(600, 20);
+      const fittedPromo = truncateTextToWidth(
+        canvasContext,
+        trimmedPromoText,
+        canvasWidth - 160
+      );
+      const textWidth = canvasContext.measureText(fittedPromo).width;
+      const pillWidth = Math.min(canvasWidth - 96, Math.round(textWidth + 44));
+      const pillHeight = 42;
+      const pillX = Math.round((canvasWidth - pillWidth) / 2);
+      const pillY = 1712;
+      traceRoundedRect(canvasContext, pillX, pillY, pillWidth, pillHeight, 21);
+      canvasContext.fillStyle = themePalette.accentSoft;
+      canvasContext.fill();
+      canvasContext.lineWidth = 1.5;
+      canvasContext.strokeStyle = hexToRgba(themePalette.accent, 0.4);
+      canvasContext.stroke();
+      canvasContext.fillStyle = themePalette.accentText;
+      canvasContext.textBaseline = 'middle';
+      canvasContext.textAlign = 'center';
+      canvasContext.fillText(fittedPromo, canvasWidth / 2, pillY + pillHeight / 2 + 0.5);
+      canvasContext.restore();
     }
 
     canvasContext.font = getUiFont(500, 21);
@@ -836,7 +861,7 @@ export async function exportUnitCalendarPng(
     canvasContext.fillText(
       'Message us to check rates & reserve  ·  Public Availability Calendar',
       canvasWidth / 2,
-      1758
+      trimmedPromoText ? 1784 : 1758
     );
   } else {
     const canvasWidth = 1600;
@@ -890,6 +915,7 @@ export async function exportUnitCalendarPng(
       cardWidth,
       bannerHeight,
       activeTheme,
+      resolvedFontClass,
       bannerImage,
       monthLabel,
       availabilitySummary,
@@ -956,6 +982,33 @@ export async function exportUnitCalendarPng(
         lockupWidth,
         lockupHeight
       );
+    }
+
+    if (trimmedPromoText) {
+      canvasContext.save();
+      canvasContext.font = getUiFont(600, 16);
+      const maxPillTextWidth = 560;
+      const fittedPromo = truncateTextToWidth(
+        canvasContext,
+        trimmedPromoText,
+        maxPillTextWidth
+      );
+      const textWidth = canvasContext.measureText(fittedPromo).width;
+      const pillWidth = Math.round(textWidth + 36);
+      const pillHeight = 36;
+      const pillX = Math.round(cardX + (cardWidth - pillWidth) / 2);
+      const pillY = footerY + Math.round((footerHeight - pillHeight) / 2);
+      traceRoundedRect(canvasContext, pillX, pillY, pillWidth, pillHeight, 18);
+      canvasContext.fillStyle = themePalette.accentSoft;
+      canvasContext.fill();
+      canvasContext.lineWidth = 1.5;
+      canvasContext.strokeStyle = hexToRgba(themePalette.accent, 0.4);
+      canvasContext.stroke();
+      canvasContext.fillStyle = themePalette.accentText;
+      canvasContext.textBaseline = 'middle';
+      canvasContext.textAlign = 'center';
+      canvasContext.fillText(fittedPromo, pillX + pillWidth / 2, pillY + pillHeight / 2 + 0.5);
+      canvasContext.restore();
     }
 
     canvasContext.font = getUiFont(600, 16);

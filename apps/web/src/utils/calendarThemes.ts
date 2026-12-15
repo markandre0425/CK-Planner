@@ -808,24 +808,105 @@ export async function loadThemeBannerUrl(
   }
 }
 
-// shortcut: movable PH holidays & Panagbenga cover 2026-2027, extend for 2028+
-const PH_MOVABLE_EVENTS: Record<string, PhCalendarEvent> = {
+// Explicit special proclamations or overrides by exact YYYY-MM-DD date
+const PH_SPECIAL_OVERRIDES: Record<string, PhCalendarEvent> = {
   '2026-01-02': { label: 'Special Holiday', isHoliday: true },
-  '2026-02-17': { label: 'Chinese New Year', isHoliday: true },
-  '2026-02-28': { label: 'Panagbenga', isHoliday: false },
-  '2026-03-01': { label: 'Panagbenga Float', isHoliday: false },
-  '2026-04-02': { label: 'Maundy Thu', isHoliday: true },
-  '2026-04-03': { label: 'Good Friday', isHoliday: true },
-  '2026-04-04': { label: 'Black Saturday', isHoliday: true },
-  '2026-08-31': { label: "Nat'l Heroes", isHoliday: true },
-  '2027-02-06': { label: 'Chinese New Year', isHoliday: true },
-  '2027-02-27': { label: 'Panagbenga', isHoliday: false },
-  '2027-02-28': { label: 'Panagbenga Float', isHoliday: false },
-  '2027-03-25': { label: 'Maundy Thu', isHoliday: true },
-  '2027-03-26': { label: 'Good Friday', isHoliday: true },
-  '2027-03-27': { label: 'Black Saturday', isHoliday: true },
-  '2027-08-30': { label: "Nat'l Heroes", isHoliday: true },
 };
+
+// Chinese New Year dates (Gregorian) from 2024 through 2040
+const CHINESE_NEW_YEAR_BY_YEAR: Record<number, string> = {
+  2024: '2024-02-10',
+  2025: '2025-01-29',
+  2026: '2026-02-17',
+  2027: '2027-02-06',
+  2028: '2028-01-26',
+  2029: '2029-02-13',
+  2030: '2030-02-03',
+  2031: '2031-01-23',
+  2032: '2032-02-11',
+  2033: '2033-01-31',
+  2034: '2034-02-19',
+  2035: '2035-02-08',
+  2036: '2036-01-28',
+  2037: '2037-02-15',
+  2038: '2038-02-04',
+  2039: '2039-01-24',
+  2040: '2040-02-12',
+};
+
+function formatUtcIso(date: Date): string {
+  const yearStr = date.getUTCFullYear();
+  const monthStr = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const dayStr = String(date.getUTCDate()).padStart(2, '0');
+  return `${yearStr}-${monthStr}-${dayStr}`;
+}
+
+function addUtcDays(date: Date, days: number): Date {
+  const next = new Date(date.getTime());
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+}
+
+// Anonymous Gregorian algorithm (Meeus/Jones/Butcher) for Easter Sunday
+function computeEasterSundayUtc(year: number): Date {
+  const goldenYear = year % 19;
+  const century = Math.floor(year / 100);
+  const yearOfCentury = year % 100;
+  const leapCentury = Math.floor(century / 4);
+  const centuryRem = century % 4;
+  const lunarCorrection = Math.floor((century + 8) / 25);
+  const adjustedCentury = Math.floor((century - lunarCorrection + 1) / 3);
+  const epact = (19 * goldenYear + century - leapCentury - adjustedCentury + 15) % 30;
+  const leapYearOfCentury = Math.floor(yearOfCentury / 4);
+  const yearRem = yearOfCentury % 4;
+  const weekdayOffset =
+    (32 + 2 * centuryRem + 2 * leapYearOfCentury - epact - yearRem) % 7;
+  const correctionFactor = Math.floor(
+    (goldenYear + 11 * epact + 22 * weekdayOffset) / 451
+  );
+  const month = Math.floor(
+    (epact + weekdayOffset - 7 * correctionFactor + 114) / 31
+  );
+  const day = ((epact + weekdayOffset - 7 * correctionFactor + 114) % 31) + 1;
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+const movableEventsByYearCache = new Map<number, Record<string, PhCalendarEvent>>();
+
+function getMovableEventsForYear(year: number): Record<string, PhCalendarEvent> {
+  const cached = movableEventsByYearCache.get(year);
+  if (cached) return cached;
+
+  const events: Record<string, PhCalendarEvent> = {};
+
+  const cnyIso = CHINESE_NEW_YEAR_BY_YEAR[year];
+  if (cnyIso) {
+    events[cnyIso] = { label: 'Chinese New Year', isHoliday: true };
+  }
+
+  // Panagbenga Grand Street Dancing (last Saturday of February) & Float Parade (following Sunday)
+  const febLast = new Date(Date.UTC(year, 2, 0));
+  const offsetToSat = (febLast.getUTCDay() - 6 + 7) % 7;
+  const panagbengaSat = addUtcDays(febLast, -offsetToSat);
+  const panagbengaSun = addUtcDays(panagbengaSat, 1);
+  events[formatUtcIso(panagbengaSat)] = { label: 'Panagbenga', isHoliday: false };
+  events[formatUtcIso(panagbengaSun)] = { label: 'Panagbenga Float', isHoliday: false };
+
+  // Holy Week (Maundy Thursday, Good Friday, Black Saturday)
+  const easter = computeEasterSundayUtc(year);
+  events[formatUtcIso(addUtcDays(easter, -3))] = { label: 'Maundy Thu', isHoliday: true };
+  events[formatUtcIso(addUtcDays(easter, -2))] = { label: 'Good Friday', isHoliday: true };
+  events[formatUtcIso(addUtcDays(easter, -1))] = { label: 'Black Saturday', isHoliday: true };
+
+  // National Heroes' Day (last Monday of August)
+  const augLast = new Date(Date.UTC(year, 7, 31));
+  const offsetToMon = (augLast.getUTCDay() - 1 + 7) % 7;
+  const heroesDay = addUtcDays(augLast, -offsetToMon);
+  events[formatUtcIso(heroesDay)] = { label: "Nat'l Heroes", isHoliday: true };
+
+  movableEventsByYearCache.set(year, events);
+  return events;
+}
 
 const PH_FIXED_EVENTS: Record<string, PhCalendarEvent> = {
   '01-01': { label: 'New Year', isHoliday: true },
@@ -847,7 +928,15 @@ const PH_FIXED_EVENTS: Record<string, PhCalendarEvent> = {
 };
 
 export function getPhCalendarEvent(dayIso: string): PhCalendarEvent | null {
-  return PH_MOVABLE_EVENTS[dayIso] || PH_FIXED_EVENTS[dayIso.slice(5)] || null;
+  if (PH_SPECIAL_OVERRIDES[dayIso]) {
+    return PH_SPECIAL_OVERRIDES[dayIso];
+  }
+  const year = Number(dayIso.slice(0, 4));
+  if (Number.isInteger(year) && year >= 2000 && year <= 2100) {
+    const movable = getMovableEventsForYear(year)[dayIso];
+    if (movable) return movable;
+  }
+  return PH_FIXED_EVENTS[dayIso.slice(5)] || null;
 }
 
 const STORAGE_KEY = 'ck_unit_calendar_theme';

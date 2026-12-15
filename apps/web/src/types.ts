@@ -33,6 +33,61 @@ export interface CreateBookingPayload {
   notes?: string;
 }
 
+export interface UpdateBookingPayload {
+  who?: string;
+  where?: BookingPlatform;
+  when?: string;
+  untilWhen?: string;
+  status?: BookingStatus;
+  amount?: number;
+  dp?: number;
+  notes?: string;
+}
+
+export type UnitArtMode = 'watermark' | 'full';
+
+export interface UnitPreferences {
+  theme: string;
+  font: string;
+  artMode: UnitArtMode;
+  exportPromoText: string;
+  updatedAt?: string;
+}
+
+export interface UpdateUnitPreferencesPayload {
+  theme?: string;
+  font?: string;
+  artMode?: UnitArtMode;
+  exportPromoText?: string;
+}
+
+export interface IcalFeed {
+  id: string;
+  platform: BookingPlatform;
+  label: string;
+  url: string;
+  createdAt: string;
+  lastSyncedAt?: string;
+  lastImportedCount?: number;
+  lastSkippedCount?: number;
+  lastError?: string | null;
+}
+
+export interface UnitIcalConfig {
+  exportToken: string;
+  feeds: IcalFeed[];
+  updatedAt?: string;
+}
+
+export interface IcalSyncResponse {
+  success: boolean;
+  imported: number;
+  skipped: number;
+  conflicts: number;
+  errors: string[];
+  config: UnitIcalConfig;
+}
+
 export interface AvailabilityCheckResponse {
   available: boolean;
   conflict?: {

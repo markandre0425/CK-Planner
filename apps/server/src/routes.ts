@@ -7,6 +7,7 @@ import {
   CreateTaxiDeductionInput,
   CreateTaxiDriverInput,
   CreateTaxiExpenseInput,
+  IcalFeed,
   TaxiDayEntry,
   TaxiDeduction,
   TaxiDeductionType,
@@ -14,8 +15,10 @@ import {
   TaxiExpense,
   TaxiExpenseCategory,
   TaxiWednesdayNote,
+  UnitArtMode,
   UpdateBookingInput,
   UpdateTaxiSettingsInput,
+  UpdateUnitPreferencesInput,
   UpsertTaxiDayInput,
 } from './types.js';
 import {
@@ -43,7 +46,14 @@ import {
   deleteTaxiExpense,
   getTaxiSettings,
   saveTaxiSettings,
+  getUnitPreferences,
+  saveUnitPreferences,
+  getOrCreateUnitIcalConfig,
+  addUnitIcalFeed,
+  removeUnitIcalFeed,
+  updateUnitIcalFeeds,
 } from './db.js';
+import { generateBookingsIcs, parseIcsEvents } from './icalUtils.js';
 import { checkBookingConflict } from './conflictEngine.js';
 import {
   buildPublicTaxiState,
@@ -269,6 +279,35 @@ router.patch(
   }
 );
 
+// GET /api/ical/unit-4224.ics?token=... (public token-gated iCal feed for Airbnb/Agoda/Google Calendar)
+router.get('/ical/unit-4224.ics', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const providedToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    const config = await getOrCreateUnitIcalConfig();
+
+    const expectedBuf = Buffer.from(config.exportToken, 'utf8');
+    const providedBuf = Buffer.from(providedToken, 'utf8');
+    const tokenValid =
+      providedToken.length > 0 &&
+      expectedBuf.length === providedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, providedBuf);
+
+    if (!tokenValid) {
+      res.status(401).type('text/plain').send('Unauthorized: invalid or missing iCal token.');
+      return;
+    }
+
+    const bookings = await getAllBookings();
+    const icsBody = generateBookingsIcs(bookings);
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="ck-unit-4-224.ics"');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.send(icsBody);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.use(requireAdmin);
 
 // GET /api/platforms
@@ -464,6 +503,278 @@ router.delete('/bookings/:id', async (req: Request, res: Response, next: NextFun
     }
 
     res.json({ success: true, message: `Booking ${id} deleted.` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const VALID_ART_MODES: UnitArtMode[] = ['watermark', 'full'];
+
+// GET /api/unit/preferences
+router.get('/unit/preferences', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const preferences = await getUnitPreferences();
+    res.json({ preferences });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/unit/preferences
+router.patch('/unit/preferences', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const body = req.body as UpdateUnitPreferencesInput;
+    const current = await getUnitPreferences();
+
+    let theme = current.theme;
+    if (body.theme !== undefined) {
+      if (typeof body.theme !== 'string' || !body.theme.trim() || body.theme.length > 40) {
+        res.status(400).json({ error: 'Invalid theme identifier.' });
+        return;
+      }
+      theme = body.theme.trim();
+    }
+
+    let font = current.font;
+    if (body.font !== undefined) {
+      if (typeof body.font !== 'string' || !body.font.trim() || body.font.length > 40) {
+        res.status(400).json({ error: 'Invalid font identifier.' });
+        return;
+      }
+      font = body.font.trim();
+    }
+
+    let artMode: UnitArtMode = current.artMode;
+    if (body.artMode !== undefined) {
+      if (!VALID_ART_MODES.includes(body.artMode)) {
+        res.status(400).json({ error: 'Invalid artMode. Use watermark or full.' });
+        return;
+      }
+      artMode = body.artMode;
+    }
+
+    let exportPromoText = current.exportPromoText;
+    if (body.exportPromoText !== undefined) {
+      if (typeof body.exportPromoText !== 'string' || body.exportPromoText.length > 140) {
+        res.status(400).json({ error: 'Export promo text must be 140 characters or fewer.' });
+        return;
+      }
+      exportPromoText = body.exportPromoText.trim();
+    }
+
+    const preferences = await saveUnitPreferences(
+      { theme, font, artMode, exportPromoText },
+      new Date().toISOString()
+    );
+    res.json({ success: true, preferences });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/ical/config
+router.get('/ical/config', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const config = await getOrCreateUnitIcalConfig();
+    res.json({ config });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/ical/feeds
+router.post('/ical/feeds', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const body = req.body as { platform?: unknown; label?: unknown; url?: unknown };
+    const platform = body.platform as BookingPlatform;
+    if (!VALID_PLATFORMS.includes(platform)) {
+      res.status(400).json({ error: 'Select a valid platform for this iCal feed.' });
+      return;
+    }
+
+    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'Enter a valid http:// or https:// iCal (.ics) URL.' });
+      return;
+    }
+    if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+      res.status(400).json({ error: 'Only http:// and https:// iCal URLs are supported.' });
+      return;
+    }
+
+    const label =
+      typeof body.label === 'string' && body.label.trim()
+        ? body.label.trim().slice(0, 80)
+        : `${platform} Calendar`;
+
+    const existing = await getOrCreateUnitIcalConfig();
+    if (existing.feeds.some((f) => f.url === rawUrl)) {
+      res.status(409).json({ error: 'This iCal feed URL is already connected.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const feed: IcalFeed = {
+      id: `ical-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      platform,
+      label,
+      url: rawUrl,
+      createdAt: now,
+    };
+
+    const config = await addUnitIcalFeed(feed, now);
+    res.status(201).json({ success: true, feed, config });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/ical/feeds/:id
+router.delete('/ical/feeds/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const feedId = req.params.id as string;
+    const result = await removeUnitIcalFeed(feedId, new Date().toISOString());
+    if (!result.removed) {
+      res.status(404).json({ error: 'iCal feed not found.' });
+      return;
+    }
+    res.json({ success: true, config: result.config });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/ical/sync
+router.post('/ical/sync', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const config = await getOrCreateUnitIcalConfig();
+    if (config.feeds.length === 0) {
+      res.json({
+        success: true,
+        imported: 0,
+        skipped: 0,
+        conflicts: 0,
+        errors: [],
+        config,
+      });
+      return;
+    }
+
+    const bookings = await getAllBookings();
+    const existingUids = new Set(
+      bookings.map((b) => b.externalUid).filter((uid): uid is string => Boolean(uid))
+    );
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    let totalImported = 0;
+    let totalSkipped = 0;
+    let totalConflicts = 0;
+    const errors: string[] = [];
+    const updatedFeeds: IcalFeed[] = [];
+    const syncTimestamp = new Date().toISOString();
+
+    for (const feed of config.feeds) {
+      let feedImported = 0;
+      let feedSkipped = 0;
+      let feedError: string | null = null;
+
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        let response: globalThis.Response;
+        try {
+          response = await fetch(feed.url, {
+            signal: controller.signal,
+            headers: { Accept: 'text/calendar, text/plain, */*' },
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        }
+
+        const rawIcs = await response.text();
+        if (!rawIcs.includes('BEGIN:VCALENDAR')) {
+          throw new Error('Response is not a valid iCalendar (.ics) file.');
+        }
+
+        const events = parseIcsEvents(rawIcs);
+        for (const ev of events) {
+          if (ev.checkOut <= todayIso) {
+            feedSkipped += 1;
+            continue;
+          }
+
+          const scopedUid = `${feed.id}::${ev.uid}`;
+          if (existingUids.has(scopedUid) || existingUids.has(ev.uid)) {
+            feedSkipped += 1;
+            continue;
+          }
+
+          const conflict = checkBookingConflict(ev.checkIn, ev.checkOut, bookings);
+          if (conflict.hasConflict) {
+            totalConflicts += 1;
+            feedSkipped += 1;
+            continue;
+          }
+
+          const guestLabel =
+            ev.summary && !/^(reserved|not available|blocked|unavailable)$/i.test(ev.summary)
+              ? ev.summary.slice(0, 80)
+              : `${feed.platform} Guest (iCal)`;
+
+          const nowIso = new Date().toISOString();
+          const newBooking: Booking = {
+            id: `bk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+            who: guestLabel,
+            where: feed.platform,
+            when: ev.checkIn,
+            untilWhen: ev.checkOut,
+            status: 'confirmed',
+            amount: 0,
+            dp: 0,
+            notes: `Imported from ${feed.label} iCal`,
+            externalUid: scopedUid,
+            externalFeedId: feed.id,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+          await insertBooking(newBooking);
+          bookings.push(newBooking);
+          existingUids.add(scopedUid);
+          feedImported += 1;
+        }
+      } catch (err) {
+        feedError = err instanceof Error ? err.message : 'Failed to fetch iCal feed.';
+        errors.push(`${feed.label}: ${feedError}`);
+      }
+
+      totalImported += feedImported;
+      totalSkipped += feedSkipped;
+      updatedFeeds.push({
+        ...feed,
+        lastSyncedAt: syncTimestamp,
+        lastImportedCount: feedImported,
+        lastSkippedCount: feedSkipped,
+        lastError: feedError,
+      });
+    }
+
+    const updatedConfig = await updateUnitIcalFeeds(updatedFeeds, syncTimestamp);
+    res.json({
+      success: true,
+      imported: totalImported,
+      skipped: totalSkipped,
+      conflicts: totalConflicts,
+      errors,
+      config: updatedConfig,
+    });
   } catch (err) {
     next(err);
   }

@@ -8,7 +8,7 @@ import {
   startOfMonth,
   subMonths,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Pencil, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Pencil, Plus, X } from 'lucide-react';
 import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
 import {
   fetchPublicTaxiState,
@@ -27,6 +27,7 @@ import { TaxiDriverDropdown } from './TaxiDriverDropdown.js';
 import { TaxiDayModal } from './TaxiDayModal.js';
 import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
 import { getDriverColor } from '../utils/taxiDriverColors.js';
+import { downloadTaxiMonthlyCsv } from '../utils/exportTaxiCsv.js';
 
 interface TaxiPlannerProps {
   readOnly?: boolean;
@@ -376,6 +377,20 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                   </button>
                 </div>
               ))}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTaxiMonthlyCsv({ displayMonth, days, expenses })
+                  }
+                  title={`Export ${format(displayMonth, 'MMMM yyyy')} taxi report as CSV`}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 hover:text-zinc-50 transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                  <span>Export CSV</span>
+                </button>
+              )}
 
               <TaxiDriverDropdown
                 readOnly={readOnly}
