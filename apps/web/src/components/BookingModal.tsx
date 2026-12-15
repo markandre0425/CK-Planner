@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { addDays, format, parseISO } from 'date-fns';
 import { X, AlertTriangle, CheckCircle } from 'lucide-react';
 import {
@@ -14,12 +14,15 @@ import {
   UnauthorizedError,
 } from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
+import { calculateSuggestedStayRate } from '../utils/stayRates.js';
 import { PlatformIcon } from './PlatformIcon.js';
 
 interface BookingModalProps {
   isOpen: boolean;
   initialCheckIn?: string;
   editingBooking?: BookingRecord | null;
+  weekdayRate?: number;
+  weekendRate?: number;
   onCloseModal: () => void;
   onBookingCreated: () => void;
   onUnauthorized?: () => void;
@@ -38,6 +41,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   isOpen,
   initialCheckIn,
   editingBooking = null,
+  weekdayRate = 1500,
+  weekendRate = 1800,
   onCloseModal,
   onBookingCreated,
   onUnauthorized,
@@ -51,6 +56,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [amountInput, setAmountInput] = useState('');
   const [dpInput, setDpInput] = useState('');
   const [notes, setNotes] = useState('');
+  const hasManualAmountEditRef = useRef(false);
 
   const [isCheckingConflict, setIsCheckingConflict] = useState(false);
   const [conflictErrorMessage, setConflictErrorMessage] = useState<string | null>(null);
@@ -58,10 +64,16 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
 
+  const suggestedStay = useMemo(
+    () => calculateSuggestedStayRate(checkInDate, checkOutDate, weekdayRate, weekendRate),
+    [checkInDate, checkOutDate, weekdayRate, weekendRate]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     setGeneralError(null);
     if (editingBooking) {
+      hasManualAmountEditRef.current = true;
       setGuestName(editingBooking.who);
       setPlatform(editingBooking.where);
       setStatus(editingBooking.status);
@@ -72,6 +84,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setNotes(editingBooking.notes || '');
       return;
     }
+    hasManualAmountEditRef.current = false;
     setGuestName('');
     setPlatform('Facebook');
     setStatus('confirmed');
@@ -90,6 +103,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setCheckOutDate('');
     }
   }, [isOpen, initialCheckIn, editingBooking]);
+
+  useEffect(() => {
+    if (!isOpen || isEditing || hasManualAmountEditRef.current) return;
+    if (suggestedStay) {
+      setAmountInput(String(suggestedStay.totalAmount));
+    }
+  }, [isOpen, isEditing, suggestedStay]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -447,22 +467,50 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           {/* Amount & Downpayment */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="min-w-0">
-              <label
-                htmlFor="booking-amount"
-                className="block text-xs font-medium text-zinc-300 mb-1.5"
-              >
-                Total Rate (₱)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label
+                  htmlFor="booking-amount"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Total Rate (₱)
+                </label>
+                {suggestedStay && Number(amountInput) !== suggestedStay.totalAmount && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hasManualAmountEditRef.current = false;
+                      setAmountInput(String(suggestedStay.totalAmount));
+                    }}
+                    className="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 transition-colors"
+                  >
+                    Use ₱{suggestedStay.totalAmount.toLocaleString()}
+                  </button>
+                )}
+              </div>
               <input
                 id="booking-amount"
                 type="number"
                 min="0"
                 step="any"
-                placeholder="e.g., 3600"
+                placeholder={suggestedStay ? String(suggestedStay.totalAmount) : 'e.g., 3600'}
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(changeEvent) => {
+                  hasManualAmountEditRef.current = true;
+                  setAmountInput(changeEvent.target.value);
+                }}
                 className="min-w-0 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 text-sm tabular-nums"
               />
+              {suggestedStay && (
+                <p className="mt-1 text-[11px] text-zinc-400 tabular-nums">
+                  {suggestedStay.nights} {suggestedStay.nights === 1 ? 'night' : 'nights'} · ₱
+                  {suggestedStay.totalAmount.toLocaleString()} auto
+                  {suggestedStay.peakOrWeekendNights > 0 && suggestedStay.weekdayNights > 0
+                    ? ` (${suggestedStay.weekdayNights} wkdy, ${suggestedStay.peakOrWeekendNights} wknd/peak)`
+                    : suggestedStay.peakOrWeekendNights > 0
+                    ? ' (wknd/peak)'
+                    : ' (weekday)'}
+                </p>
+              )}
             </div>
 
             <div className="min-w-0">

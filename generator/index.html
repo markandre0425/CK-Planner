@@ -24,6 +24,7 @@
     :root {
       color-scheme: dark;
       accent-color: #10b981;
+      --ui-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
       --bg-main: #09090b;
       --bg-card: #111113;
       --bg-card-hover: #18181b;
@@ -80,7 +81,7 @@
     }
 
     body {
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: var(--ui-font);
       background: var(--bg-main);
       color: var(--text-main);
       min-height: 100vh;
@@ -336,6 +337,31 @@
 
     .unit-dropdown-popover.open {
       display: block;
+    }
+
+    .unit-dropdown-search-wrap {
+      position: sticky;
+      top: -8px;
+      z-index: 2;
+      background: var(--bg-card);
+      padding: 2px 0 8px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .unit-dropdown-search {
+      width: 100%;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 0.79rem;
+      font-family: inherit;
+    }
+
+    .unit-dropdown-search::placeholder {
+      color: var(--text-muted);
     }
 
     .unit-dropdown-group-label {
@@ -1471,7 +1497,14 @@
             <svg class="unit-dropdown-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
           </button>
           <div class="unit-dropdown-popover" id="bookingPickerPopover" role="listbox" aria-label="Unit 4-224 reservations">
-            <div class="unit-dropdown-empty">Loading reservations…</div>
+            <div class="unit-dropdown-search-wrap">
+              <input type="search" id="bookingPickerSearch" class="unit-dropdown-search"
+                placeholder="Filter by guest, date, or platform…" aria-label="Filter Unit 4-224 reservations"
+                oninput="renderBookingPickerOptions()">
+            </div>
+            <div id="bookingPickerList">
+              <div class="unit-dropdown-empty">Loading reservations…</div>
+            </div>
           </div>
         </div>
 
@@ -2198,6 +2231,13 @@
       }
       updateFinancialBanner();
       updatePreviews();
+
+      if (typeof window !== 'undefined' && window.parent && window.parent !== window && typeof location !== 'undefined') {
+        window.parent.postMessage(
+          { type: 'ck-rates-updated', weekdayRate: defaultWeekdayRate, weekendRate: defaultWeekendRate },
+          location.origin
+        );
+      }
 
       clearTimeout(ratesSaveTimer);
       ratesSaveTimer = setTimeout(() => {
@@ -3942,14 +3982,38 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
     }
 
     function renderBookingPickerOptions() {
-      const popover = document.getElementById('bookingPickerPopover');
-      if (!popover) return;
+      const listContainer = document.getElementById('bookingPickerList') || document.getElementById('bookingPickerPopover');
+      if (!listContainer) return;
+
+      const searchInput = document.getElementById('bookingPickerSearch');
+      const queryText = searchInput ? String(searchInput.value || '').trim().toLowerCase() : '';
 
       if (!cachedPlannerBookings || cachedPlannerBookings.length === 0) {
         const emptyDiv = document.createElement('div');
         emptyDiv.className = 'unit-dropdown-empty';
         emptyDiv.textContent = 'No reservations found in Unit 4-224';
-        popover.replaceChildren(emptyDiv);
+        listContainer.replaceChildren(emptyDiv);
+        return;
+      }
+
+      const matchingBookings = queryText
+        ? cachedPlannerBookings.filter((booking) => {
+            const haystack = [
+              booking.who || '',
+              booking.where || '',
+              booking.when || '',
+              booking.untilWhen || '',
+              formatShortDateRange(booking.when, booking.untilWhen)
+            ].join(' ').toLowerCase();
+            return haystack.includes(queryText);
+          })
+        : cachedPlannerBookings;
+
+      if (matchingBookings.length === 0) {
+        const noMatchDiv = document.createElement('div');
+        noMatchDiv.className = 'unit-dropdown-empty';
+        noMatchDiv.textContent = `No bookings matching "${searchInput.value.trim()}"`;
+        listContainer.replaceChildren(noMatchDiv);
         return;
       }
 
@@ -3957,7 +4021,7 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       const upcoming = [];
       const past = [];
 
-      for (const booking of cachedPlannerBookings) {
+      for (const booking of matchingBookings) {
         if ((booking.untilWhen || booking.when || '') >= todayIso) {
           upcoming.push(booking);
         } else {
@@ -4030,9 +4094,9 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       };
 
       appendGroup('Upcoming', upcoming);
-      appendGroup('Past', past.slice(0, 15));
+      appendGroup('Past', queryText ? past : past.slice(0, 15));
 
-      popover.replaceChildren(...fragmentNodes);
+      listContainer.replaceChildren(...fragmentNodes);
     }
 
     function toggleBookingPicker() {
@@ -4044,6 +4108,10 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       if (willOpen) {
         popover.classList.add('open');
         if (typeof trigger.setAttribute === 'function') trigger.setAttribute('aria-expanded', 'true');
+        const searchInput = document.getElementById('bookingPickerSearch');
+        if (searchInput && typeof searchInput.focus === 'function') {
+          setTimeout(() => searchInput.focus(), 20);
+        }
         if (cachedPlannerBookings.length === 0) {
           fetchExistingBookings(false);
         }
@@ -4346,7 +4414,32 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       return true;
     }
 
-    // 20.1 Theme Sync from Unit 4-224 Parent Window
+    // 20.1 Theme & Font Sync from Unit 4-224 Parent Window
+    let parentFontsSynced = false;
+    function syncParentFontStylesheets() {
+      if (parentFontsSynced) return;
+      parentFontsSynced = true;
+      try {
+        if (typeof window === 'undefined' || !window.parent || window.parent === window) return;
+        const parentDoc = window.parent.document;
+        if (!parentDoc || typeof parentDoc.querySelectorAll !== 'function' || !document.head) return;
+        const existingHrefs = new Set(
+          Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((linkEl) => linkEl.href)
+        );
+        for (const parentLink of parentDoc.querySelectorAll('link[rel="stylesheet"]')) {
+          if (parentLink.href && parentLink.href.includes('fonts.googleapis.com') && !existingHrefs.has(parentLink.href)) {
+            const clonedLink = document.createElement('link');
+            clonedLink.rel = 'stylesheet';
+            clonedLink.href = parentLink.href;
+            document.head.appendChild(clonedLink);
+            existingHrefs.add(parentLink.href);
+          }
+        }
+      } catch {
+        // Ignore cross-origin frame access errors
+      }
+    }
+
     function applySyncedUnitTheme(themePayload) {
       if (!themePayload || typeof themePayload !== 'object') return;
       if (typeof document === 'undefined' || !document.documentElement || !document.documentElement.style) return;
@@ -4369,6 +4462,10 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       if (themePayload.accentText) rootStyle.setProperty('--accent-text', themePayload.accentText);
       if (themePayload.pageFg) rootStyle.setProperty('--text-main', themePayload.pageFg);
       if (themePayload.mutedFg) rootStyle.setProperty('--text-muted', themePayload.mutedFg);
+      if (themePayload.fontFamily) {
+        syncParentFontStylesheets();
+        rootStyle.setProperty('--ui-font', themePayload.fontFamily);
+      }
 
       if (document.body && document.body.classList) {
         if (themePayload.isLight) {

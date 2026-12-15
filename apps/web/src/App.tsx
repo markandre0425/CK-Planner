@@ -87,6 +87,34 @@ export function App() {
       return '';
     }
   });
+  const [unitWeekdayRate, setUnitWeekdayRate] = useState<number>(() => {
+    try {
+      const rawRates = window.localStorage.getItem('ck_generator_rates_v1');
+      if (rawRates) {
+        const parsedRates = JSON.parse(rawRates) as { weekdayRate?: number };
+        if (typeof parsedRates.weekdayRate === 'number' && parsedRates.weekdayRate > 0) {
+          return parsedRates.weekdayRate;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 1500;
+  });
+  const [unitWeekendRate, setUnitWeekendRate] = useState<number>(() => {
+    try {
+      const rawRates = window.localStorage.getItem('ck_generator_rates_v1');
+      if (rawRates) {
+        const parsedRates = JSON.parse(rawRates) as { weekendRate?: number };
+        if (typeof parsedRates.weekendRate === 'number' && parsedRates.weekendRate > 0) {
+          return parsedRates.weekendRate;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 1800;
+  });
   const promoSaveTimerRef = useRef<number | null>(null);
   const [toast, setToast] = useState<{ level: 'success' | 'error'; message: string } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -220,6 +248,12 @@ export function App() {
         } catch {
           // Ignore storage errors
         }
+        if (typeof prefs.weekdayRate === 'number' && prefs.weekdayRate > 0) {
+          setUnitWeekdayRate(prefs.weekdayRate);
+        }
+        if (typeof prefs.weekendRate === 'number' && prefs.weekendRate > 0) {
+          setUnitWeekendRate(prefs.weekendRate);
+        }
       })
       .catch(() => {
         // Keep localStorage values silently if offline or unavailable
@@ -234,6 +268,7 @@ export function App() {
     const iframeWindow = generatorIframeRef.current?.contentWindow;
     if (!iframeWindow) return;
     const resolvedTheme = resolveCalendarTheme(unitThemeSelection, displayMonth);
+    const resolvedFont = resolveCalendarFont(unitFontSelection, resolvedTheme);
     iframeWindow.postMessage(
       {
         type: 'ck-theme-sync',
@@ -241,11 +276,13 @@ export function App() {
           ...resolvedTheme.palette,
           isLight: resolvedTheme.isLight,
           id: resolvedTheme.id,
+          fontId: resolvedFont.id,
+          fontFamily: resolvedFont.canvasFamily,
         },
       },
       window.location.origin
     );
-  }, [unitThemeSelection, displayMonth]);
+  }, [unitThemeSelection, unitFontSelection, displayMonth]);
 
   useEffect(() => {
     if (!hasMountedGenerator) return;
@@ -258,6 +295,13 @@ export function App() {
       if (!event.data || typeof event.data !== 'object') return;
       if (event.data.type === 'ck-booking-created' || event.data.type === 'ck-booking-updated') {
         loadAllBookings();
+      } else if (event.data.type === 'ck-rates-updated') {
+        if (typeof event.data.weekdayRate === 'number' && event.data.weekdayRate > 0) {
+          setUnitWeekdayRate(event.data.weekdayRate);
+        }
+        if (typeof event.data.weekendRate === 'number' && event.data.weekendRate > 0) {
+          setUnitWeekendRate(event.data.weekendRate);
+        }
       } else if (event.data.type === 'ck-generator-ready') {
         generatorReadyRef.current = true;
         syncThemeToGenerator();
@@ -770,6 +814,8 @@ export function App() {
             isOpen={isModalOpen}
             initialCheckIn={prefillCheckInDate}
             editingBooking={editingBooking}
+            weekdayRate={unitWeekdayRate}
+            weekendRate={unitWeekendRate}
             onCloseModal={() => {
               setIsModalOpen(false);
               setPrefillCheckInDate(undefined);
