@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   Lock,
   MinusCircle,
   Palette,
@@ -22,6 +23,7 @@ import {
   UnauthorizedError,
 } from '../api.js';
 import { getDriverColor } from '../utils/taxiDriverColors.js';
+import { downloadDriverMonthlyCsv } from '../utils/exportTaxiCsv.js';
 import { TaxiDriverColorModal } from './TaxiDriverColorModal.js';
 
 export function formatPhp(amount: number): string {
@@ -214,14 +216,22 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
         dayItem.date.startsWith(monthPrefix)
     );
     const monthDaysDriven = monthMatchingDays.length;
-    const monthBoundary = Math.round(
-      monthMatchingDays.reduce((sum, dayItem) => sum + Math.max(0, dayItem.boundary || 0), 0) * 100
-    ) / 100;
+    const monthBoundary =
+      Math.round(
+        monthMatchingDays.reduce((sum, dayItem) => sum + Math.max(0, dayItem.boundary || 0), 0) *
+          100
+      ) / 100;
+    const monthCashbond =
+      Math.round(
+        monthMatchingDays.reduce((sum, dayItem) => sum + Math.max(0, dayItem.cashbond || 0), 0) *
+          100
+      ) / 100;
     return {
       driver,
       summary,
       monthDaysDriven,
       monthBoundary,
+      monthCashbond,
     };
   });
 
@@ -262,13 +272,17 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
 
   const handleCopyDriverStatement = (
     driver: TaxiDriver,
-    summary: ReturnType<typeof computeDriverCashbond>
+    summary: ReturnType<typeof computeDriverCashbond>,
+    monthDaysDriven: number,
+    monthBoundary: number,
+    monthCashbond: number
   ) => {
     const lines = [
       `CK Taxi — Cashbond Statement`,
       `Driver: ${driver.name}`,
       `As of: ${format(new Date(), 'MMM d, yyyy')}`,
-      `Days Driven: ${summary.daysDriven}d`,
+      `${monthYearLabel}: ${monthDaysDriven}d · Boundary ${formatPhp(monthBoundary)} · Cashbond +${formatPhp(monthCashbond)}`,
+      `All-Time Days Driven: ${summary.daysDriven}d`,
       `Starting Bond: ${formatPhp(driver.initialCashbond)}`,
       `Cashbond Earned: +${formatPhp(summary.earned)}`,
     ];
@@ -616,7 +630,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {driverEntries.map(({ driver, summary, monthDaysDriven, monthBoundary }) => {
+          {driverEntries.map(({ driver, summary, monthDaysDriven, monthBoundary, monthCashbond }) => {
             const isDeducting = deductingDriverId === driver.id;
             const isEditingBond = editingBondDriverId === driver.id;
             const isSettling = settlingDriverId === driver.id;
@@ -811,24 +825,45 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
 
                     <div className="flex items-center gap-1">
                       {!readOnly && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyDriverStatement(driver, summary)}
-                          className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
-                          title="Copy driver statement"
-                        >
-                          {copiedKey === `stmt:${driver.id}` ? (
-                            <>
-                              <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                              <span className="text-emerald-400">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" aria-hidden="true" />
-                              <span>Copy</span>
-                            </>
-                          )}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyDriverStatement(
+                                driver,
+                                summary,
+                                monthDaysDriven,
+                                monthBoundary,
+                                monthCashbond
+                              )
+                            }
+                            className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
+                            title="Copy driver statement"
+                          >
+                            {copiedKey === `stmt:${driver.id}` ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                                <span className="text-emerald-400">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadDriverMonthlyCsv({ driver, days, displayMonth })
+                            }
+                            className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
+                            title={`Export ${monthYearLabel} CSV statement for ${driver.name}`}
+                          >
+                            <Download className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                            <span>CSV</span>
+                          </button>
+                        </>
                       )}
 
                       {hasPublicHistory && (

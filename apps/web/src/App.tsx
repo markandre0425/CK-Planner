@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { startOfMonth } from 'date-fns';
-import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink, CheckCircle2, AlertCircle, X, CalendarSync } from 'lucide-react';
+import { format, startOfMonth } from 'date-fns';
+import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink, CheckCircle2, AlertCircle, X, CalendarSync, Download } from 'lucide-react';
 import { BookingRecord } from './types.js';
 import {
   fetchAllBookings,
@@ -37,6 +37,7 @@ import {
   resolveCalendarFont,
   saveCalendarFont,
 } from './utils/calendarFonts.js';
+import { downloadUnitMonthlyCsv } from './utils/exportUnitCsv.js';
 import salaBg from './assets/backgrounds/sala.webp';
 import logoImg from './assets/icons/logo.webp';
 import logoHorizontalColor from './assets/icons/ck-horizontal-color.svg';
@@ -662,6 +663,7 @@ export function App() {
               setTableStatusFilter('pending');
               setActiveViewTab('table');
             }}
+            onSelectBooking={openModalToEdit}
           />
 
           {/* View Switcher Controls */}
@@ -725,6 +727,18 @@ export function App() {
               <span className="text-xs text-[var(--unit-muted)] tabular-nums">
                 {bookings.length} {bookings.length === 1 ? 'reservation' : 'reservations'}
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const filename = downloadUnitMonthlyCsv({ displayMonth, bookings });
+                  showToast(`Exported ${filename}`);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-surface)] text-xs font-medium text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeUnitTheme.focusRing}`}
+                title={`Export ${format(displayMonth, 'MMMM yyyy')} bookings as CSV`}
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--unit-accent-text)]" aria-hidden="true" />
+                <span>Export CSV</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsIcalModalOpen(true)}

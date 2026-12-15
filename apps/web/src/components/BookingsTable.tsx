@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { differenceInCalendarDays, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import {
   Search,
   Trash2,
@@ -246,6 +246,8 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   const activeStatusOption =
     STATUS_FILTER_OPTIONS.find((opt) => opt.value === statusFilter) ||
     STATUS_FILTER_OPTIONS[0];
+
+  const todayIso = format(new Date(), 'yyyy-MM-dd');
 
   return (
     <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-visible transition-colors">
@@ -556,6 +558,17 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                   )
                 );
                 const isConfirmingDelete = confirmDeleteId === bookingEntry.id;
+                const isCheckingInToday =
+                  bookingEntry.status !== 'cancelled' && bookingEntry.when === todayIso;
+                const isCheckingOutToday =
+                  bookingEntry.status !== 'cancelled' && bookingEntry.untilWhen === todayIso;
+                const unpaidBalance =
+                  bookingEntry.status !== 'cancelled'
+                    ? Math.max(
+                        0,
+                        Math.round(((bookingEntry.amount ?? 0) - (bookingEntry.dp ?? 0)) * 100) / 100
+                      )
+                    : 0;
 
                 return (
                   <tr
@@ -587,9 +600,25 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
 
                     {/* Stay Dates */}
                     <td className="px-3.5 sm:px-5 py-3.5 text-[var(--unit-fg)] whitespace-nowrap">
-                      <div className="font-mono text-xs tabular-nums">
-                        {bookingEntry.when} <span className="text-[var(--unit-muted)]">→</span>{' '}
-                        {bookingEntry.untilWhen}
+                      <div className="font-mono text-xs tabular-nums flex items-center gap-1.5">
+                        <span>
+                          {bookingEntry.when} <span className="text-[var(--unit-muted)]">→</span>{' '}
+                          {bookingEntry.untilWhen}
+                        </span>
+                        {isCheckingInToday && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold ${isLight ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'}`}
+                          >
+                            In Today
+                          </span>
+                        )}
+                        {isCheckingOutToday && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold ${isLight ? 'bg-sky-100 text-sky-800 border border-sky-300' : 'bg-sky-500/15 text-sky-300 border border-sky-500/35'}`}
+                          >
+                            Out Today
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-[var(--unit-muted)] mt-0.5">
                         2:00 PM in · 11:00 AM out
@@ -602,6 +631,13 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                       {bookingEntry.amount !== undefined && bookingEntry.amount > 0 && (
                         <div className="text-[11px] text-[var(--unit-accent-text)] mt-0.5">
                           ₱{bookingEntry.amount.toLocaleString('en-US')}
+                        </div>
+                      )}
+                      {unpaidBalance > 0 && (
+                        <div
+                          className={`text-[10px] font-medium mt-0.5 ${isLight ? 'text-amber-700' : 'text-amber-300'}`}
+                        >
+                          Bal ₱{unpaidBalance.toLocaleString('en-US')}
                         </div>
                       )}
                     </td>

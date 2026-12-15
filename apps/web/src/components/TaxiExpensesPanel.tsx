@@ -244,6 +244,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   const [category, setCategory] = useState<TaxiExpenseCategory>('Maintenance');
   const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
+  const [syncPmsOnOilChange, setSyncPmsOnOilChange] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -422,9 +423,13 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
         amount: parsedAmount,
         description: description.trim(),
       });
+      if (category === 'Oil & Fluids' && syncPmsOnOilChange && latestOdometer) {
+        await updateTaxiSettings({ lastPmsOdometer: latestOdometer.reading });
+      }
       await onStateChanged();
       setAmountInput('');
       setDescription('');
+      setSyncPmsOnOilChange(true);
       setIsAdding(false);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -912,6 +917,22 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
               {isSaving ? 'Saving...' : 'Save Expense'}
             </button>
           </div>
+          {category === 'Oil & Fluids' && latestOdometer && (
+            <label className="flex items-center gap-2 pt-0.5 text-[11px] text-sky-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={syncPmsOnOilChange}
+                onChange={(event) => setSyncPmsOnOilChange(event.target.checked)}
+                className="accent-sky-500 rounded"
+              />
+              <span>
+                Also update Last Oil Change / PMS to{' '}
+                <span className="font-semibold tabular-nums">
+                  {latestOdometer.reading.toLocaleString('en-PH')} km
+                </span>
+              </span>
+            </label>
+          )}
         </form>
       )}
 

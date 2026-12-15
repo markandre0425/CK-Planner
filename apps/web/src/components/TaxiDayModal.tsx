@@ -21,6 +21,7 @@ import {
   saveTaxiDay,
   saveTaxiWednesdayOdometer,
   UnauthorizedError,
+  updateTaxiSettings,
 } from '../api.js';
 import { formatPhp, isWednesdayIso } from './TaxiCashbondPanel.js';
 import { CategoryDropdown, ExpenseCategoryIcon } from './TaxiExpensesPanel.js';
@@ -228,6 +229,7 @@ interface TaxiDayModalProps {
   drivers: TaxiDriver[];
   driverBalances: Map<string, number>;
   dayExpenses: TaxiExpense[];
+  latestOdometer?: { date: string; reading: number; deltaKm: number | null } | null;
   previousDriverId?: string | null;
   defaultBoundary: number;
   defaultCashbond: number;
@@ -245,6 +247,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   drivers,
   driverBalances,
   dayExpenses,
+  latestOdometer = null,
   previousDriverId = null,
   defaultBoundary,
   defaultCashbond,
@@ -296,6 +299,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   const [expenseCategory, setExpenseCategory] = useState<TaxiExpenseCategory>('Maintenance');
   const [expenseAmountInput, setExpenseAmountInput] = useState('');
   const [expenseDescription, setExpenseDescription] = useState('');
+  const [syncPmsOnOilChange, setSyncPmsOnOilChange] = useState(true);
   const [isSavingExpense, setIsSavingExpense] = useState(false);
   const [expenseErrorMsg, setExpenseErrorMsg] = useState<string | null>(null);
   const [deletingWedNoteId, setDeletingWedNoteId] = useState<string | null>(null);
@@ -327,6 +331,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     setExpenseCategory('Maintenance');
     setExpenseAmountInput('');
     setExpenseDescription('');
+    setSyncPmsOnOilChange(true);
     setExpenseErrorMsg(null);
   }, [isOpen, dateIso, readOnly, drivers, existingEntry?.odometerReading]);
 
@@ -591,6 +596,22 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     }
   };
 
+  const effectivePmsTargetKm = (() => {
+    if (isWednesday) {
+      const trimmedOdo = odometerInput.trim();
+      if (trimmedOdo !== '') {
+        const parsedOdo = Number(trimmedOdo);
+        if (Number.isFinite(parsedOdo) && parsedOdo >= 0 && parsedOdo <= 9999999) {
+          return Math.round(parsedOdo);
+        }
+      }
+      if (typeof existingEntry?.odometerReading === 'number' && Number.isFinite(existingEntry.odometerReading)) {
+        return existingEntry.odometerReading;
+      }
+    }
+    return latestOdometer?.reading ?? null;
+  })();
+
   const handleSaveInlineExpense = async (formEvent: React.FormEvent) => {
     formEvent.preventDefault();
     setExpenseErrorMsg(null);
@@ -614,9 +635,13 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
         amount: parsedAmount,
         description: trimmedDescription,
       });
+      if (expenseCategory === 'Oil & Fluids' && syncPmsOnOilChange && effectivePmsTargetKm !== null) {
+        await updateTaxiSettings({ lastPmsOdometer: effectivePmsTargetKm });
+      }
       await onSaved();
       setExpenseAmountInput('');
       setExpenseDescription('');
+      setSyncPmsOnOilChange(true);
       setIsAddingExpense(false);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -750,6 +775,22 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
               onChange={(event) => setExpenseDescription(event.target.value)}
               className="w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-500"
             />
+            {expenseCategory === 'Oil & Fluids' && effectivePmsTargetKm !== null && (
+              <label className="flex items-center gap-2 text-[11px] text-sky-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={syncPmsOnOilChange}
+                  onChange={(event) => setSyncPmsOnOilChange(event.target.checked)}
+                  className="accent-sky-500 rounded"
+                />
+                <span>
+                  Also update Last Oil Change / PMS to{' '}
+                  <span className="font-semibold tabular-nums">
+                    {effectivePmsTargetKm.toLocaleString('en-PH')} km
+                  </span>
+                </span>
+              </label>
+            )}
             <div className="flex items-center justify-end gap-1.5">
               <button
                 type="button"

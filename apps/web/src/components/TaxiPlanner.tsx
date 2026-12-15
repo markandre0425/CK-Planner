@@ -758,6 +758,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
           drivers={drivers}
           driverBalances={driverBalances}
           dayExpenses={expensesByDate.get(editingDateIso) ?? []}
+          latestOdometer={latestOdometer}
           previousDriverId={previousDriverIdForEditingDate}
           defaultBoundary={defaultBoundary}
           defaultCashbond={defaultCashbond}

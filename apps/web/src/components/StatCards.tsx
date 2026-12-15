@@ -7,7 +7,7 @@ import {
   parseISO,
   startOfMonth,
 } from 'date-fns';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, LogIn, LogOut as LogOutIcon } from 'lucide-react';
 import { BookingRecord } from '../types.js';
 
 interface StatCardsProps {
@@ -16,6 +16,7 @@ interface StatCardsProps {
   isLoading: boolean;
   isLight?: boolean;
   onSelectPending?: () => void;
+  onSelectBooking?: (booking: BookingRecord) => void;
 }
 
 export const StatCards: React.FC<StatCardsProps> = ({
@@ -24,6 +25,7 @@ export const StatCards: React.FC<StatCardsProps> = ({
   isLoading,
   isLight = false,
   onSelectPending,
+  onSelectBooking,
 }) => {
   const activeBookings = bookings.filter((b) => b.status !== 'cancelled');
   const confirmedCount = activeBookings.filter((b) => b.status === 'confirmed').length;
@@ -63,6 +65,16 @@ export const StatCards: React.FC<StatCardsProps> = ({
   const monthBookings = activeBookings.filter((b) => b.when.startsWith(monthPrefix));
   const monthProfit = monthBookings.reduce((sum, b) => sum + Math.max(0, b.amount ?? 0), 0);
 
+  const todayIso = format(new Date(), 'yyyy-MM-dd');
+  const checkingInToday = activeBookings.filter((b) => b.when === todayIso);
+  const checkingOutToday = activeBookings.filter((b) => b.untilWhen === todayIso);
+  const upcomingUnpaidBalance =
+    Math.round(
+      activeBookings
+        .filter((b) => b.untilWhen >= todayIso)
+        .reduce((sum, b) => sum + Math.max(0, (b.amount ?? 0) - (b.dp ?? 0)), 0) * 100
+    ) / 100;
+
   if (isLoading && bookings.length === 0) {
     return (
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -82,110 +94,165 @@ export const StatCards: React.FC<StatCardsProps> = ({
   }
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-      {/* Active Bookings */}
-      <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
-        <span className="text-xs font-medium text-[var(--unit-muted)]">Active Bookings</span>
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
-            {activeBookings.length}
-          </span>
-          <span className="text-xs text-[var(--unit-muted)] tabular-nums">
-            {confirmedCount} confirmed
-          </span>
-        </div>
-      </div>
-
-      {/* Month Occupancy */}
-      <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[var(--unit-muted)]">
-            {monthLabel} Occupancy
-          </span>
-          <span className="text-xs text-[var(--unit-muted)] tabular-nums">
-            {bookedDaysInMonth}/{monthDays.length} nights
-          </span>
-        </div>
-        <div className="mt-2 space-y-2">
-          <span className="block text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
-            {occupancyPct}%
-          </span>
-          <div className="h-[3px] w-full rounded-full bg-[var(--unit-cell-border)] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[var(--unit-accent)] transition-[width] duration-300"
-              style={{ width: `${occupancyPct}%` }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Booked Nights */}
-      <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
-        <span className="text-xs font-medium text-[var(--unit-muted)]">Booked Nights</span>
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
-            {totalNightsBooked}
-          </span>
-          <span className="text-xs text-[var(--unit-muted)] tabular-nums">
-            {avgNights ? `avg ${avgNights} / stay` : '—'}
-          </span>
-        </div>
-      </div>
-
-      {/* Monthly Profit */}
-      <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
-        <span className="text-xs font-medium text-[var(--unit-muted)]">{monthLabel} Profit</span>
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-accent-text)] tabular-nums">
-            ₱{monthProfit.toLocaleString('en-US')}
-          </span>
-          <span className="text-xs text-[var(--unit-muted)] tabular-nums">
-            {monthBookings.length} {monthBookings.length === 1 ? 'stay' : 'stays'}
-          </span>
-        </div>
-      </div>
-
-      {/* Pending Deposit (Attention Tile) */}
-      {pendingCount > 0 ? (
-        <button
-          type="button"
-          onClick={onSelectPending}
-          className={`col-span-2 lg:col-span-1 text-left rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors border ${
-            isLight
-              ? 'bg-amber-500/10 hover:bg-amber-500/15 border-amber-500/45'
-              : 'bg-amber-500/[0.06] hover:bg-amber-500/[0.1] border-amber-500/40'
-          }`}
-        >
-          <span className={`text-xs font-medium ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
-            Pending Deposit
-          </span>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <span
-              className={`text-xl sm:text-2xl font-semibold tracking-tight tabular-nums ${
-                isLight ? 'text-amber-900' : 'text-amber-300'
-              }`}
-            >
-              {pendingCount}
-            </span>
-            <span
-              className={`text-xs font-medium inline-flex items-center gap-1 ${
-                isLight ? 'text-amber-800' : 'text-amber-300'
-              }`}
-            >
-              Review
-              <ArrowRight className="w-3 h-3" aria-hidden="true" />
-            </span>
-          </div>
-        </button>
-      ) : (
-        <div className="col-span-2 lg:col-span-1 bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
-          <span className="text-xs font-medium text-[var(--unit-muted)]">Pending Deposit</span>
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {/* Active Bookings */}
+        <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
+          <span className="text-xs font-medium text-[var(--unit-muted)]">Active Bookings</span>
           <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
-              0
+              {activeBookings.length}
             </span>
-            <span className="text-xs text-[var(--unit-muted)]">All clear</span>
+            <span className="text-xs text-[var(--unit-muted)] tabular-nums">
+              {confirmedCount} confirmed
+            </span>
           </div>
+        </div>
+
+        {/* Month Occupancy */}
+        <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--unit-muted)]">
+              {monthLabel} Occupancy
+            </span>
+            <span className="text-xs text-[var(--unit-muted)] tabular-nums">
+              {bookedDaysInMonth}/{monthDays.length} nights
+            </span>
+          </div>
+          <div className="mt-2 space-y-2">
+            <span className="block text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
+              {occupancyPct}%
+            </span>
+            <div className="h-[3px] w-full rounded-full bg-[var(--unit-cell-border)] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[var(--unit-accent)] transition-[width] duration-300"
+                style={{ width: `${occupancyPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Booked Nights */}
+        <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
+          <span className="text-xs font-medium text-[var(--unit-muted)]">Booked Nights</span>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
+              {totalNightsBooked}
+            </span>
+            <span className="text-xs text-[var(--unit-muted)] tabular-nums">
+              {avgNights ? `avg ${avgNights} / stay` : '—'}
+            </span>
+          </div>
+        </div>
+
+        {/* Monthly Profit & Unpaid Balance */}
+        <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
+          <span className="text-xs font-medium text-[var(--unit-muted)]">{monthLabel} Profit</span>
+          <div className="mt-2 space-y-0.5">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-accent-text)] tabular-nums">
+                ₱{monthProfit.toLocaleString('en-US')}
+              </span>
+              <span className="text-xs text-[var(--unit-muted)] tabular-nums">
+                {monthBookings.length} {monthBookings.length === 1 ? 'stay' : 'stays'}
+              </span>
+            </div>
+            {upcomingUnpaidBalance > 0 && (
+              <span
+                title="Remaining unpaid balance (Total Rate - Downpayment) across active upcoming stays"
+                className={`block text-[11px] font-medium tabular-nums ${
+                  isLight ? 'text-amber-700' : 'text-amber-300'
+                }`}
+              >
+                ₱{upcomingUnpaidBalance.toLocaleString('en-US')} unpaid balance
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Pending Deposit (Attention Tile) */}
+        {pendingCount > 0 ? (
+          <button
+            type="button"
+            onClick={onSelectPending}
+            className={`col-span-2 lg:col-span-1 text-left rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors border ${
+              isLight
+                ? 'bg-amber-500/10 hover:bg-amber-500/15 border-amber-500/45'
+                : 'bg-amber-500/[0.06] hover:bg-amber-500/[0.1] border-amber-500/40'
+            }`}
+          >
+            <span className={`text-xs font-medium ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
+              Pending Deposit
+            </span>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <span
+                className={`text-xl sm:text-2xl font-semibold tracking-tight tabular-nums ${
+                  isLight ? 'text-amber-900' : 'text-amber-300'
+                }`}
+              >
+                {pendingCount}
+              </span>
+              <span
+                className={`text-xs font-medium inline-flex items-center gap-1 ${
+                  isLight ? 'text-amber-800' : 'text-amber-300'
+                }`}
+              >
+                Review
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
+              </span>
+            </div>
+          </button>
+        ) : (
+          <div className="col-span-2 lg:col-span-1 bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors">
+            <span className="text-xs font-medium text-[var(--unit-muted)]">Pending Deposit</span>
+            <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--unit-fg)] tabular-nums">
+                0
+              </span>
+              <span className="text-xs text-[var(--unit-muted)]">All clear</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Today's Turnovers Strip */}
+      {(checkingInToday.length > 0 || checkingOutToday.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--unit-surface)] border border-[var(--unit-border)] text-xs">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--unit-muted)] mr-0.5">
+            Today&apos;s Turnovers
+          </span>
+          {checkingOutToday.map((bookingItem) => (
+            <button
+              key={`out-${bookingItem.id}`}
+              type="button"
+              onClick={() => onSelectBooking?.(bookingItem)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-medium transition-colors ${
+                isLight
+                  ? 'bg-sky-100 hover:bg-sky-200/80 text-sky-900 border-sky-300'
+                  : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border-sky-500/35'
+              }`}
+              title={`Checking out today (11:00 AM): ${bookingItem.who}`}
+            >
+              <LogOutIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Checking out today: {bookingItem.who}</span>
+            </button>
+          ))}
+          {checkingInToday.map((bookingItem) => (
+            <button
+              key={`in-${bookingItem.id}`}
+              type="button"
+              onClick={() => onSelectBooking?.(bookingItem)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-medium transition-colors ${
+                isLight
+                  ? 'bg-emerald-100 hover:bg-emerald-200/80 text-emerald-900 border-emerald-300'
+                  : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-500/35'
+              }`}
+              title={`Checking in today (2:00 PM): ${bookingItem.who}`}
+            >
+              <LogIn className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Checking in today: {bookingItem.who}</span>
+            </button>
+          ))}
         </div>
       )}
     </div>

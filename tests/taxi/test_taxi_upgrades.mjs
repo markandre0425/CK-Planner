@@ -263,3 +263,199 @@ test('Server routes validate and persist PMS interval, last PMS odometer, and re
   assert.match(routesSrc, /franchiseExpiry/, 'Missing franchiseExpiry handling in settings route');
   assert.match(routesSrc, /insuranceExpiry/, 'Missing insuranceExpiry handling in settings route');
 });
+
+test('buildUnitMonthlyCsv exports overlapping bookings, balances, and monthly summary', async () => {
+  const { buildUnitMonthlyCsv } = await importBundledWebModule(
+    'apps/web/src/utils/exportUnitCsv.ts'
+  );
+
+  const csv = buildUnitMonthlyCsv({
+    displayMonth: new Date(2026, 11, 1), // December 2026
+    bookings: [
+      {
+        id: 'b-1',
+        who: 'Maria Santos',
+        where: 'Airbnb',
+        when: '2026-12-05',
+        untilWhen: '2026-12-08',
+        amount: 4800,
+        dp: 2000,
+        status: 'confirmed',
+        notes: 'Early check-in, extra pillow',
+      },
+      {
+        id: 'b-2',
+        who: 'Jose Rizal',
+        where: 'Facebook',
+        when: '2026-12-20',
+        untilWhen: '2026-12-22',
+        amount: 3600,
+        dp: 3600,
+        status: 'pending',
+        notes: '',
+      },
+      {
+        id: 'b-3',
+        who: 'Cancelled Guest',
+        where: 'Agoda',
+        when: '2026-12-10',
+        untilWhen: '2026-12-12',
+        amount: 3000,
+        dp: 0,
+        status: 'cancelled',
+        notes: 'Changed plans',
+      },
+      {
+        id: 'b-4',
+        who: 'November Guest',
+        where: 'Direct',
+        when: '2026-11-10',
+        untilWhen: '2026-11-12',
+        amount: 3000,
+        dp: 1500,
+        status: 'confirmed',
+        notes: '',
+      },
+    ],
+  });
+
+  const rows = csv.split('\r\n');
+  assert.ok(rows.includes('CK Transient Inn — Unit 4-224 Monthly Report — December 2026'));
+  assert.ok(
+    rows.includes(
+      'Guest,Platform,Status,Check-in,Check-out,Nights,Total Rate (PHP),Downpayment (PHP),Balance (PHP),Notes'
+    )
+  );
+  assert.ok(
+    rows.includes(
+      'Maria Santos,Airbnb,confirmed,2026-12-05,2026-12-08,3,4800,2000,2800,"Early check-in, extra pillow"'
+    )
+  );
+  assert.ok(rows.includes('Jose Rizal,Facebook,pending,2026-12-20,2026-12-22,2,3600,3600,0,'));
+  assert.ok(!rows.some((r) => r.includes('November Guest')), 'Should exclude bookings outside month');
+  assert.ok(rows.includes('Total Bookings,3'));
+  assert.ok(rows.includes('Confirmed,1'));
+  assert.ok(rows.includes('Pending,1'));
+  assert.ok(rows.includes('Cancelled,1'));
+  assert.ok(rows.includes('Active Nights,5'));
+  assert.ok(rows.includes('Gross Revenue (PHP),8400'));
+  assert.ok(rows.includes('Total Downpayments (PHP),5600'));
+  assert.ok(rows.includes('Remaining Balance (PHP),2800'));
+});
+
+test('buildDriverMonthlyCsv exports per-driver daily rows, monthly summary, and all-time ledger', async () => {
+  const { buildDriverMonthlyCsv } = await importBundledWebModule(
+    'apps/web/src/utils/exportTaxiCsv.ts'
+  );
+
+  const csv = buildDriverMonthlyCsv({
+    displayMonth: new Date(2026, 11, 1), // December 2026
+    driver: {
+      id: 'drv-1',
+      name: 'Juan Dela Cruz',
+      initialCashbond: 1000,
+      cashbondCap: 5000,
+      color: 'amber',
+      deductions: [
+        {
+          id: 'ded-1',
+          date: '2026-12-08',
+          amount: 300,
+          reason: 'Side mirror clip',
+          type: 'deduction',
+        },
+      ],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-12-10T00:00:00Z',
+    },
+    days: [
+      {
+        date: '2026-12-03',
+        driverId: 'drv-1',
+        driverName: 'Juan Dela Cruz',
+        boundary: 1700,
+        expectedBoundary: 1700,
+        shortSettled: false,
+        cashbond: 100,
+        note: 'Clean shift',
+        updatedAt: '2026-12-03T18:00:00Z',
+      },
+      {
+        date: '2026-12-04',
+        driverId: 'drv-1',
+        driverName: 'Juan Dela Cruz',
+        boundary: 1500,
+        expectedBoundary: 1700,
+        shortSettled: false,
+        cashbond: 100,
+        note: 'Rainy afternoon',
+        updatedAt: '2026-12-04T18:00:00Z',
+      },
+      {
+        date: '2026-11-28',
+        driverId: 'drv-1',
+        driverName: 'Juan Dela Cruz',
+        boundary: 1700,
+        expectedBoundary: 1700,
+        shortSettled: false,
+        cashbond: 100,
+        note: 'Prev month',
+        updatedAt: '2026-11-28T18:00:00Z',
+      },
+      {
+        date: '2026-12-05',
+        driverId: 'drv-2',
+        driverName: 'Other Driver',
+        boundary: 1700,
+        expectedBoundary: 1700,
+        shortSettled: false,
+        cashbond: 100,
+        note: '',
+        updatedAt: '2026-12-05T18:00:00Z',
+      },
+    ],
+  });
+
+  const rows = csv.split('\r\n');
+  assert.ok(rows.includes('CK-Planner Taxi Driver Statement — Juan Dela Cruz (December 2026)'));
+  assert.ok(rows.includes('2026-12-03,Thu,1700,1700,0,,100,Clean shift'));
+  assert.ok(rows.includes('2026-12-04,Fri,1500,1700,200,No,100,Rainy afternoon'));
+  assert.ok(!rows.some((r) => r.includes('Other Driver')));
+  assert.ok(rows.includes('Days Driven,2'));
+  assert.ok(rows.includes('Total Boundary (PHP),3200'));
+  assert.ok(rows.includes('Total Cashbond Earned (PHP),200'));
+  assert.ok(rows.includes('Unsettled Month Short (PHP),200'));
+  assert.ok(rows.includes('Total Days Driven,3'));
+  assert.ok(rows.includes('Current Cashbond Balance (PHP),1000'));
+  assert.ok(rows.includes('2026-12-08,Deduction,Side mirror clip,300'));
+});
+
+test('Unit 4-224 and #taxi components wire up unpaid balance, turnover pills, CSV exports, and Oil Change PMS sync', () => {
+  const statCardsSrc = readRepoFile('apps/web/src/components/StatCards.tsx');
+  assert.match(statCardsSrc, /upcomingUnpaidBalance/, 'Missing upcoming unpaid balance in StatCards');
+  assert.match(statCardsSrc, /unpaid balance/, 'Missing unpaid balance label in StatCards');
+  assert.match(statCardsSrc, /Checking in today:/, 'Missing Checking in today pill in StatCards');
+  assert.match(statCardsSrc, /Checking out today:/, 'Missing Checking out today pill in StatCards');
+
+  const bookingsTableSrc = readRepoFile('apps/web/src/components/BookingsTable.tsx');
+  assert.match(bookingsTableSrc, /In Today/, 'Missing In Today badge in BookingsTable');
+  assert.match(bookingsTableSrc, /Out Today/, 'Missing Out Today badge in BookingsTable');
+  assert.match(bookingsTableSrc, /Bal ₱/, 'Missing unpaid balance badge in BookingsTable');
+
+  const appSrc = readRepoFile('apps/web/src/App.tsx');
+  assert.match(appSrc, /downloadUnitMonthlyCsv/, 'Missing Unit CSV export wiring in App.tsx');
+  assert.match(appSrc, /Export CSV/, 'Missing Export CSV button in App.tsx');
+  assert.match(appSrc, /onSelectBooking=\{openModalToEdit\}/, 'Missing turnover click handler on StatCards');
+
+  const expensesSrc = readRepoFile('apps/web/src/components/TaxiExpensesPanel.tsx');
+  assert.match(expensesSrc, /syncPmsOnOilChange/, 'Missing Oil Change PMS sync state in TaxiExpensesPanel');
+  assert.match(expensesSrc, /Also update Last Oil Change \/ PMS to/, 'Missing Oil Change PMS sync checkbox in TaxiExpensesPanel');
+
+  const dayModalSrc = readRepoFile('apps/web/src/components/TaxiDayModal.tsx');
+  assert.match(dayModalSrc, /effectivePmsTargetKm/, 'Missing effectivePmsTargetKm in TaxiDayModal');
+  assert.match(dayModalSrc, /Also update Last Oil Change \/ PMS to/, 'Missing Oil Change PMS sync checkbox in TaxiDayModal');
+
+  const cashbondSrc = readRepoFile('apps/web/src/components/TaxiCashbondPanel.tsx');
+  assert.match(cashbondSrc, /downloadDriverMonthlyCsv/, 'Missing per-driver CSV export in TaxiCashbondPanel');
+  assert.match(cashbondSrc, /monthCashbond/, 'Missing current month cashbond in TaxiCashbondPanel statement');
+});

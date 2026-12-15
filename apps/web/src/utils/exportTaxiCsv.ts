@@ -1,6 +1,10 @@
-import { eachDayOfInterval, endOfMonth, format, startOfMonth } from 'date-fns';
-import { TaxiDayEntry, TaxiExpense } from '../types.js';
-import { getDayBoundaryShort, isWednesdayIso } from '../components/TaxiCashbondPanel.js';
+import { eachDayOfInterval, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
+import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
+import {
+  computeDriverCashbond,
+  getDayBoundaryShort,
+  isWednesdayIso,
+} from '../components/TaxiCashbondPanel.js';
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? '' : String(value);
@@ -170,6 +174,146 @@ export function buildTaxiMonthlyCsv({
 export function downloadTaxiMonthlyCsv(options: TaxiCsvExportOptions): string {
   const csvContent = buildTaxiMonthlyCsv(options);
   const filename = `ck-taxi-${format(options.displayMonth, 'yyyy-MM')}.csv`;
+  const blob = new Blob(['\uFEFF' + csvContent], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
+}
+
+export interface DriverCsvExportOptions {
+  driver: TaxiDriver;
+  days: TaxiDayEntry[];
+  displayMonth: Date;
+}
+
+export function buildDriverMonthlyCsv({
+  driver,
+  days,
+  displayMonth,
+}: DriverCsvExportOptions): string {
+  const monthPrefix = format(displayMonth, 'yyyy-MM');
+  const monthLabel = format(displayMonth, 'MMMM yyyy');
+  const summary = computeDriverCashbond(driver, days);
+
+  const driverMonthDays = days
+    .filter(
+      (day) =>
+        !isWednesdayIso(day.date) &&
+        day.driverId === driver.id &&
+        day.date.startsWith(monthPrefix)
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  let monthBoundary = 0;
+  let monthExpected = 0;
+  let monthCashbond = 0;
+  let monthShort = 0;
+
+  const lines: string[] = [];
+  lines.push(toCsvRow([`CK-Planner Taxi Driver Statement — ${driver.name} (${monthLabel})`]));
+  lines.push('');
+  lines.push(
+    toCsvRow([
+      'Date',
+      'Day',
+      'Boundary (PHP)',
+      'Expected Boundary (PHP)',
+      'Short (PHP)',
+      'Short Settled',
+      'Cashbond (PHP)',
+      'Notes',
+    ])
+  );
+
+  for (const entry of driverMonthDays) {
+    const boundary = Math.max(0, entry.boundary || 0);
+    const expected = Math.max(0, entry.expectedBoundary || 0);
+    const shortAmount = getDayBoundaryShort(entry);
+    const cashbond = Math.max(0, entry.cashbond || 0);
+
+    monthBoundary += boundary;
+    monthExpected += expected;
+    monthCashbond += cashbond;
+    monthShort += shortAmount;
+
+    let dayName = '';
+    try {
+      dayName = format(parseISO(entry.date), 'EEE');
+    } catch {
+      dayName = '';
+    }
+
+    lines.push(
+      toCsvRow([
+        entry.date,
+        dayName,
+        boundary,
+        expected,
+        shortAmount,
+        entry.shortSettled ? 'Yes' : shortAmount > 0 ? 'No' : '',
+        cashbond,
+        entry.note?.trim() ?? '',
+      ])
+    );
+  }
+
+  lines.push('');
+  lines.push(toCsvRow([`Monthly Summary (${monthLabel})`]));
+  lines.push(toCsvRow(['Days Driven', driverMonthDays.length]));
+  lines.push(toCsvRow(['Total Boundary (PHP)', Math.round(monthBoundary * 100) / 100]));
+  lines.push(toCsvRow(['Total Expected Boundary (PHP)', Math.round(monthExpected * 100) / 100]));
+  lines.push(toCsvRow(['Total Cashbond Earned (PHP)', Math.round(monthCashbond * 100) / 100]));
+  lines.push(toCsvRow(['Unsettled Month Short (PHP)', Math.round(monthShort * 100) / 100]));
+
+  lines.push('');
+  lines.push(toCsvRow(['All-Time Cashbond Ledger']));
+  lines.push(toCsvRow(['Total Days Driven', summary.daysDriven]));
+  lines.push(toCsvRow(['Starting Bond (PHP)', driver.initialCashbond || 0]));
+  lines.push(toCsvRow(['Total Cashbond Earned (PHP)', summary.earned]));
+  lines.push(toCsvRow(['Total Deductions (PHP)', summary.deducted]));
+  lines.push(toCsvRow(['Total Refunds Released (PHP)', summary.refunded]));
+  lines.push(toCsvRow(['Current Cashbond Balance (PHP)', summary.balance]));
+  if (driver.cashbondCap && driver.cashbondCap > 0) {
+    lines.push(toCsvRow(['Bond Cap (PHP)', driver.cashbondCap]));
+  }
+  lines.push(toCsvRow(['Total Unsettled Short (PHP)', summary.unsettledShort]));
+
+  const deductions = driver.deductions ?? [];
+  if (deductions.length > 0) {
+    lines.push('');
+    lines.push(toCsvRow(['Deduction & Refund History']));
+    lines.push(toCsvRow(['Date', 'Type', 'Reason', 'Amount (PHP)']));
+    for (const item of deductions) {
+      lines.push(
+        toCsvRow([
+          item.date,
+          item.type === 'refund' ? 'Refund' : 'Deduction',
+          item.reason,
+          item.amount,
+        ])
+      );
+    }
+  }
+
+  return lines.join('\r\n');
+}
+
+export function downloadDriverMonthlyCsv(options: DriverCsvExportOptions): string {
+  const csvContent = buildDriverMonthlyCsv(options);
+  const slug =
+    options.driver.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'driver';
+  const filename = `ck-taxi-${slug}-${format(options.displayMonth, 'yyyy-MM')}.csv`;
   const blob = new Blob(['\uFEFF' + csvContent], {
     type: 'text/csv;charset=utf-8;',
   });
