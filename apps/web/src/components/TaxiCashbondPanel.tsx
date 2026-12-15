@@ -192,10 +192,25 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
       ? drivers
       : drivers.filter((driver) => driver.id === selectedDriverId);
 
-  const driverEntries = visibleDrivers.map((driver) => ({
-    driver,
-    summary: computeDriverCashbond(driver, days),
-  }));
+  const driverEntries = visibleDrivers.map((driver) => {
+    const summary = computeDriverCashbond(driver, days);
+    const monthMatchingDays = days.filter(
+      (dayItem) =>
+        !isWednesdayIso(dayItem.date) &&
+        dayItem.driverId === driver.id &&
+        dayItem.date.startsWith(monthPrefix)
+    );
+    const monthDaysDriven = monthMatchingDays.length;
+    const monthBoundary = Math.round(
+      monthMatchingDays.reduce((sum, dayItem) => sum + Math.max(0, dayItem.boundary || 0), 0) * 100
+    ) / 100;
+    return {
+      driver,
+      summary,
+      monthDaysDriven,
+      monthBoundary,
+    };
+  });
 
   const totalBalance = driverEntries.reduce((sum, item) => sum + item.summary.balance, 0);
   const totalDaysDriven = driverEntries.reduce((sum, item) => sum + item.summary.daysDriven, 0);
@@ -570,7 +585,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {driverEntries.map(({ driver, summary }) => {
+          {driverEntries.map(({ driver, summary, monthDaysDriven, monthBoundary }) => {
             const isDeducting = deductingDriverId === driver.id;
             const isEditingBond = editingBondDriverId === driver.id;
             const isSettling = settlingDriverId === driver.id;
@@ -615,6 +630,24 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                       {driver.initialCashbond > 0 && ` + ${formatPhp(driver.initialCashbond)} start`}
                       {summary.deducted > 0 && ` − ${formatPhp(summary.deducted)}`}
                       {summary.refunded > 0 && ` − ${formatPhp(summary.refunded)} ref`}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 tabular-nums mt-0.5">
+                      <span className="text-zinc-500">{monthLabel}:</span>{' '}
+                      {monthDaysDriven > 0 ? (
+                        readOnly ? (
+                          <span>{monthDaysDriven}d driven</span>
+                        ) : (
+                          <>
+                            <span>{monthDaysDriven}d</span>
+                            {' · '}
+                            <span className="text-emerald-400 font-medium">
+                              {formatPhp(monthBoundary)}
+                            </span>
+                          </>
+                        )
+                      ) : (
+                        <span className="text-zinc-500">No days</span>
+                      )}
                     </p>
                   </div>
 

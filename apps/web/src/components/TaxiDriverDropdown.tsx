@@ -25,6 +25,7 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
   onUnauthorized,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const [newDriverName, setNewDriverName] = useState('');
   const [initialCashbond, setInitialCashbond] = useState('');
   const [cashbondCap, setCashbondCap] = useState('');
@@ -63,6 +64,39 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
     selectedDriverId === 'all'
       ? null
       : drivers.find((driver) => driver.id === selectedDriverId) ?? null;
+
+  const selectableDriverIds: Array<string | 'all'> = ['all', ...drivers.map((driver) => driver.id)];
+
+  const handleTriggerKeyDown = (keyEvent: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (keyEvent.key === 'ArrowDown' || keyEvent.key === 'ArrowUp') {
+      keyEvent.preventDefault();
+      const step = keyEvent.key === 'ArrowDown' ? 1 : -1;
+      if (!isOpen) {
+        const selectedIdx = selectableDriverIds.indexOf(selectedDriverId);
+        setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        setErrorMsg(null);
+        setConfirmDeleteId(null);
+        setIsOpen(true);
+        return;
+      }
+      setHighlightedIndex((prevIdx) => {
+        const count = selectableDriverIds.length;
+        const baseIdx = prevIdx < 0 ? 0 : prevIdx;
+        return (baseIdx + step + count) % count;
+      });
+    } else if (keyEvent.key === 'Enter' && isOpen) {
+      keyEvent.preventDefault();
+      const chosenIdx = highlightedIndex >= 0 ? highlightedIndex : 0;
+      const chosenDriverId = selectableDriverIds[chosenIdx];
+      if (chosenDriverId !== undefined) {
+        onSelectDriver(chosenDriverId);
+      }
+      setIsOpen(false);
+    } else if (keyEvent.key === 'Escape' && isOpen) {
+      keyEvent.preventDefault();
+      setIsOpen(false);
+    }
+  };
 
   const handleAddDriver = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -137,8 +171,17 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
         onClick={() => {
           setErrorMsg(null);
           setConfirmDeleteId(null);
-          setIsOpen((prev) => !prev);
+          setIsOpen((prev) => {
+            const nextOpen = !prev;
+            if (nextOpen) {
+              const selectedIdx = selectableDriverIds.indexOf(selectedDriverId);
+              setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+            }
+            return nextOpen;
+          });
         }}
+        onKeyDown={handleTriggerKeyDown}
+        aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={panelId}
         className="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 transition-colors flex items-center justify-between gap-2"
@@ -170,9 +213,12 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
           className="absolute right-0 mt-1.5 w-full sm:w-80 bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl z-30 p-2.5 space-y-2"
         >
           {/* Filter Options */}
-          <div className="max-h-56 overflow-y-auto space-y-1">
+          <div role="listbox" aria-label="Filter by driver" className="max-h-56 overflow-y-auto space-y-1">
             <button
               type="button"
+              role="option"
+              aria-selected={selectedDriverId === 'all'}
+              onMouseEnter={() => setHighlightedIndex(0)}
               onClick={() => {
                 onSelectDriver('all');
                 setIsOpen(false);
@@ -180,8 +226,10 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
               className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-colors ${
                 selectedDriverId === 'all'
                   ? 'bg-zinc-800 text-zinc-50'
+                  : highlightedIndex === 0
+                  ? 'bg-zinc-900 text-zinc-100'
                   : 'text-zinc-300 hover:bg-zinc-900'
-              }`}
+              } ${highlightedIndex === 0 ? 'ring-1 ring-inset ring-emerald-500/70' : ''}`}
             >
               <span>All Drivers ({drivers.length})</span>
               {selectedDriverId === 'all' && (
@@ -189,17 +237,26 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
               )}
             </button>
 
-            {drivers.map((driver) => {
+            {drivers.map((driver, driverIdx) => {
+              const optionIndex = driverIdx + 1;
               const isSelected = selectedDriverId === driver.id;
+              const isHighlighted = highlightedIndex === optionIndex;
               const isConfirming = confirmDeleteId === driver.id;
               const balance = driverBalances.get(driver.id) ?? driver.initialCashbond;
 
               return (
                 <div
                   key={driver.id}
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseEnter={() => setHighlightedIndex(optionIndex)}
                   className={`flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${
-                    isSelected ? 'bg-zinc-800 text-zinc-50' : 'hover:bg-zinc-900/80 text-zinc-300'
-                  }`}
+                    isSelected
+                      ? 'bg-zinc-800 text-zinc-50'
+                      : isHighlighted
+                      ? 'bg-zinc-900 text-zinc-100'
+                      : 'hover:bg-zinc-900/80 text-zinc-300'
+                  } ${isHighlighted ? 'ring-1 ring-inset ring-emerald-500/70' : ''}`}
                 >
                   <button
                     type="button"

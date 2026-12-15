@@ -6,6 +6,7 @@ import {
   UpdateBookingPayload,
   AvailabilityCheckResponse,
   CreateTaxiExpensePayload,
+  UpdateTaxiExpensePayload,
   SaveTaxiDayPayload,
   TaxiDayEntry,
   TaxiDeductionType,
@@ -516,6 +517,21 @@ export async function createTaxiExpense(
   return data.expense;
 }
 
+export async function updateTaxiExpense(
+  expenseId: string,
+  payload: UpdateTaxiExpensePayload
+): Promise<TaxiExpense> {
+  const responsePayload = await requestTaxiJson<{ expense: TaxiExpense }>(
+    `/taxi/expenses/${encodeURIComponent(expenseId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    'Failed to update expense'
+  );
+  return responsePayload.expense;
+}
+
 export async function deleteTaxiExpense(expenseId: string): Promise<void> {
   await requestTaxiJson<Record<string, unknown>>(
     `/taxi/expenses/${encodeURIComponent(expenseId)}`,
@@ -549,4 +565,19 @@ export async function deleteTaxiWednesdayNote(
     'Failed to remove Wednesday note'
   );
   return noteResponse.day ?? null;
+}
+
+export async function saveTaxiWednesdayOdometer(
+  date: string,
+  odometerReading: number | null
+): Promise<TaxiDayEntry | null> {
+  const odoResponse = await requestTaxiJson<{ day: TaxiDayEntry | null }>(
+    `/taxi/wednesday/${encodeURIComponent(date)}/odometer`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ odometerReading }),
+    },
+    'Failed to save odometer reading'
+  );
+  return odoResponse.day ?? null;
 }

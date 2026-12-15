@@ -56300,7 +56300,8 @@ function buildPublicTaxiState(drivers, days) {
   for (const entry of days) {
     if (isWednesdayIso(entry.date)) {
       const wednesdayNotes = entry.wednesdayNotes ?? [];
-      if (wednesdayNotes.length > 0 || Boolean(entry.note)) {
+      const odometerReading = typeof entry.odometerReading === "number" && Number.isFinite(entry.odometerReading) ? entry.odometerReading : null;
+      if (wednesdayNotes.length > 0 || Boolean(entry.note) || odometerReading !== null) {
         publicDays.push({
           date: entry.date,
           driverId: null,
@@ -56311,6 +56312,7 @@ function buildPublicTaxiState(drivers, days) {
           cashbond: 0,
           note: entry.note || "",
           wednesdayNotes,
+          odometerReading,
           updatedAt: entry.updatedAt
         });
       }
@@ -56378,6 +56380,7 @@ function toTaxiDay(doc) {
     cashbond: rest.cashbond ?? 0,
     note: rest.note ?? "",
     wednesdayNotes: rest.wednesdayNotes ?? [],
+    odometerReading: typeof rest.odometerReading === "number" && Number.isFinite(rest.odometerReading) ? rest.odometerReading : null,
     updatedAt: rest.updatedAt
   };
 }
@@ -56592,12 +56595,48 @@ async function removeTaxiWednesdayNote(date, noteId, updatedAt) {
   if (!updated) {
     return { found: false, day: null };
   }
-  const hasNotes = Boolean(updated.note) || (updated.wednesdayNotes?.length ?? 0) > 0;
+  const hasNotes = Boolean(updated.note) || (updated.wednesdayNotes?.length ?? 0) > 0 || typeof updated.odometerReading === "number" && Number.isFinite(updated.odometerReading);
   if (!hasNotes) {
     await daysCollection.deleteOne({ _id: date });
     return { found: true, day: null };
   }
   return { found: true, day: toTaxiDay(updated) };
+}
+async function updateTaxiWednesdayOdometer(date, odometerReading, updatedAt) {
+  const daysCollection = await getTaxiDaysCollection();
+  if (odometerReading === null) {
+    const existing = await daysCollection.findOne({ _id: date });
+    if (!existing) return null;
+    const hasOtherContent = Boolean(existing.note) || (existing.wednesdayNotes?.length ?? 0) > 0;
+    if (!hasOtherContent) {
+      await daysCollection.deleteOne({ _id: date });
+      return null;
+    }
+    const updated2 = await daysCollection.findOneAndUpdate(
+      { _id: date },
+      { $set: { odometerReading: null, updatedAt } },
+      { returnDocument: "after" }
+    );
+    return updated2 ? toTaxiDay(updated2) : null;
+  }
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date },
+    {
+      $set: { odometerReading, updatedAt },
+      $setOnInsert: {
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note: "",
+        wednesdayNotes: []
+      }
+    },
+    { upsert: true, returnDocument: "after" }
+  );
+  return updated ? toTaxiDay(updated) : null;
 }
 async function deleteTaxiDay(date) {
   const col = await getTaxiDaysCollection();
@@ -56612,6 +56651,15 @@ async function getAllTaxiExpenses() {
 async function insertTaxiExpense(expense) {
   const col = await getTaxiExpensesCollection();
   await col.insertOne(toTaxiExpenseDoc(expense));
+}
+async function updateTaxiExpense(id, updates) {
+  const expensesCollection = await getTaxiExpensesCollection();
+  const updated = await expensesCollection.findOneAndUpdate(
+    { _id: id },
+    { $set: updates },
+    { returnDocument: "after" }
+  );
+  return updated ? toTaxiExpense(updated) : null;
 }
 async function deleteTaxiExpense(id) {
   const col = await getTaxiExpensesCollection();
@@ -57037,6 +57085,39 @@ router.delete(
         return;
       }
       res.json({ success: true, day: deleteOutcome.day });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.patch(
+  "/taxi/wednesday/:date/odometer",
+  requireViewer,
+  async (req, res, next) => {
+    try {
+      const date = req.params.date;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: "Odometer readings can only be logged on Wednesday coding days." });
+        return;
+      }
+      const rawReading = req.body?.odometerReading;
+      let parsedReading;
+      if (rawReading === null || rawReading === void 0 || rawReading === "") {
+        parsedReading = null;
+      } else {
+        const numericReading = Number(rawReading);
+        if (!Number.isFinite(numericReading) || numericReading < 0 || numericReading > 9999999) {
+          res.status(400).json({ error: "Enter a valid odometer reading in km (0 or greater)." });
+          return;
+        }
+        parsedReading = Math.round(numericReading);
+      }
+      const updatedDay = await updateTaxiWednesdayOdometer(
+        date,
+        parsedReading,
+        (/* @__PURE__ */ new Date()).toISOString()
+      );
+      res.json({ success: true, day: updatedDay });
     } catch (err) {
       next(err);
     }
@@ -57769,7 +57850,8 @@ router.put("/taxi/days/:date", async (req, res, next) => {
       }
       const existingWed = await getTaxiDayByDate(date);
       const existingWedNotes = existingWed?.wednesdayNotes ?? [];
-      if (!note && existingWedNotes.length === 0) {
+      const existingOdometer = existingWed?.odometerReading ?? null;
+      if (!note && existingWedNotes.length === 0 && existingOdometer === null) {
         await deleteTaxiDay(date);
         res.json({ success: true, day: null });
         return;
@@ -57784,6 +57866,7 @@ router.put("/taxi/days/:date", async (req, res, next) => {
         cashbond: 0,
         note,
         wednesdayNotes: existingWedNotes,
+        odometerReading: existingOdometer,
         updatedAt: now
       };
       await upsertTaxiDay(wedEntry);
@@ -57856,6 +57939,55 @@ router.post("/taxi/expenses", async (req, res, next) => {
     };
     await insertTaxiExpense(expense);
     res.status(201).json({ success: true, expense });
+  } catch (err) {
+    next(err);
+  }
+});
+router.patch("/taxi/expenses/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const body = req.body;
+    const updates = {};
+    if (body.date !== void 0) {
+      if (typeof body.date !== "string" || !isValidIsoDate(body.date)) {
+        res.status(400).json({ error: "Valid expense date (YYYY-MM-DD) is required." });
+        return;
+      }
+      updates.date = body.date;
+    }
+    if (body.category !== void 0) {
+      if (!VALID_EXPENSE_CATEGORIES.includes(body.category)) {
+        res.status(400).json({ error: "Select a valid expense category." });
+        return;
+      }
+      updates.category = body.category;
+    }
+    if (body.amount !== void 0) {
+      const parsedAmount = Number(body.amount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        res.status(400).json({ error: "Expense amount must be greater than 0." });
+        return;
+      }
+      updates.amount = roundCurrency2(parsedAmount);
+    }
+    if (body.description !== void 0) {
+      const trimmedDescription = typeof body.description === "string" ? body.description.trim() : "";
+      if (!trimmedDescription || trimmedDescription.length > 200) {
+        res.status(400).json({ error: "Description is required (max 200 characters)." });
+        return;
+      }
+      updates.description = trimmedDescription;
+    }
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: "Provide at least one expense field to update." });
+      return;
+    }
+    const updatedExpense = await updateTaxiExpense(id, updates);
+    if (!updatedExpense) {
+      res.status(404).json({ error: "Expense not found." });
+      return;
+    }
+    res.json({ success: true, expense: updatedExpense });
   } catch (err) {
     next(err);
   }

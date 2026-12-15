@@ -1,8 +1,27 @@
-import React, { useState } from 'react';
-import { format } from 'date-fns';
-import { Plus, Trash2, Wrench, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { format, parseISO } from 'date-fns';
+import {
+  Check,
+  ChevronDown,
+  Disc,
+  Droplets,
+  FileCheck2,
+  Fuel,
+  Gauge,
+  Pencil,
+  Plus,
+  Tag,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { TaxiExpense, TaxiExpenseCategory } from '../types.js';
-import { createTaxiExpense, deleteTaxiExpense, UnauthorizedError } from '../api.js';
+import {
+  createTaxiExpense,
+  deleteTaxiExpense,
+  UnauthorizedError,
+  updateTaxiExpense,
+} from '../api.js';
 import { formatPhp } from './TaxiCashbondPanel.js';
 
 const EXPENSE_CATEGORIES: TaxiExpenseCategory[] = [
@@ -14,9 +33,175 @@ const EXPENSE_CATEGORIES: TaxiExpenseCategory[] = [
   'Other',
 ];
 
+export function ExpenseCategoryIcon({
+  category,
+  className = 'w-3.5 h-3.5 shrink-0',
+}: {
+  category: TaxiExpenseCategory;
+  className?: string;
+}) {
+  switch (category) {
+    case 'Maintenance':
+      return <Wrench className={`${className} text-rose-400`} aria-hidden="true" />;
+    case 'Oil & Fluids':
+      return <Droplets className={`${className} text-amber-400`} aria-hidden="true" />;
+    case 'Tires & Brakes':
+      return <Disc className={`${className} text-sky-400`} aria-hidden="true" />;
+    case 'Registration / LTO':
+      return <FileCheck2 className={`${className} text-violet-400`} aria-hidden="true" />;
+    case 'Fuel':
+      return <Fuel className={`${className} text-emerald-400`} aria-hidden="true" />;
+    default:
+      return <Tag className={`${className} text-zinc-400`} aria-hidden="true" />;
+  }
+}
+
+interface CategoryDropdownProps {
+  value: TaxiExpenseCategory;
+  onChange: (nextCategory: TaxiExpenseCategory) => void;
+  ariaLabel?: string;
+}
+
+export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
+  value,
+  onChange,
+  ariaLabel = 'Expense category',
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleOutsideClick = (mouseEvent: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(mouseEvent.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleEscape = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isOpen]);
+
+  const handleTriggerKeyDown = (keyEvent: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (keyEvent.key === 'ArrowDown' || keyEvent.key === 'ArrowUp') {
+      keyEvent.preventDefault();
+      const step = keyEvent.key === 'ArrowDown' ? 1 : -1;
+      if (!isOpen) {
+        const selectedIdx = EXPENSE_CATEGORIES.indexOf(value);
+        setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        setIsOpen(true);
+        return;
+      }
+      setHighlightedIndex((prevIdx) => {
+        const count = EXPENSE_CATEGORIES.length;
+        const baseIdx = prevIdx < 0 ? 0 : prevIdx;
+        return (baseIdx + step + count) % count;
+      });
+    } else if (keyEvent.key === 'Enter' && isOpen) {
+      keyEvent.preventDefault();
+      const chosenIdx = highlightedIndex >= 0 ? highlightedIndex : 0;
+      const chosenCategory = EXPENSE_CATEGORIES[chosenIdx];
+      if (chosenCategory) {
+        onChange(chosenCategory);
+      }
+      setIsOpen(false);
+    } else if (keyEvent.key === 'Escape' && isOpen) {
+      keyEvent.preventDefault();
+      setIsOpen(false);
+    }
+  };
+
+  return (
+    <div ref={menuRef} className="relative min-w-0 w-full">
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        onClick={() => {
+          setIsOpen((prevOpen) => {
+            const nextOpen = !prevOpen;
+            if (nextOpen) {
+              const selectedIdx = EXPENSE_CATEGORIES.indexOf(value);
+              setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+            }
+            return nextOpen;
+          });
+        }}
+        onKeyDown={handleTriggerKeyDown}
+        className={`w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-[#111113] border text-xs text-zinc-100 hover:bg-zinc-900 transition-colors ${
+          isOpen ? 'border-rose-500' : 'border-zinc-800'
+        }`}
+      >
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <ExpenseCategoryIcon category={value} />
+          <span className="truncate">{value}</span>
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 shrink-0 text-zinc-400 transition-transform ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          role="listbox"
+          aria-label={ariaLabel}
+          className="absolute left-0 right-0 mt-1 rounded-lg border border-zinc-800 bg-[#111113] shadow-2xl p-1 z-40 space-y-0.5"
+        >
+          {EXPENSE_CATEGORIES.map((categoryOption, optionIndex) => {
+            const isSelected = value === categoryOption;
+            const isHighlighted = highlightedIndex === optionIndex;
+            return (
+              <button
+                key={categoryOption}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onMouseEnter={() => setHighlightedIndex(optionIndex)}
+                onClick={() => {
+                  onChange(categoryOption);
+                  setIsOpen(false);
+                }}
+                className={`w-full text-left px-2 py-1.5 rounded-md text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
+                  isSelected
+                    ? 'bg-zinc-800 text-zinc-50'
+                    : isHighlighted
+                    ? 'bg-zinc-900 text-zinc-100'
+                    : 'text-zinc-300 hover:bg-zinc-900'
+                } ${isHighlighted ? 'ring-1 ring-inset ring-rose-500/70' : ''}`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <ExpenseCategoryIcon category={categoryOption} />
+                  <span className="truncate">{categoryOption}</span>
+                </span>
+                {isSelected && (
+                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface TaxiExpensesPanelProps {
   expenses: TaxiExpense[];
   displayMonth: Date;
+  latestOdometer?: { date: string; reading: number } | null;
   onStateChanged: () => Promise<void> | void;
   onUnauthorized?: () => void;
 }
@@ -24,10 +209,12 @@ interface TaxiExpensesPanelProps {
 export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   expenses,
   displayMonth,
+  latestOdometer = null,
   onStateChanged,
   onUnauthorized,
 }) => {
   const [scope, setScope] = useState<'month' | 'all'>('month');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | TaxiExpenseCategory>('all');
   const [isAdding, setIsAdding] = useState(false);
   const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [category, setCategory] = useState<TaxiExpenseCategory>('Maintenance');
@@ -35,24 +222,47 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   const [description, setDescription] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editCategory, setEditCategory] = useState<TaxiExpenseCategory>('Maintenance');
+  const [editAmountInput, setEditAmountInput] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [isUpdatingExpense, setIsUpdatingExpense] = useState(false);
+
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const monthPrefix = format(displayMonth, 'yyyy-MM');
   const monthLabel = format(displayMonth, 'MMM');
 
-  const visibleExpenses =
+  const scopedExpenses =
     scope === 'month'
       ? expenses.filter((item) => item.date.startsWith(monthPrefix))
       : expenses;
+
+  const categoryTotals = new Map<TaxiExpenseCategory, { total: number; count: number }>();
+  for (const expenseItem of scopedExpenses) {
+    const existing = categoryTotals.get(expenseItem.category) ?? { total: 0, count: 0 };
+    existing.total = Math.round((existing.total + Math.max(0, expenseItem.amount || 0)) * 100) / 100;
+    existing.count += 1;
+    categoryTotals.set(expenseItem.category, existing);
+  }
+
+  const activeCategoryEntries = EXPENSE_CATEGORIES.filter((cat) => categoryTotals.has(cat));
+
+  const visibleExpenses =
+    categoryFilter === 'all'
+      ? scopedExpenses
+      : scopedExpenses.filter((item) => item.category === categoryFilter);
 
   const visibleTotal = visibleExpenses.reduce(
     (sum, item) => sum + Math.max(0, item.amount || 0),
     0
   );
 
-  const handleSaveExpense = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveExpense = async (formEvent: React.FormEvent) => {
+    formEvent.preventDefault();
     setErrorMsg(null);
 
     const parsedAmount = Number(amountInput);
@@ -92,6 +302,55 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
     }
   };
 
+  const startEditingExpense = (expenseItem: TaxiExpense) => {
+    setErrorMsg(null);
+    setConfirmDeleteId(null);
+    setEditingExpenseId(expenseItem.id);
+    setEditDate(expenseItem.date);
+    setEditCategory(expenseItem.category);
+    setEditAmountInput(String(expenseItem.amount));
+    setEditDescription(expenseItem.description);
+  };
+
+  const handleSaveEditedExpense = async (formEvent: React.FormEvent, expenseId: string) => {
+    formEvent.preventDefault();
+    setErrorMsg(null);
+
+    const parsedAmount = Number(editAmountInput);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setErrorMsg('Enter an expense amount greater than 0.');
+      return;
+    }
+    if (!editDate) {
+      setErrorMsg('Select an expense date.');
+      return;
+    }
+    if (!editDescription.trim()) {
+      setErrorMsg('Enter an expense description.');
+      return;
+    }
+
+    try {
+      setIsUpdatingExpense(true);
+      await updateTaxiExpense(expenseId, {
+        date: editDate,
+        category: editCategory,
+        amount: parsedAmount,
+        description: editDescription.trim(),
+      });
+      await onStateChanged();
+      setEditingExpenseId(null);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update expense.');
+    } finally {
+      setIsUpdatingExpense(false);
+    }
+  };
+
   const handleDelete = async (expenseId: string) => {
     setErrorMsg(null);
     try {
@@ -99,6 +358,9 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
       await deleteTaxiExpense(expenseId);
       await onStateChanged();
       setConfirmDeleteId(null);
+      if (editingExpenseId === expenseId) {
+        setEditingExpenseId(null);
+      }
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();
@@ -113,17 +375,32 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   return (
     <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 sm:p-5 space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <Wrench className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
-          <div>
-            <h3 className="text-sm font-semibold text-zinc-100">
-              Maintenance & Expenses
-            </h3>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-zinc-100">
+                Maintenance &amp; Expenses
+              </h3>
+              {latestOdometer && (
+                <span
+                  title={`Latest Wednesday coding-day odometer reading (${latestOdometer.date})`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/30 text-[11px] font-medium text-sky-300 tabular-nums"
+                >
+                  <Gauge className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{latestOdometer.reading.toLocaleString('en-PH')} km</span>
+                  <span className="text-sky-400/70 font-normal">
+                    ({format(parseISO(latestOdometer.date), 'MMM d')})
+                  </span>
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-zinc-500 tabular-nums">
               {scope === 'month' ? `${monthLabel} total:` : 'All-time total:'}{' '}
               <span className="text-rose-300 font-medium">{formatPhp(visibleTotal)}</span>
               {' · '}
               {visibleExpenses.length} {visibleExpenses.length === 1 ? 'item' : 'items'}
+              {categoryFilter !== 'all' && ` (${categoryFilter})`}
             </p>
           </div>
         </div>
@@ -177,6 +454,44 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
         </div>
       </div>
 
+      {/* Category Breakdown & Filter Strip */}
+      {activeCategoryEntries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('all')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+              categoryFilter === 'all'
+                ? 'bg-zinc-800 border-zinc-700 text-zinc-100'
+                : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            All ({scopedExpenses.length})
+          </button>
+          {activeCategoryEntries.map((cat) => {
+            const stats = categoryTotals.get(cat);
+            if (!stats) return null;
+            const isSelected = categoryFilter === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(isSelected ? 'all' : cat)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors inline-flex items-center gap-1.5 tabular-nums ${
+                  isSelected
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                    : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-300 hover:border-zinc-700'
+                }`}
+              >
+                <ExpenseCategoryIcon category={cat} className="w-3 h-3 shrink-0" />
+                <span>{cat}</span>
+                <span className="text-rose-300/90">{formatPhp(stats.total)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {errorMsg && (
         <p role="alert" className="text-xs text-rose-400">
           {errorMsg}
@@ -194,21 +509,14 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
               required
               aria-label="Expense date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(event) => setDate(event.target.value)}
               className="min-w-0 w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-rose-500"
             />
-            <select
-              aria-label="Expense category"
+            <CategoryDropdown
               value={category}
-              onChange={(e) => setCategory(e.target.value as TaxiExpenseCategory)}
-              className="min-w-0 w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-rose-500"
-            >
-              {EXPENSE_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat} className="bg-zinc-950 text-zinc-100">
-                  {cat}
-                </option>
-              ))}
-            </select>
+              onChange={setCategory}
+              ariaLabel="Expense category"
+            />
             <input
               type="number"
               min="0.01"
@@ -217,7 +525,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
               aria-label="Expense amount in pesos"
               placeholder="Amount (₱)"
               value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
+              onChange={(event) => setAmountInput(event.target.value)}
               className="min-w-0 w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-500 tabular-nums"
             />
           </div>
@@ -230,7 +538,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
               aria-label="Expense description"
               placeholder="e.g., Wednesday coding oil change & filter"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(event) => setDescription(event.target.value)}
               className="min-w-0 flex-1 px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-500"
             />
             <button
@@ -246,22 +554,91 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
 
       {visibleExpenses.length === 0 ? (
         <p className="text-xs text-zinc-500 py-1">
-          {scope === 'month'
+          {categoryFilter !== 'all'
+            ? `No ${categoryFilter} expenses logged${scope === 'month' ? ` in ${monthLabel}` : ''}.`
+            : scope === 'month'
             ? `No maintenance or expenses logged in ${monthLabel}.`
             : 'No maintenance or expenses logged yet.'}
         </p>
       ) : (
-        <div className="divide-y divide-zinc-800/60 max-h-56 overflow-y-auto">
+        <div className="divide-y divide-zinc-800/60 max-h-64 overflow-y-auto">
           {visibleExpenses.map((expense) => {
             const isConfirming = confirmDeleteId === expense.id;
+            const isEditingRow = editingExpenseId === expense.id;
+
+            if (isEditingRow) {
+              return (
+                <form
+                  key={expense.id}
+                  onSubmit={(formEvent) => handleSaveEditedExpense(formEvent, expense.id)}
+                  className="py-2.5 space-y-2"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="date"
+                      required
+                      aria-label="Edit expense date"
+                      value={editDate}
+                      onChange={(event) => setEditDate(event.target.value)}
+                      className="min-w-0 w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-rose-500"
+                    />
+                    <CategoryDropdown
+                      value={editCategory}
+                      onChange={setEditCategory}
+                      ariaLabel="Edit expense category"
+                    />
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="any"
+                      required
+                      aria-label="Edit expense amount"
+                      value={editAmountInput}
+                      onChange={(event) => setEditAmountInput(event.target.value)}
+                      className="min-w-0 w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-rose-500 tabular-nums"
+                    />
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      required
+                      maxLength={200}
+                      aria-label="Edit expense description"
+                      value={editDescription}
+                      onChange={(event) => setEditDescription(event.target.value)}
+                      className="min-w-0 flex-1 px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-rose-500"
+                    />
+                    <div className="flex items-center justify-end gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isUpdatingExpense}
+                        onClick={() => setEditingExpenseId(null)}
+                        className="px-2.5 py-1.5 rounded-md text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isUpdatingExpense}
+                        className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {isUpdatingExpense ? 'Saving...' : 'Save'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              );
+            }
+
             return (
               <div
                 key={expense.id}
                 className="py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-                  <span className="w-fit px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 shrink-0">
-                    {expense.category}
+                  <span className="w-fit inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 shrink-0">
+                    <ExpenseCategoryIcon category={expense.category} className="w-3 h-3 shrink-0" />
+                    <span>{expense.category}</span>
                   </span>
                   <div className="min-w-0">
                     <div className="text-zinc-200 truncate">{expense.description}</div>
@@ -269,8 +646,8 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-medium text-rose-400 tabular-nums">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="font-medium text-rose-400 tabular-nums mr-1">
                     -{formatPhp(expense.amount)}
                   </span>
                   {isConfirming ? (
@@ -293,14 +670,26 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(expense.id)}
-                      className="p-2 sm:p-1 text-zinc-500 hover:text-rose-400 transition-colors"
-                      aria-label={`Delete expense ${expense.description}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => startEditingExpense(expense)}
+                        className="p-2 sm:p-1 text-zinc-500 hover:text-zinc-200 transition-colors"
+                        aria-label={`Edit expense ${expense.description}`}
+                        title="Edit expense"
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(expense.id)}
+                        className="p-2 sm:p-1 text-zinc-500 hover:text-rose-400 transition-colors"
+                        aria-label={`Delete expense ${expense.description}`}
+                        title="Delete expense"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

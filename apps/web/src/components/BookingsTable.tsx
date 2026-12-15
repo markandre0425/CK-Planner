@@ -10,6 +10,7 @@ import {
   Pencil,
   ChevronDown,
   Layers,
+  CircleDot,
 } from 'lucide-react';
 import { BookingPlatform, BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
@@ -53,6 +54,17 @@ const PLATFORM_FILTER_OPTIONS: Array<{ value: 'all' | BookingPlatform; label: st
   { value: 'Direct', label: 'Direct' },
 ];
 
+const STATUS_FILTER_OPTIONS: Array<{
+  value: 'all' | 'confirmed' | 'pending' | 'cancelled';
+  label: string;
+  dotClass?: string;
+}> = [
+  { value: 'all', label: 'All Statuses' },
+  { value: 'confirmed', label: 'Confirmed', dotClass: 'bg-emerald-500' },
+  { value: 'pending', label: 'Pending', dotClass: 'bg-amber-500' },
+  { value: 'cancelled', label: 'Cancelled', dotClass: 'bg-rose-500' },
+];
+
 export const BookingsTable: React.FC<BookingsTableProps> = ({
   bookings,
   isLoading = false,
@@ -69,6 +81,9 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   const [highlightedPlatformIndex, setHighlightedPlatformIndex] = useState<number>(-1);
   const platformMenuRef = useRef<HTMLDivElement>(null);
   const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
+  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
+  const [highlightedStatusIndex, setHighlightedStatusIndex] = useState<number>(-1);
+  const statusMenuRef = useRef<HTMLDivElement>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingBookingId, setDeletingBookingId] = useState<string | null>(null);
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null);
@@ -79,15 +94,20 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   }, [initialStatusFilter]);
 
   useEffect(() => {
-    if (!isPlatformMenuOpen) return;
+    if (!isPlatformMenuOpen && !isStatusMenuOpen) return;
     const handleOutsideClick = (mouseEvent: MouseEvent) => {
-      if (platformMenuRef.current && !platformMenuRef.current.contains(mouseEvent.target as Node)) {
+      const targetNode = mouseEvent.target as Node;
+      if (isPlatformMenuOpen && platformMenuRef.current && !platformMenuRef.current.contains(targetNode)) {
         setIsPlatformMenuOpen(false);
+      }
+      if (isStatusMenuOpen && statusMenuRef.current && !statusMenuRef.current.contains(targetNode)) {
+        setIsStatusMenuOpen(false);
       }
     };
     const handleEscape = (keyEvent: KeyboardEvent) => {
       if (keyEvent.key === 'Escape') {
         setIsPlatformMenuOpen(false);
+        setIsStatusMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
@@ -96,7 +116,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
       document.removeEventListener('mousedown', handleOutsideClick);
       window.removeEventListener('keydown', handleEscape);
     };
-  }, [isPlatformMenuOpen]);
+  }, [isPlatformMenuOpen, isStatusMenuOpen]);
 
   const handlePlatformTriggerKeyDown = (keyEvent: React.KeyboardEvent<HTMLButtonElement>) => {
     if (keyEvent.key === 'ArrowDown' || keyEvent.key === 'ArrowUp') {
@@ -105,6 +125,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
       if (!isPlatformMenuOpen) {
         const selectedIdx = PLATFORM_FILTER_OPTIONS.findIndex((opt) => opt.value === platformFilter);
         setHighlightedPlatformIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        setIsStatusMenuOpen(false);
         setIsPlatformMenuOpen(true);
         return;
       }
@@ -124,6 +145,36 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
     } else if (keyEvent.key === 'Escape' && isPlatformMenuOpen) {
       keyEvent.preventDefault();
       setIsPlatformMenuOpen(false);
+    }
+  };
+
+  const handleStatusTriggerKeyDown = (keyEvent: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (keyEvent.key === 'ArrowDown' || keyEvent.key === 'ArrowUp') {
+      keyEvent.preventDefault();
+      const step = keyEvent.key === 'ArrowDown' ? 1 : -1;
+      if (!isStatusMenuOpen) {
+        const selectedIdx = STATUS_FILTER_OPTIONS.findIndex((opt) => opt.value === statusFilter);
+        setHighlightedStatusIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        setIsPlatformMenuOpen(false);
+        setIsStatusMenuOpen(true);
+        return;
+      }
+      setHighlightedStatusIndex((prevIdx) => {
+        const count = STATUS_FILTER_OPTIONS.length;
+        const baseIdx = prevIdx < 0 ? 0 : prevIdx;
+        return (baseIdx + step + count) % count;
+      });
+    } else if (keyEvent.key === 'Enter' && isStatusMenuOpen) {
+      keyEvent.preventDefault();
+      const chosenIdx = highlightedStatusIndex >= 0 ? highlightedStatusIndex : 0;
+      const chosenOption = STATUS_FILTER_OPTIONS[chosenIdx];
+      if (chosenOption) {
+        setStatusFilter(chosenOption.value);
+      }
+      setIsStatusMenuOpen(false);
+    } else if (keyEvent.key === 'Escape' && isStatusMenuOpen) {
+      keyEvent.preventDefault();
+      setIsStatusMenuOpen(false);
     }
   };
 
@@ -192,6 +243,10 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
     PLATFORM_FILTER_OPTIONS.find((opt) => opt.value === platformFilter) ||
     PLATFORM_FILTER_OPTIONS[0];
 
+  const activeStatusOption =
+    STATUS_FILTER_OPTIONS.find((opt) => opt.value === statusFilter) ||
+    STATUS_FILTER_OPTIONS[0];
+
   return (
     <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-visible transition-colors">
       {/* Table Controls */}
@@ -222,6 +277,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
                 setIsPlatformMenuOpen((prevOpen) => {
                   const nextOpen = !prevOpen;
                   if (nextOpen) {
+                    setIsStatusMenuOpen(false);
                     const selectedIdx = PLATFORM_FILTER_OPTIONS.findIndex(
                       (opt) => opt.value === platformFilter
                     );
@@ -317,17 +373,107 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
             )}
           </div>
 
-          <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            className="min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg bg-[var(--unit-bg)] border border-[var(--unit-border)] text-xs text-[var(--unit-fg)]"
-          >
-            <option value="all" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>All Statuses</option>
-            <option value="confirmed" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Confirmed</option>
-            <option value="pending" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Pending</option>
-            <option value="cancelled" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Cancelled</option>
-          </select>
+          <div className="relative min-w-0 w-full sm:w-40" ref={statusMenuRef}>
+            <button
+              type="button"
+              aria-label="Filter by status"
+              aria-haspopup="listbox"
+              aria-expanded={isStatusMenuOpen}
+              onClick={() => {
+                setIsStatusMenuOpen((prevOpen) => {
+                  const nextOpen = !prevOpen;
+                  if (nextOpen) {
+                    setIsPlatformMenuOpen(false);
+                    const selectedIdx = STATUS_FILTER_OPTIONS.findIndex(
+                      (opt) => opt.value === statusFilter
+                    );
+                    setHighlightedStatusIndex(selectedIdx >= 0 ? selectedIdx : 0);
+                  }
+                  return nextOpen;
+                });
+              }}
+              onKeyDown={handleStatusTriggerKeyDown}
+              className={`w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-medium bg-[var(--unit-bg)] text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors ${
+                isStatusMenuOpen
+                  ? 'border-[var(--unit-accent)]'
+                  : 'border-[var(--unit-border)]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                {activeStatusOption.dotClass ? (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${activeStatusOption.dotClass}`}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CircleDot
+                    className="w-3.5 h-3.5 shrink-0 text-[var(--unit-accent-text)]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="truncate">{activeStatusOption.label}</span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 shrink-0 text-[var(--unit-muted)] transition-transform ${
+                  isStatusMenuOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {isStatusMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Filter by status"
+                className="absolute right-0 mt-1.5 w-full sm:w-44 rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] shadow-2xl p-1.5 z-50 space-y-0.5"
+              >
+                {STATUS_FILTER_OPTIONS.map((statusOption, optionIndex) => {
+                  const isSelected = statusFilter === statusOption.value;
+                  const isHighlighted = highlightedStatusIndex === optionIndex;
+                  return (
+                    <button
+                      key={statusOption.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseEnter={() => setHighlightedStatusIndex(optionIndex)}
+                      onClick={() => {
+                        setStatusFilter(statusOption.value);
+                        setIsStatusMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                          : isHighlighted
+                          ? 'bg-[var(--unit-surface-muted)] text-[var(--unit-fg)]'
+                          : 'hover:bg-[var(--unit-surface-muted)] text-[var(--unit-fg)]'
+                      } ${
+                        isHighlighted ? 'ring-1 ring-inset ring-[var(--unit-accent)]' : ''
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        {statusOption.dotClass ? (
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${statusOption.dotClass}`}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <CircleDot
+                            className="w-3.5 h-3.5 shrink-0 text-[var(--unit-accent-text)]"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="truncate">{statusOption.label}</span>
+                      </span>
+                      {isSelected && (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

@@ -17,6 +17,7 @@ import {
   TaxiWednesdayNote,
   UnitArtMode,
   UpdateBookingInput,
+  UpdateTaxiExpenseInput,
   UpdateTaxiSettingsInput,
   UpdateUnitPreferencesInput,
   UpsertTaxiDayInput,
@@ -41,8 +42,10 @@ import {
   deleteTaxiDay,
   addTaxiWednesdayNote,
   removeTaxiWednesdayNote,
+  updateTaxiWednesdayOdometer,
   getAllTaxiExpenses,
   insertTaxiExpense,
+  updateTaxiExpense,
   deleteTaxiExpense,
   getTaxiSettings,
   saveTaxiSettings,
@@ -233,6 +236,43 @@ router.delete(
         return;
       }
       res.json({ success: true, day: deleteOutcome.day });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// PATCH /api/taxi/wednesday/:date/odometer (accessible to both admin and staff/viewer)
+router.patch(
+  '/taxi/wednesday/:date/odometer',
+  requireViewer,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const date = req.params.date as string;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: 'Odometer readings can only be logged on Wednesday coding days.' });
+        return;
+      }
+
+      const rawReading = (req.body as { odometerReading?: unknown })?.odometerReading;
+      let parsedReading: number | null;
+      if (rawReading === null || rawReading === undefined || rawReading === '') {
+        parsedReading = null;
+      } else {
+        const numericReading = Number(rawReading);
+        if (!Number.isFinite(numericReading) || numericReading < 0 || numericReading > 9999999) {
+          res.status(400).json({ error: 'Enter a valid odometer reading in km (0 or greater).' });
+          return;
+        }
+        parsedReading = Math.round(numericReading);
+      }
+
+      const updatedDay = await updateTaxiWednesdayOdometer(
+        date,
+        parsedReading,
+        new Date().toISOString()
+      );
+      res.json({ success: true, day: updatedDay });
     } catch (err) {
       next(err);
     }
@@ -1150,7 +1190,8 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
       }
       const existingWed = await getTaxiDayByDate(date);
       const existingWedNotes = existingWed?.wednesdayNotes ?? [];
-      if (!note && existingWedNotes.length === 0) {
+      const existingOdometer = existingWed?.odometerReading ?? null;
+      if (!note && existingWedNotes.length === 0 && existingOdometer === null) {
         await deleteTaxiDay(date);
         res.json({ success: true, day: null });
         return;
@@ -1165,6 +1206,7 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
         cashbond: 0,
         note,
         wednesdayNotes: existingWedNotes,
+        odometerReading: existingOdometer,
         updatedAt: now,
       };
       await upsertTaxiDay(wedEntry);
@@ -1250,6 +1292,64 @@ router.post('/taxi/expenses', async (req: Request, res: Response, next: NextFunc
 
     await insertTaxiExpense(expense);
     res.status(201).json({ success: true, expense });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/taxi/expenses/:id
+router.patch('/taxi/expenses/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const body = req.body as UpdateTaxiExpenseInput;
+    const updates: Partial<Omit<TaxiExpense, 'id' | 'createdAt'>> = {};
+
+    if (body.date !== undefined) {
+      if (typeof body.date !== 'string' || !isValidIsoDate(body.date)) {
+        res.status(400).json({ error: 'Valid expense date (YYYY-MM-DD) is required.' });
+        return;
+      }
+      updates.date = body.date;
+    }
+
+    if (body.category !== undefined) {
+      if (!VALID_EXPENSE_CATEGORIES.includes(body.category)) {
+        res.status(400).json({ error: 'Select a valid expense category.' });
+        return;
+      }
+      updates.category = body.category;
+    }
+
+    if (body.amount !== undefined) {
+      const parsedAmount = Number(body.amount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        res.status(400).json({ error: 'Expense amount must be greater than 0.' });
+        return;
+      }
+      updates.amount = roundCurrency(parsedAmount);
+    }
+
+    if (body.description !== undefined) {
+      const trimmedDescription = typeof body.description === 'string' ? body.description.trim() : '';
+      if (!trimmedDescription || trimmedDescription.length > 200) {
+        res.status(400).json({ error: 'Description is required (max 200 characters).' });
+        return;
+      }
+      updates.description = trimmedDescription;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: 'Provide at least one expense field to update.' });
+      return;
+    }
+
+    const updatedExpense = await updateTaxiExpense(id, updates);
+    if (!updatedExpense) {
+      res.status(404).json({ error: 'Expense not found.' });
+      return;
+    }
+
+    res.json({ success: true, expense: updatedExpense });
   } catch (err) {
     next(err);
   }

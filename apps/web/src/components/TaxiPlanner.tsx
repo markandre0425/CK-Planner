@@ -5,10 +5,12 @@ import {
   endOfMonth,
   format,
   getDay,
+  parseISO,
   startOfMonth,
+  subDays,
   subMonths,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Download, Pencil, Plus, X } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight, Download, Gauge, Pencil, Plus, X } from 'lucide-react';
 import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
 import {
   fetchPublicTaxiState,
@@ -143,6 +145,38 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
     return map;
   }, [drivers, days]);
 
+  const latestOdometer = useMemo(() => {
+    let latest: { date: string; reading: number } | null = null;
+    for (const dayEntry of days) {
+      if (
+        isWednesdayIso(dayEntry.date) &&
+        typeof dayEntry.odometerReading === 'number' &&
+        Number.isFinite(dayEntry.odometerReading)
+      ) {
+        if (!latest || dayEntry.date > latest.date) {
+          latest = { date: dayEntry.date, reading: dayEntry.odometerReading };
+        }
+      }
+    }
+    return latest;
+  }, [days]);
+
+  const previousDriverIdForEditingDate = useMemo(() => {
+    if (!editingDateIso || isWednesdayIso(editingDateIso)) return null;
+    let cursorDate = parseISO(editingDateIso);
+    for (let lookback = 0; lookback < 3; lookback += 1) {
+      cursorDate = subDays(cursorDate, 1);
+      const candidateIso = format(cursorDate, 'yyyy-MM-dd');
+      if (isWednesdayIso(candidateIso)) continue;
+      const candidateEntry = daysByDate.get(candidateIso);
+      if (candidateEntry?.driverId) {
+        return candidateEntry.driverId;
+      }
+      break;
+    }
+    return null;
+  }, [editingDateIso, daysByDate]);
+
   const handleSaveDefaultSetting = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!editingDefaultField) return;
@@ -219,6 +253,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         <TaxiExpensesPanel
           expenses={expenses}
           displayMonth={displayMonth}
+          latestOdometer={latestOdometer}
           onStateChanged={() => loadTaxiState()}
           onUnauthorized={onUnauthorized}
         />
@@ -240,6 +275,20 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
               >
                 Today
               </button>
+              {(!readOnly || isWednesdayIso(todayIso)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisplayMonth(startOfMonth(new Date()));
+                    setEditingDateIso(todayIso);
+                  }}
+                  title={isWednesdayIso(todayIso) ? 'Log today coding day odometer or note' : 'Log today taxi boundary'}
+                  className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:text-emerald-200 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg transition-colors inline-flex items-center gap-1"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Log Today</span>
+                </button>
+              )}
               <div className="flex items-center bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
                 <button
                   type="button"
@@ -511,6 +560,14 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
 
                     {isWednesday ? (
                       <div className="mt-1.5 w-full space-y-1">
+                        {typeof entry?.odometerReading === 'number' && (
+                          <div className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-medium tabular-nums truncate flex items-center gap-1">
+                            <Gauge className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">
+                              {entry.odometerReading.toLocaleString('en-PH')} km
+                            </span>
+                          </div>
+                        )}
                         {!readOnly && dayExpensesTotal > 0 && (
                           <div className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
                             -{formatPhp(dayExpensesTotal)} exp
@@ -544,9 +601,10 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                         )}
                         {wednesdayNotes.length === 0 &&
                           !entry?.note &&
+                          typeof entry?.odometerReading !== 'number' &&
                           (readOnly || dayExpensesTotal === 0) && (
                             <span className="text-[10px] text-rose-400/50 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                              + note
+                              + odo / note
                             </span>
                           )}
                       </div>
@@ -640,6 +698,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
           drivers={drivers}
           driverBalances={driverBalances}
           dayExpenses={expensesByDate.get(editingDateIso) ?? []}
+          previousDriverId={previousDriverIdForEditingDate}
           defaultBoundary={defaultBoundary}
           defaultCashbond={defaultCashbond}
           onClose={() => setEditingDateIso(null)}

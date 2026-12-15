@@ -151,6 +151,7 @@ export interface TaxiDayEntry {
   cashbond: number;
   note: string;
   wednesdayNotes?: TaxiWednesdayNote[];
+  odometerReading?: number | null;
   updatedAt: string;
 }
 
@@ -176,6 +177,13 @@ export interface CreateTaxiExpensePayload {
   category: TaxiExpenseCategory;
   amount: number;
   description: string;
+}
+
+export interface UpdateTaxiExpensePayload {
+  date?: string;
+  category?: TaxiExpenseCategory;
+  amount?: number;
+  description?: string;
 }
 
 export interface TaxiSettings {

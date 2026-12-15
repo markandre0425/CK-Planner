@@ -94,6 +94,10 @@ function toTaxiDay(doc: TaxiDayDoc): TaxiDayEntry {
     cashbond: rest.cashbond ?? 0,
     note: rest.note ?? '',
     wednesdayNotes: rest.wednesdayNotes ?? [],
+    odometerReading:
+      typeof rest.odometerReading === 'number' && Number.isFinite(rest.odometerReading)
+        ? rest.odometerReading
+        : null,
     updatedAt: rest.updatedAt,
   };
 }
@@ -369,12 +373,58 @@ export async function removeTaxiWednesdayNote(
   if (!updated) {
     return { found: false, day: null };
   }
-  const hasNotes = Boolean(updated.note) || (updated.wednesdayNotes?.length ?? 0) > 0;
+  const hasNotes =
+    Boolean(updated.note) ||
+    (updated.wednesdayNotes?.length ?? 0) > 0 ||
+    (typeof updated.odometerReading === 'number' && Number.isFinite(updated.odometerReading));
   if (!hasNotes) {
     await daysCollection.deleteOne({ _id: date });
     return { found: true, day: null };
   }
   return { found: true, day: toTaxiDay(updated) };
+}
+
+export async function updateTaxiWednesdayOdometer(
+  date: string,
+  odometerReading: number | null,
+  updatedAt: string
+): Promise<TaxiDayEntry | null> {
+  const daysCollection = await getTaxiDaysCollection();
+  if (odometerReading === null) {
+    const existing = await daysCollection.findOne({ _id: date });
+    if (!existing) return null;
+    const hasOtherContent =
+      Boolean(existing.note) || (existing.wednesdayNotes?.length ?? 0) > 0;
+    if (!hasOtherContent) {
+      await daysCollection.deleteOne({ _id: date });
+      return null;
+    }
+    const updated = await daysCollection.findOneAndUpdate(
+      { _id: date },
+      { $set: { odometerReading: null, updatedAt } },
+      { returnDocument: 'after' }
+    );
+    return updated ? toTaxiDay(updated) : null;
+  }
+
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date },
+    {
+      $set: { odometerReading, updatedAt },
+      $setOnInsert: {
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note: '',
+        wednesdayNotes: [],
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  return updated ? toTaxiDay(updated) : null;
 }
 
 export async function deleteTaxiDay(date: string): Promise<boolean> {
@@ -392,6 +442,19 @@ export async function getAllTaxiExpenses(): Promise<TaxiExpense[]> {
 export async function insertTaxiExpense(expense: TaxiExpense): Promise<void> {
   const col = await getTaxiExpensesCollection();
   await col.insertOne(toTaxiExpenseDoc(expense));
+}
+
+export async function updateTaxiExpense(
+  id: string,
+  updates: Partial<Omit<TaxiExpense, 'id' | 'createdAt'>>
+): Promise<TaxiExpense | null> {
+  const expensesCollection = await getTaxiExpensesCollection();
+  const updated = await expensesCollection.findOneAndUpdate(
+    { _id: id },
+    { $set: updates },
+    { returnDocument: 'after' }
+  );
+  return updated ? toTaxiExpense(updated) : null;
 }
 
 export async function deleteTaxiExpense(id: string): Promise<boolean> {

@@ -213,7 +213,11 @@ export function buildPublicTaxiState(
   for (const entry of days) {
     if (isWednesdayIso(entry.date)) {
       const wednesdayNotes = entry.wednesdayNotes ?? [];
-      if (wednesdayNotes.length > 0 || Boolean(entry.note)) {
+      const odometerReading =
+        typeof entry.odometerReading === 'number' && Number.isFinite(entry.odometerReading)
+          ? entry.odometerReading
+          : null;
+      if (wednesdayNotes.length > 0 || Boolean(entry.note) || odometerReading !== null) {
         publicDays.push({
           date: entry.date,
           driverId: null,
@@ -224,6 +228,7 @@ export function buildPublicTaxiState(
           cashbond: 0,
           note: entry.note || '',
           wednesdayNotes,
+          odometerReading,
           updatedAt: entry.updatedAt,
         });
       }
