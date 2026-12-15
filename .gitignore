@@ -7,3 +7,4 @@ dist
 .env.local
 .port
 /README.md
+tests/generator/test_frontend.mjs

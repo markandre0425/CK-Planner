@@ -49,17 +49,46 @@ function loadAppContext({ fakeNowIso = null, fetchImpl = null, parentPostMessage
         return 'data:image/png;base64,test';
       },
       _drawn: [],
+      _listeners: {},
+      parentNode: null,
       classList: {
         _set: new Set(),
-        add(c) { this._set.add(c); },
-        remove(c) { this._set.delete(c); },
-        contains(c) { return this._set.has(c); }
+        add(className) { this._set.add(className); },
+        remove(className) { this._set.delete(className); },
+        contains(className) { return this._set.has(className); }
       },
       appendChild(child) {
+        child.parentNode = el;
         children.push(child);
         return child;
       },
-      addEventListener() {},
+      insertBefore(newNode, refNode) {
+        newNode.parentNode = el;
+        const idx = children.indexOf(refNode);
+        if (idx >= 0) children.splice(idx, 0, newNode);
+        else children.push(newNode);
+        return newNode;
+      },
+      addEventListener(eventName, handler) {
+        if (!this._listeners[eventName]) this._listeners[eventName] = [];
+        this._listeners[eventName].push(handler);
+      },
+      click() {
+        for (const handler of this._listeners.click || []) {
+          handler({ target: this });
+        }
+      },
+      closest(selector) {
+        const targetClass = selector.startsWith('.') ? selector.slice(1) : null;
+        let current = this;
+        while (current) {
+          if (targetClass && (current.classList.contains(targetClass) || String(current.className || '').split(/\s+/).includes(targetClass))) {
+            return current;
+          }
+          current = current.parentNode;
+        }
+        return null;
+      },
       getContext() {
         return {
           font: '',
@@ -82,9 +111,36 @@ function loadAppContext({ fakeNowIso = null, fetchImpl = null, parentPostMessage
       if (id === 'selectPetAccompanying') el.value = 'no';
       if (id === 'selectPetType') el.value = 'dog';
       if (id === 'inputPetCount') el.value = '1';
+      if (id === 'bookingPickerCard') el.classList.add('card');
+      if (id === 'bookingPickerPopover') el.classList.add('unit-dropdown-popover');
+      if (id === 'bookingPickerTrigger') {
+        el.classList.add('unit-dropdown-trigger');
+        el.parentNode = getEl('bookingPickerCard');
+      }
       elements.set(id, el);
     }
     return elements.get(id);
+  };
+
+  const hasClass = (node, className) => (
+    node.classList.contains(className) || String(node.className || '').split(/\s+/).includes(className)
+  );
+
+  const querySelectorAll = (selector) => {
+    const allElements = Array.from(elements.values());
+    if (selector === '.unit-dropdown-popover.open') {
+      return allElements.filter((node) => hasClass(node, 'unit-dropdown-popover') && hasClass(node, 'open'));
+    }
+    if (selector === '.unit-dropdown-trigger[aria-expanded="true"]') {
+      return allElements.filter((node) => hasClass(node, 'unit-dropdown-trigger') && node.getAttribute('aria-expanded') === 'true');
+    }
+    if (selector === '.card.has-open-dropdown') {
+      return allElements.filter((node) => hasClass(node, 'card') && hasClass(node, 'has-open-dropdown'));
+    }
+    if (selector === 'select[data-unit-select="true"]') {
+      return allElements.filter((node) => node.tagName === 'SELECT' && node.dataset.unitSelect === 'true');
+    }
+    return [];
   };
 
   const RealDate = Date;
@@ -138,7 +194,9 @@ function loadAppContext({ fakeNowIso = null, fetchImpl = null, parentPostMessage
     document: {
       body: { classList: { contains: () => false, add() {}, remove() {} } },
       getElementById: getEl,
-      createElement: makeEl
+      createElement: makeEl,
+      createElementNS: (_ns, tag) => makeEl(tag),
+      querySelectorAll
     }
   };
 
@@ -541,5 +599,207 @@ test('renderAuth uses per-row Y coordinates for Section 2 and aligned X=600 for 
   assert.ok(drawn.some((item) => item.t === 'Guest Two' && item.y === 1012));
   assert.ok(drawn.some((item) => item.t === 'Guest Three' && item.y === 1081));
   assert.ok(drawn.some((item) => item.t === 'Toyota Innova' && item.x === 600 && item.y === 1515));
+});
+
+test('Load Existing Booking CSS elevates open dropdown card above sibling cards without clipping', () => {
+  const htmlSource = fs.readFileSync(new URL('../../generator/index.html', import.meta.url), 'utf8');
+  const cardRuleMatch = htmlSource.match(/\.card\s*\{([^}]*)\}/);
+  assert.ok(cardRuleMatch, 'Expected .card CSS rule');
+  const cardRuleBody = cardRuleMatch[1];
+  assert.match(cardRuleBody, /position:\s*relative\s*;/);
+  assert.match(cardRuleBody, /z-index:\s*1\s*;/);
+  assert.doesNotMatch(cardRuleBody, /overflow:\s*hidden\s*;/);
+
+  const elevatedRuleMatch = htmlSource.match(
+    /\.card:has\(\.unit-dropdown-popover\.open\),\s*\.card\.has-open-dropdown\s*\{([^}]*)\}/
+  );
+  assert.ok(elevatedRuleMatch, 'Expected elevated z-index rule for open dropdown cards');
+  const elevatedZIndexMatch = elevatedRuleMatch[1].match(/z-index:\s*(\d+)\s*;/);
+  assert.ok(elevatedZIndexMatch && Number(elevatedZIndexMatch[1]) >= 70);
+});
+
+test('toggleBookingPicker elevates parent card on open and resets on toggle or closeAllUnitDropdowns', () => {
+  const { sandbox, getEl } = loadAppContext();
+  const cardEl = getEl('bookingPickerCard');
+  const triggerEl = getEl('bookingPickerTrigger');
+  const popoverEl = getEl('bookingPickerPopover');
+
+  sandbox.toggleBookingPicker();
+  assert.equal(popoverEl.classList.contains('open'), true);
+  assert.equal(triggerEl.getAttribute('aria-expanded'), 'true');
+  assert.equal(cardEl.classList.contains('has-open-dropdown'), true);
+
+  // Toggling again closes the popover and clears card elevation
+  sandbox.toggleBookingPicker();
+  assert.equal(popoverEl.classList.contains('open'), false);
+  assert.equal(triggerEl.getAttribute('aria-expanded'), 'false');
+  assert.equal(cardEl.classList.contains('has-open-dropdown'), false);
+
+  // Re-open and close via closeAllUnitDropdowns()
+  sandbox.toggleBookingPicker();
+  assert.equal(cardEl.classList.contains('has-open-dropdown'), true);
+  sandbox.closeAllUnitDropdowns();
+  assert.equal(popoverEl.classList.contains('open'), false);
+  assert.equal(triggerEl.getAttribute('aria-expanded'), 'false');
+  assert.equal(cardEl.classList.contains('has-open-dropdown'), false);
+});
+
+test('Load Existing Booking groups Upcoming/Past reservations, filters by search, and loads on click', async () => {
+  const sampleBookings = [
+    {
+      id: 'bk-future-late',
+      who: 'Carlos Mendoza',
+      where: 'Airbnb',
+      when: '2026-08-20',
+      untilWhen: '2026-08-22',
+      status: 'confirmed',
+      amount: 3600,
+      dp: 1000,
+      notes: '3 Pax · Contact: 09171112222'
+    },
+    {
+      id: 'bk-future-soon',
+      who: 'Ana Reyes',
+      where: 'Facebook',
+      when: '2026-07-05',
+      untilWhen: '2026-07-07',
+      status: 'pending',
+      amount: 3300,
+      dp: 500,
+      notes: '2 Pax · Contact: 09173334444'
+    },
+    {
+      id: 'bk-past-old',
+      who: 'Ben Cruz',
+      where: 'Agoda',
+      when: '2026-03-10',
+      untilWhen: '2026-03-12',
+      status: 'confirmed',
+      amount: 3000,
+      dp: 3000,
+      notes: '2 Pax'
+    },
+    {
+      id: 'bk-past-recent',
+      who: 'Diana Lim',
+      where: 'Direct',
+      when: '2026-05-15',
+      untilWhen: '2026-05-17',
+      status: 'confirmed',
+      amount: 3600,
+      dp: 1000,
+      notes: '4 Pax'
+    }
+  ];
+
+  const { sandbox, getEl } = loadAppContext({
+    fakeNowIso: '2026-06-01T10:00:00Z',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ bookings: sampleBookings })
+    })
+  });
+
+  await sandbox.fetchExistingBookings(false);
+
+  const listNodes = getEl('bookingPickerList').children;
+  const extractOptionName = (optionNode) => optionNode.children[0].children[0].children[1].textContent;
+
+  // Upcoming sorted ascending (Ana Jul 5 -> Carlos Aug 20), Past sorted descending (Diana May 15 -> Ben Mar 10)
+  assert.equal(listNodes[0].textContent, 'Upcoming');
+  assert.equal(extractOptionName(listNodes[1]), 'Ana Reyes');
+  assert.equal(extractOptionName(listNodes[2]), 'Carlos Mendoza');
+  assert.equal(listNodes[3].textContent, 'Past');
+  assert.equal(extractOptionName(listNodes[4]), 'Diana Lim');
+  assert.equal(extractOptionName(listNodes[5]), 'Ben Cruz');
+
+  // Filter by platform name
+  getEl('bookingPickerSearch').value = 'airbnb';
+  sandbox.renderBookingPickerOptions();
+  const filteredNodes = getEl('bookingPickerList').children;
+  assert.equal(filteredNodes.length, 2);
+  assert.equal(filteredNodes[0].textContent, 'Upcoming');
+  assert.equal(extractOptionName(filteredNodes[1]), 'Carlos Mendoza');
+
+  // Open dropdown and click the matched reservation option
+  sandbox.toggleBookingPicker();
+  assert.equal(getEl('bookingPickerCard').classList.contains('has-open-dropdown'), true);
+  filteredNodes[1].click();
+
+  assert.equal(getEl('inputGuest').value, 'Carlos Mendoza');
+  assert.equal(getEl('inputCheckin').value, '2026-08-20');
+  assert.equal(getEl('inputCheckout').value, '2026-08-22');
+  assert.equal(getEl('inputAmount').value, 3600);
+  assert.equal(getEl('bookingPickerLabel').textContent, 'Carlos Mendoza · Aug 20–22, 2026');
+  assert.equal(getEl('editingBookingBanner').classList.contains('active'), true);
+  assert.equal(getEl('bookingPickerPopover').classList.contains('open'), false);
+  assert.equal(getEl('bookingPickerCard').classList.contains('has-open-dropdown'), false);
+
+  // Unmatched search shows empty-state message
+  getEl('bookingPickerSearch').value = 'nonexistent-guest';
+  sandbox.renderBookingPickerOptions();
+  const emptyNodes = getEl('bookingPickerList').children;
+  assert.equal(emptyNodes.length, 1);
+  assert.equal(emptyNodes[0].textContent, 'No bookings matching "nonexistent-guest"');
+});
+
+test('Booking Platform dropdown renders matching Unit 4-224 platform SVG icons on trigger and options', () => {
+  const htmlSource = fs.readFileSync(new URL('../../generator/index.html', import.meta.url), 'utf8');
+  for (const symbolId of ['i-plat-facebook', 'i-plat-airbnb', 'i-plat-agoda', 'i-plat-booking', 'i-plat-walkin', 'i-plat-direct']) {
+    assert.match(htmlSource, new RegExp(`id="${symbolId}"`), `Missing SVG symbol ${symbolId}`);
+  }
+  assert.match(htmlSource, /id="selectBookingPlatform"[^>]*data-platform-icons="true"/);
+
+  const { sandbox, getEl } = loadAppContext();
+  const container = sandbox.document.createElement('div');
+  const selectEl = getEl('selectBookingPlatform');
+  selectEl.tagName = 'SELECT';
+  selectEl.dataset.unitSelect = 'true';
+  selectEl.dataset.platformIcons = 'true';
+  selectEl.options = [
+    { value: 'Facebook', textContent: 'Facebook' },
+    { value: 'Direct', textContent: 'Direct' },
+    { value: 'Airbnb', textContent: 'Airbnb' },
+    { value: 'Agoda', textContent: 'Agoda' },
+    { value: 'Booking.com', textContent: 'Booking.com' },
+    { value: 'Walk-in', textContent: 'Walk-in' }
+  ];
+  selectEl.selectedIndex = 0;
+  selectEl.value = 'Facebook';
+  selectEl.onchange = () => {};
+  container.appendChild(selectEl);
+
+  sandbox.upgradeUnitFormSelects();
+
+  const wrapper = container.children[0];
+  const trigger = wrapper.children[0];
+  const popover = wrapper.children[1];
+
+  // Trigger icon slot starts with Facebook icon
+  const triggerIconSlot = trigger.children[0].children[0];
+  assert.equal(triggerIconSlot.children[0].children[0].getAttribute('href'), '#i-plat-facebook');
+
+  // Every option in the popover has its matching platform icon
+  const expectedSymbols = [
+    '#i-plat-facebook',
+    '#i-plat-direct',
+    '#i-plat-airbnb',
+    '#i-plat-agoda',
+    '#i-plat-booking',
+    '#i-plat-walkin'
+  ];
+  assert.equal(popover.children.length, expectedSymbols.length);
+  expectedSymbols.forEach((symbolHref, index) => {
+    const optLabel = popover.children[index].children[0];
+    const iconUse = optLabel.children[0].children[0];
+    assert.equal(iconUse.getAttribute('href'), symbolHref);
+  });
+
+  // Selecting Agoda updates the trigger icon to #i-plat-agoda
+  selectEl.selectedIndex = 3;
+  popover.children[3].click();
+  assert.equal(selectEl.value, 'Agoda');
+  assert.equal(triggerIconSlot.children[0].children[0].getAttribute('href'), '#i-plat-agoda');
 });
 

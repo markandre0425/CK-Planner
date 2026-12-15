@@ -211,6 +211,8 @@
     }
 
     .card {
+      position: relative;
+      z-index: 1;
       background: var(--bg-card);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
@@ -219,6 +221,11 @@
       padding: 18px;
       box-shadow: var(--shadow-card);
       min-width: 0;
+    }
+
+    .card:has(.unit-dropdown-popover.open),
+    .card.has-open-dropdown {
+      z-index: 70;
     }
 
     .card-header {
@@ -400,6 +407,34 @@
       color: var(--accent-text);
       font-weight: 600;
     }
+
+    .unit-dropdown-option-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .platform-icon {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      display: inline-block;
+    }
+
+    .platform-icon--facebook { color: #38bdf8; }
+    .platform-icon--airbnb { color: #fb7185; }
+    .platform-icon--agoda { color: #fbbf24; }
+    .platform-icon--booking { color: #a78bfa; }
+    .platform-icon--walkin { color: #34d399; }
+    .platform-icon--direct { color: #d4d4d8; }
+
+    body.theme-light .platform-icon--facebook { color: #0284c7; }
+    body.theme-light .platform-icon--airbnb { color: #e11d48; }
+    body.theme-light .platform-icon--agoda { color: #d97706; }
+    body.theme-light .platform-icon--booking { color: #7c3aed; }
+    body.theme-light .platform-icon--walkin { color: #059669; }
+    body.theme-light .platform-icon--direct { color: #3f3f46; }
 
     .unit-dropdown-option-main {
       display: flex;
@@ -730,6 +765,8 @@
 
     /* Financial Summary Card + Editable Default Rates */
     .calc-banner-card {
+      position: relative;
+      z-index: 1;
       background: var(--bg-card);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
@@ -1448,6 +1485,12 @@
     <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-plat-facebook" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5A9.5 9.5 0 0 0 10.5 21.4v-6.7H8.1V12h2.4V9.9c0-2.4 1.4-3.7 3.6-3.7 1 0 2.1.2 2.1.2v2.3H15c-1.2 0-1.6.7-1.6 1.5V12h2.7l-.4 2.7h-2.3v6.7A9.5 9.5 0 0 0 12 2.5Z"/></symbol>
+    <symbol id="i-plat-airbnb" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12 3.2c-1.4 0-2.5 1.1-3.3 2.7L5.1 13.4c-1.3 2.7-.2 5.4 2.1 6.3 1.7.7 3.6-.1 4.8-1.6 1.2 1.5 3.1 2.3 4.8 1.6 2.3-.9 3.4-3.6 2.1-6.3L15.3 5.9C14.5 4.3 13.4 3.2 12 3.2Z"/><circle cx="12" cy="14.2" r="2.1" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+    <symbol id="i-plat-agoda" viewBox="0 0 24 24"><circle cx="6.2" cy="14.5" r="2.3" fill="#ef4444"/><circle cx="9.2" cy="9.2" r="2.3" fill="#f59e0b"/><circle cx="14.8" cy="9.2" r="2.3" fill="#22c55e"/><circle cx="17.8" cy="14.5" r="2.3" fill="#38bdf8"/><circle cx="12" cy="16.8" r="2.3" fill="#a855f7"/></symbol>
+    <symbol id="i-plat-booking" viewBox="0 0 24 24"><rect x="2.5" y="2.5" width="19" height="19" rx="4.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 7.4h3.7c1.6 0 2.6.8 2.6 2.1 0 .9-.5 1.6-1.3 1.9 1 .3 1.7 1.1 1.7 2.2 0 1.5-1.1 2.4-2.9 2.4H8.5V7.4Zm1.9 3.4h1.6c.7 0 1.1-.4 1.1-1s-.4-1-1.1-1h-1.6v2Zm0 3.8h1.8c.8 0 1.3-.4 1.3-1.1s-.5-1.1-1.3-1.1h-1.8v2.2Z" fill="currentColor"/><circle cx="17.5" cy="15.7" r="1.2" fill="#38bdf8"/></symbol>
+    <symbol id="i-plat-walkin" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M13 4h3a2 2 0 0 1 2 2v14"/><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M2 20h3"/><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M13 20h9"/><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M10 12v.01"/><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/></symbol>
+    <symbol id="i-plat-direct" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z"/></symbol>
   </svg>
 
   <header>
@@ -1707,7 +1750,7 @@
 
           <div class="form-group">
             <label for="selectBookingPlatform">Booking Platform</label>
-            <select id="selectBookingPlatform" data-unit-select="true" onchange="scheduleDraftSave()">
+            <select id="selectBookingPlatform" data-unit-select="true" data-platform-icons="true" onchange="scheduleDraftSave()">
               <option value="Facebook" selected>Facebook</option>
               <option value="Direct">Direct</option>
               <option value="Airbnb">Airbnb</option>
@@ -4108,6 +4151,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       if (willOpen) {
         popover.classList.add('open');
         if (typeof trigger.setAttribute === 'function') trigger.setAttribute('aria-expanded', 'true');
+        const parentCard = (typeof trigger.closest === 'function' ? trigger.closest('.card') : null) || document.getElementById('bookingPickerCard');
+        if (parentCard && parentCard.classList) parentCard.classList.add('has-open-dropdown');
         const searchInput = document.getElementById('bookingPickerSearch');
         if (searchInput && typeof searchInput.focus === 'function') {
           setTimeout(() => searchInput.focus(), 20);
@@ -4126,6 +4171,9 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       for (const expandedTrigger of document.querySelectorAll('.unit-dropdown-trigger[aria-expanded="true"]')) {
         expandedTrigger.setAttribute('aria-expanded', 'false');
       }
+      for (const elevatedCard of document.querySelectorAll('.card.has-open-dropdown')) {
+        elevatedCard.classList.remove('has-open-dropdown');
+      }
     }
 
     // Upgrade standard form <select data-unit-select="true"> elements to match Unit 4-224's dropdown UI
@@ -4137,12 +4185,34 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       }
     }
 
+    const PLATFORM_ICON_MAP = {
+      facebook: { symbolId: '#i-plat-facebook', modifier: 'facebook' },
+      airbnb: { symbolId: '#i-plat-airbnb', modifier: 'airbnb' },
+      agoda: { symbolId: '#i-plat-agoda', modifier: 'agoda' },
+      'booking.com': { symbolId: '#i-plat-booking', modifier: 'booking' },
+      'walk-in': { symbolId: '#i-plat-walkin', modifier: 'walkin' },
+      direct: { symbolId: '#i-plat-direct', modifier: 'direct' }
+    };
+
+    function createPlatformIconSvg(platformName) {
+      const normalized = String(platformName || '').trim().toLowerCase();
+      const spec = PLATFORM_ICON_MAP[normalized] || PLATFORM_ICON_MAP.direct;
+      const iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      iconSvg.setAttribute('class', `platform-icon platform-icon--${spec.modifier}`);
+      iconSvg.setAttribute('aria-hidden', 'true');
+      const iconUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      iconUse.setAttribute('href', spec.symbolId);
+      iconSvg.appendChild(iconUse);
+      return iconSvg;
+    }
+
     function upgradeUnitFormSelects() {
       if (typeof document.querySelectorAll !== 'function') return;
       const selectElements = document.querySelectorAll('select[data-unit-select="true"]');
       for (const selectEl of selectElements) {
         if (!selectEl.parentNode || selectEl.dataset.upgraded === '1') continue;
         selectEl.dataset.upgraded = '1';
+        const usePlatformIcons = selectEl.dataset.platformIcons === 'true';
 
         const wrapper = document.createElement('div');
         wrapper.className = 'unit-dropdown';
@@ -4155,8 +4225,12 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
 
         const leftSpan = document.createElement('span');
         leftSpan.className = 'unit-dropdown-left';
+        const triggerIconSlot = document.createElement('span');
+        triggerIconSlot.style.display = 'inline-flex';
+        triggerIconSlot.style.alignItems = 'center';
         const labelSpan = document.createElement('span');
         labelSpan.className = 'unit-dropdown-label';
+        if (usePlatformIcons) leftSpan.appendChild(triggerIconSlot);
         leftSpan.appendChild(labelSpan);
 
         const chevronSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -4176,6 +4250,9 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         const syncSelectUi = () => {
           const selectedOpt = selectEl.options[selectEl.selectedIndex] || selectEl.options[0];
           labelSpan.textContent = selectedOpt ? selectedOpt.textContent : '';
+          if (usePlatformIcons && selectedOpt) {
+            triggerIconSlot.replaceChildren(createPlatformIconSvg(selectedOpt.value));
+          }
 
           const optionNodes = [];
           for (let i = 0; i < selectEl.options.length; i++) {
@@ -4187,9 +4264,15 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
             optBtn.setAttribute('role', 'option');
             optBtn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
 
+            const optLabel = document.createElement('span');
+            optLabel.className = 'unit-dropdown-option-label';
+            if (usePlatformIcons) {
+              optLabel.appendChild(createPlatformIconSvg(opt.value));
+            }
             const optText = document.createElement('span');
             optText.textContent = opt.textContent;
-            optBtn.appendChild(optText);
+            optLabel.appendChild(optText);
+            optBtn.appendChild(optLabel);
 
             if (isSelected) {
               const checkMark = document.createElement('span');
@@ -4221,6 +4304,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
             syncSelectUi();
             popover.classList.add('open');
             trigger.setAttribute('aria-expanded', 'true');
+            const parentCard = typeof trigger.closest === 'function' ? trigger.closest('.card') : null;
+            if (parentCard && parentCard.classList) parentCard.classList.add('has-open-dropdown');
           }
         });
 
