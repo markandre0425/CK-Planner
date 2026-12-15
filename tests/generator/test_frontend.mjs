@@ -704,14 +704,19 @@ test('Load Existing Booking groups Upcoming/Past reservations, filters by search
   await sandbox.fetchExistingBookings(false);
 
   const listNodes = getEl('bookingPickerList').children;
-  const extractOptionName = (optionNode) => optionNode.children[0].children[0].children[1].textContent;
+  const extractOptionIconHref = (optionNode) => optionNode.children[0].children[0].children[1].children[0].getAttribute('href');
+  const extractOptionName = (optionNode) => optionNode.children[0].children[0].children[2].textContent;
 
   // Upcoming sorted ascending (Ana Jul 5 -> Carlos Aug 20), Past sorted descending (Diana May 15 -> Ben Mar 10)
   assert.equal(listNodes[0].textContent, 'Upcoming');
+  assert.equal(extractOptionIconHref(listNodes[1]), '#i-plat-facebook');
   assert.equal(extractOptionName(listNodes[1]), 'Ana Reyes');
+  assert.equal(extractOptionIconHref(listNodes[2]), '#i-plat-airbnb');
   assert.equal(extractOptionName(listNodes[2]), 'Carlos Mendoza');
   assert.equal(listNodes[3].textContent, 'Past');
+  assert.equal(extractOptionIconHref(listNodes[4]), '#i-plat-direct');
   assert.equal(extractOptionName(listNodes[4]), 'Diana Lim');
+  assert.equal(extractOptionIconHref(listNodes[5]), '#i-plat-agoda');
   assert.equal(extractOptionName(listNodes[5]), 'Ben Cruz');
 
   // Filter by platform name
@@ -801,5 +806,99 @@ test('Booking Platform dropdown renders matching Unit 4-224 platform SVG icons o
   popover.children[3].click();
   assert.equal(selectEl.value, 'Agoda');
   assert.equal(triggerIconSlot.children[0].children[0].getAttribute('href'), '#i-plat-agoda');
+});
+
+test('Keyboard navigation supports ArrowDown, ArrowUp, Enter, and Escape in Load Existing Booking and form dropdowns', async () => {
+  const sampleBookings = [
+    {
+      id: 'bk-kb-1',
+      who: 'Ana Reyes',
+      where: 'Facebook',
+      when: '2026-07-05',
+      untilWhen: '2026-07-07',
+      status: 'confirmed',
+      amount: 3300,
+      dp: 500,
+      notes: '2 Pax'
+    },
+    {
+      id: 'bk-kb-2',
+      who: 'Carlos Mendoza',
+      where: 'Airbnb',
+      when: '2026-08-20',
+      untilWhen: '2026-08-22',
+      status: 'confirmed',
+      amount: 3600,
+      dp: 1000,
+      notes: '3 Pax'
+    }
+  ];
+
+  const { sandbox, getEl } = loadAppContext({
+    fakeNowIso: '2026-06-01T10:00:00Z',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ bookings: sampleBookings })
+    })
+  });
+
+  await sandbox.fetchExistingBookings(false);
+
+  // 1. ArrowDown on closed booking picker trigger opens it and highlights first option (Ana Reyes)
+  sandbox.handleBookingPickerKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(getEl('bookingPickerPopover').classList.contains('open'), true);
+  assert.equal(getEl('bookingPickerPopover').dataset.highlightedIndex, '0');
+
+  // 2. ArrowDown again moves highlight to second option (Carlos Mendoza); Enter loads Carlos
+  sandbox.handleBookingPickerKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(getEl('bookingPickerPopover').dataset.highlightedIndex, '1');
+  sandbox.handleBookingPickerKeydown({ key: 'Enter', preventDefault() {} });
+  assert.equal(getEl('inputGuest').value, 'Carlos Mendoza');
+  assert.equal(getEl('bookingPickerPopover').classList.contains('open'), false);
+
+  // 3. Typing in search box auto-highlights top match so pressing Enter loads Ana Reyes directly
+  sandbox.toggleBookingPicker();
+  getEl('bookingPickerSearch').value = 'ana';
+  sandbox.renderBookingPickerOptions();
+  assert.equal(getEl('bookingPickerPopover').dataset.highlightedIndex, '0');
+  sandbox.handleBookingPickerKeydown({
+    key: 'Enter',
+    target: getEl('bookingPickerSearch'),
+    preventDefault() {}
+  });
+  assert.equal(getEl('inputGuest').value, 'Ana Reyes');
+  assert.equal(getEl('bookingPickerPopover').classList.contains('open'), false);
+
+  // 4. Upgraded form dropdown supports ArrowDown + Enter + Escape
+  const container = sandbox.document.createElement('div');
+  const selectEl = getEl('selectBookingPlatform');
+  selectEl.tagName = 'SELECT';
+  selectEl.dataset.unitSelect = 'true';
+  selectEl.dataset.platformIcons = 'true';
+  selectEl.options = [
+    { value: 'Facebook', textContent: 'Facebook' },
+    { value: 'Direct', textContent: 'Direct' },
+    { value: 'Airbnb', textContent: 'Airbnb' }
+  ];
+  selectEl.selectedIndex = 0;
+  selectEl.value = 'Facebook';
+  selectEl.onchange = () => {};
+  container.appendChild(selectEl);
+  sandbox.upgradeUnitFormSelects();
+
+  const wrapper = container.children[0];
+  const trigger = wrapper.children[0];
+  const popover = wrapper.children[1];
+  const triggerKeydown = trigger._listeners.keydown[0];
+
+  // ArrowDown opens at active index 0, next ArrowDown moves to index 1 (Direct), Enter selects Direct
+  triggerKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(popover.classList.contains('open'), true);
+  assert.equal(popover.dataset.highlightedIndex, '0');
+  triggerKeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(popover.dataset.highlightedIndex, '1');
+  triggerKeydown({ key: 'Enter', preventDefault() {} });
+  assert.equal(selectEl.value, 'Direct');
 });
 

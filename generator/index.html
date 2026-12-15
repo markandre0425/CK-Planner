@@ -398,14 +398,24 @@
       transition: background-color 0.12s ease, color 0.12s ease;
     }
 
-    .unit-dropdown-option:hover {
+    .unit-dropdown-option:hover,
+    .unit-dropdown-option.is-highlighted {
       background: var(--bg-card-hover);
+    }
+
+    .unit-dropdown-option.is-highlighted {
+      box-shadow: inset 0 0 0 1px var(--border-focus);
     }
 
     .unit-dropdown-option.active {
       background: var(--accent-soft);
       color: var(--accent-text);
       font-weight: 600;
+    }
+
+    .unit-dropdown-option-title .platform-icon {
+      width: 13px;
+      height: 13px;
     }
 
     .unit-dropdown-option-label {
@@ -1532,7 +1542,8 @@
 
         <div class="unit-dropdown" id="bookingPickerDropdown">
           <button type="button" class="unit-dropdown-trigger" id="bookingPickerTrigger"
-            aria-haspopup="listbox" aria-expanded="false" onclick="toggleBookingPicker()">
+            aria-haspopup="listbox" aria-expanded="false" onclick="toggleBookingPicker()"
+            onkeydown="handleBookingPickerKeydown(event)">
             <span class="unit-dropdown-left">
               <span class="unit-dropdown-badge" id="bookingPickerBadge">4-224</span>
               <span class="unit-dropdown-label is-placeholder" id="bookingPickerLabel">Select a Unit 4-224 reservation…</span>
@@ -1543,7 +1554,7 @@
             <div class="unit-dropdown-search-wrap">
               <input type="search" id="bookingPickerSearch" class="unit-dropdown-search"
                 placeholder="Filter by guest, date, or platform…" aria-label="Filter Unit 4-224 reservations"
-                oninput="renderBookingPickerOptions()">
+                oninput="renderBookingPickerOptions()" onkeydown="handleBookingPickerKeydown(event)">
             </div>
             <div id="bookingPickerList">
               <div class="unit-dropdown-empty">Loading reservations…</div>
@@ -4104,6 +4115,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
           statusDot.className = `status-dot ${booking.status === 'pending' ? 'pending' : 'confirmed'}`;
           titleRow.appendChild(statusDot);
 
+          titleRow.appendChild(createPlatformIconSvg(booking.where || 'Direct'));
+
           const nameSpan = document.createElement('span');
           nameSpan.textContent = booking.who || 'Unnamed Guest';
           titleRow.appendChild(nameSpan);
@@ -4140,6 +4153,121 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       appendGroup('Past', queryText ? past : past.slice(0, 15));
 
       listContainer.replaceChildren(...fragmentNodes);
+      const popover = document.getElementById('bookingPickerPopover');
+      if (popover) {
+        popover.dataset.highlightedIndex = '';
+        if (queryText) {
+          highlightDropdownOption(popover, 0);
+        }
+      }
+    }
+
+    function getDropdownOptions(popover) {
+      if (!popover) return [];
+      if (typeof popover.querySelectorAll === 'function') {
+        return Array.from(popover.querySelectorAll('.unit-dropdown-option'));
+      }
+      const listNode = popover === document.getElementById('bookingPickerPopover')
+        ? document.getElementById('bookingPickerList')
+        : popover;
+      if (!listNode || !Array.isArray(listNode.children)) return [];
+      return listNode.children.filter((childNode) => (
+        String(childNode.className || '').split(/\s+/).includes('unit-dropdown-option')
+      ));
+    }
+
+    function clearDropdownHighlight(popover) {
+      if (!popover) return;
+      for (const optionEl of getDropdownOptions(popover)) {
+        if (optionEl.classList) optionEl.classList.remove('is-highlighted');
+      }
+      if (popover.dataset) popover.dataset.highlightedIndex = '';
+    }
+
+    function highlightDropdownOption(popover, targetIndex) {
+      const options = getDropdownOptions(popover);
+      if (options.length === 0) return -1;
+      for (const optionEl of options) {
+        if (optionEl.classList) optionEl.classList.remove('is-highlighted');
+      }
+      const wrappedIndex = ((targetIndex % options.length) + options.length) % options.length;
+      const activeOption = options[wrappedIndex];
+      if (activeOption && activeOption.classList) {
+        activeOption.classList.add('is-highlighted');
+      }
+      if (popover.dataset) popover.dataset.highlightedIndex = String(wrappedIndex);
+      if (activeOption && typeof activeOption.scrollIntoView === 'function') {
+        activeOption.scrollIntoView({ block: 'nearest' });
+      }
+      return wrappedIndex;
+    }
+
+    function handleUnitDropdownKeydown(keyEvent, trigger, popover, openFn) {
+      if (!keyEvent || !popover) return;
+      const key = keyEvent.key;
+      const isOpen = popover.classList && popover.classList.contains('open');
+      const isSearchTarget = Boolean(keyEvent.target && keyEvent.target.tagName === 'INPUT');
+
+      if (key === 'Escape') {
+        if (isOpen) {
+          if (typeof keyEvent.preventDefault === 'function') keyEvent.preventDefault();
+          closeAllUnitDropdowns();
+          if (trigger && typeof trigger.focus === 'function') trigger.focus();
+        }
+        return;
+      }
+
+      if (key === 'ArrowDown' || key === 'ArrowUp') {
+        if (typeof keyEvent.preventDefault === 'function') keyEvent.preventDefault();
+        const step = key === 'ArrowDown' ? 1 : -1;
+        if (!isOpen) {
+          if (typeof openFn === 'function') openFn();
+          const options = getDropdownOptions(popover);
+          const selectedIdx = options.findIndex((opt) => (
+            String(opt.className || '').split(/\s+/).includes('active') || (opt.classList && opt.classList.contains('active'))
+          ));
+          const startIdx = selectedIdx >= 0 ? selectedIdx : (step > 0 ? 0 : options.length - 1);
+          highlightDropdownOption(popover, startIdx);
+          return;
+        }
+        const rawIdx = popover.dataset && popover.dataset.highlightedIndex !== '' && popover.dataset.highlightedIndex !== undefined
+          ? parseInt(popover.dataset.highlightedIndex, 10)
+          : NaN;
+        const nextIdx = isNaN(rawIdx) ? (step > 0 ? 0 : -1) : rawIdx + step;
+        highlightDropdownOption(popover, nextIdx);
+        return;
+      }
+
+      if ((key === 'Home' || key === 'End') && isOpen && !isSearchTarget) {
+        if (typeof keyEvent.preventDefault === 'function') keyEvent.preventDefault();
+        const options = getDropdownOptions(popover);
+        highlightDropdownOption(popover, key === 'Home' ? 0 : options.length - 1);
+        return;
+      }
+
+      if (key === 'Enter' && isOpen) {
+        const options = getDropdownOptions(popover);
+        if (options.length === 0) return;
+        if (typeof keyEvent.preventDefault === 'function') keyEvent.preventDefault();
+        const rawIdx = popover.dataset && popover.dataset.highlightedIndex !== '' && popover.dataset.highlightedIndex !== undefined
+          ? parseInt(popover.dataset.highlightedIndex, 10)
+          : NaN;
+        const chosenIdx = (!isNaN(rawIdx) && rawIdx >= 0 && rawIdx < options.length) ? rawIdx : 0;
+        const chosenOption = options[chosenIdx];
+        if (chosenOption && typeof chosenOption.click === 'function') {
+          chosenOption.click();
+        }
+      }
+    }
+
+    function handleBookingPickerKeydown(keyEvent) {
+      const trigger = document.getElementById('bookingPickerTrigger');
+      const popover = document.getElementById('bookingPickerPopover');
+      handleUnitDropdownKeydown(keyEvent, trigger, popover, () => {
+        if (popover && !popover.classList.contains('open')) {
+          toggleBookingPicker();
+        }
+      });
     }
 
     function toggleBookingPicker() {
@@ -4166,6 +4294,7 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
     function closeAllUnitDropdowns() {
       if (typeof document.querySelectorAll !== 'function') return;
       for (const openPopover of document.querySelectorAll('.unit-dropdown-popover.open')) {
+        clearDropdownHighlight(openPopover);
         openPopover.classList.remove('open');
       }
       for (const expandedTrigger of document.querySelectorAll('.unit-dropdown-trigger[aria-expanded="true"]')) {
@@ -4297,16 +4426,26 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
           popover.replaceChildren(...optionNodes);
         };
 
+        const openSelectPopover = () => {
+          closeAllUnitDropdowns();
+          syncSelectUi();
+          popover.classList.add('open');
+          trigger.setAttribute('aria-expanded', 'true');
+          const parentCard = typeof trigger.closest === 'function' ? trigger.closest('.card') : null;
+          if (parentCard && parentCard.classList) parentCard.classList.add('has-open-dropdown');
+        };
+
         trigger.addEventListener('click', () => {
           const willOpen = !popover.classList.contains('open');
-          closeAllUnitDropdowns();
           if (willOpen) {
-            syncSelectUi();
-            popover.classList.add('open');
-            trigger.setAttribute('aria-expanded', 'true');
-            const parentCard = typeof trigger.closest === 'function' ? trigger.closest('.card') : null;
-            if (parentCard && parentCard.classList) parentCard.classList.add('has-open-dropdown');
+            openSelectPopover();
+          } else {
+            closeAllUnitDropdowns();
           }
+        });
+
+        trigger.addEventListener('keydown', (keyEvent) => {
+          handleUnitDropdownKeydown(keyEvent, trigger, popover, openSelectPopover);
         });
 
         selectEl.parentNode.insertBefore(wrapper, selectEl);

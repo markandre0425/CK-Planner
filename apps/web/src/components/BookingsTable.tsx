@@ -1,7 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
-import { Search, Trash2, Check, AlertTriangle, X, FileText, Pencil } from 'lucide-react';
-import { BookingRecord } from '../types.js';
+import {
+  Search,
+  Trash2,
+  Check,
+  AlertTriangle,
+  X,
+  FileText,
+  Pencil,
+  ChevronDown,
+  Layers,
+} from 'lucide-react';
+import { BookingPlatform, BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
 import { PlatformIcon } from './PlatformIcon.js';
 import {
@@ -33,6 +43,16 @@ function buildGeneratorUrl(booking: BookingRecord): string {
   return `/generator/?${params.toString()}`;
 }
 
+const PLATFORM_FILTER_OPTIONS: Array<{ value: 'all' | BookingPlatform; label: string }> = [
+  { value: 'all', label: 'All Platforms' },
+  { value: 'Airbnb', label: 'Airbnb' },
+  { value: 'Facebook', label: 'Facebook' },
+  { value: 'Agoda', label: 'Agoda' },
+  { value: 'Booking.com', label: 'Booking.com' },
+  { value: 'Walk-in', label: 'Walk-in' },
+  { value: 'Direct', label: 'Direct' },
+];
+
 export const BookingsTable: React.FC<BookingsTableProps> = ({
   bookings,
   isLoading = false,
@@ -44,7 +64,10 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   onUnauthorized,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [platformFilter, setPlatformFilter] = useState<string>('all');
+  const [platformFilter, setPlatformFilter] = useState<'all' | BookingPlatform>('all');
+  const [isPlatformMenuOpen, setIsPlatformMenuOpen] = useState(false);
+  const [highlightedPlatformIndex, setHighlightedPlatformIndex] = useState<number>(-1);
+  const platformMenuRef = useRef<HTMLDivElement>(null);
   const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingBookingId, setDeletingBookingId] = useState<string | null>(null);
@@ -54,6 +77,55 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   useEffect(() => {
     setStatusFilter(initialStatusFilter);
   }, [initialStatusFilter]);
+
+  useEffect(() => {
+    if (!isPlatformMenuOpen) return;
+    const handleOutsideClick = (mouseEvent: MouseEvent) => {
+      if (platformMenuRef.current && !platformMenuRef.current.contains(mouseEvent.target as Node)) {
+        setIsPlatformMenuOpen(false);
+      }
+    };
+    const handleEscape = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        setIsPlatformMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isPlatformMenuOpen]);
+
+  const handlePlatformTriggerKeyDown = (keyEvent: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (keyEvent.key === 'ArrowDown' || keyEvent.key === 'ArrowUp') {
+      keyEvent.preventDefault();
+      const step = keyEvent.key === 'ArrowDown' ? 1 : -1;
+      if (!isPlatformMenuOpen) {
+        const selectedIdx = PLATFORM_FILTER_OPTIONS.findIndex((opt) => opt.value === platformFilter);
+        setHighlightedPlatformIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        setIsPlatformMenuOpen(true);
+        return;
+      }
+      setHighlightedPlatformIndex((prevIdx) => {
+        const count = PLATFORM_FILTER_OPTIONS.length;
+        const baseIdx = prevIdx < 0 ? 0 : prevIdx;
+        return (baseIdx + step + count) % count;
+      });
+    } else if (keyEvent.key === 'Enter' && isPlatformMenuOpen) {
+      keyEvent.preventDefault();
+      const chosenIdx = highlightedPlatformIndex >= 0 ? highlightedPlatformIndex : 0;
+      const chosenOption = PLATFORM_FILTER_OPTIONS[chosenIdx];
+      if (chosenOption) {
+        setPlatformFilter(chosenOption.value);
+      }
+      setIsPlatformMenuOpen(false);
+    } else if (keyEvent.key === 'Escape' && isPlatformMenuOpen) {
+      keyEvent.preventDefault();
+      setIsPlatformMenuOpen(false);
+    }
+  };
 
   const filteredBookings = bookings.filter((bookingItem) => {
     const matchesSearch =
@@ -116,10 +188,14 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
     }
   };
 
+  const activePlatformOption =
+    PLATFORM_FILTER_OPTIONS.find((opt) => opt.value === platformFilter) ||
+    PLATFORM_FILTER_OPTIONS[0];
+
   return (
-    <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-hidden transition-colors">
+    <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-visible transition-colors">
       {/* Table Controls */}
-      <div className="p-3.5 sm:p-4 border-b border-[var(--unit-border)] flex flex-col md:flex-row gap-2.5 items-center justify-between">
+      <div className="p-3.5 sm:p-4 border-b border-[var(--unit-border)] rounded-t-xl flex flex-col md:flex-row gap-2.5 items-center justify-between">
         <div className="relative w-full md:w-80">
           <Search
             className="w-4 h-4 text-[var(--unit-muted)] absolute left-3 top-1/2 -translate-y-1/2"
@@ -136,20 +212,110 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
         </div>
 
         <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full md:w-auto">
-          <select
-            aria-label="Filter by platform"
-            value={platformFilter}
-            onChange={(event) => setPlatformFilter(event.target.value)}
-            className={`min-w-0 w-full sm:w-auto px-3 py-2 rounded-lg border text-xs bg-[var(--unit-bg)] border-[var(--unit-border)] text-[var(--unit-fg)]`}
-          >
-            <option value="all" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>All Platforms</option>
-            <option value="Airbnb" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Airbnb</option>
-            <option value="Facebook" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Facebook</option>
-            <option value="Agoda" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Agoda</option>
-            <option value="Booking.com" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Booking.com</option>
-            <option value="Walk-in" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Walk-in</option>
-            <option value="Direct" className={isLight ? 'bg-white text-stone-900' : 'bg-zinc-950 text-zinc-100'}>Direct</option>
-          </select>
+          <div className="relative min-w-0 w-full sm:w-44" ref={platformMenuRef}>
+            <button
+              type="button"
+              aria-label="Filter by platform"
+              aria-haspopup="listbox"
+              aria-expanded={isPlatformMenuOpen}
+              onClick={() => {
+                setIsPlatformMenuOpen((prevOpen) => {
+                  const nextOpen = !prevOpen;
+                  if (nextOpen) {
+                    const selectedIdx = PLATFORM_FILTER_OPTIONS.findIndex(
+                      (opt) => opt.value === platformFilter
+                    );
+                    setHighlightedPlatformIndex(selectedIdx >= 0 ? selectedIdx : 0);
+                  }
+                  return nextOpen;
+                });
+              }}
+              onKeyDown={handlePlatformTriggerKeyDown}
+              className={`w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-medium bg-[var(--unit-bg)] text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors ${
+                isPlatformMenuOpen
+                  ? 'border-[var(--unit-accent)]'
+                  : 'border-[var(--unit-border)]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                {activePlatformOption.value === 'all' ? (
+                  <Layers
+                    className="w-3.5 h-3.5 shrink-0 text-[var(--unit-accent-text)]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <PlatformIcon
+                    platform={activePlatformOption.value}
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      getPlatformVisualConfig(activePlatformOption.value, isLight).iconColor
+                    }`}
+                  />
+                )}
+                <span className="truncate">{activePlatformOption.label}</span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 shrink-0 text-[var(--unit-muted)] transition-transform ${
+                  isPlatformMenuOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {isPlatformMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Filter by platform"
+                className="absolute left-0 sm:right-0 sm:left-auto mt-1.5 w-full sm:w-48 rounded-xl border border-[var(--unit-border)] bg-[var(--unit-surface)] text-[var(--unit-fg)] shadow-2xl p-1.5 z-50 space-y-0.5"
+              >
+                {PLATFORM_FILTER_OPTIONS.map((platformOption, optionIndex) => {
+                  const isSelected = platformFilter === platformOption.value;
+                  const isHighlighted = highlightedPlatformIndex === optionIndex;
+                  return (
+                    <button
+                      key={platformOption.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseEnter={() => setHighlightedPlatformIndex(optionIndex)}
+                      onClick={() => {
+                        setPlatformFilter(platformOption.value);
+                        setIsPlatformMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
+                          : isHighlighted
+                          ? 'bg-[var(--unit-surface-muted)] text-[var(--unit-fg)]'
+                          : 'hover:bg-[var(--unit-surface-muted)] text-[var(--unit-fg)]'
+                      } ${
+                        isHighlighted ? 'ring-1 ring-inset ring-[var(--unit-accent)]' : ''
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        {platformOption.value === 'all' ? (
+                          <Layers
+                            className="w-3.5 h-3.5 shrink-0 text-[var(--unit-accent-text)]"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <PlatformIcon
+                            platform={platformOption.value}
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              getPlatformVisualConfig(platformOption.value, isLight).iconColor
+                            }`}
+                          />
+                        )}
+                        <span className="truncate">{platformOption.label}</span>
+                      </span>
+                      {isSelected && (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <select
             aria-label="Filter by status"
@@ -187,7 +353,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
       )}
 
       {/* Table View */}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto rounded-b-xl">
         <table className="w-full text-left text-sm">
           <thead className="bg-[var(--unit-surface-muted)] text-[var(--unit-muted)] text-[11px] uppercase tracking-wider font-medium border-b border-[var(--unit-border)]">
             <tr>
