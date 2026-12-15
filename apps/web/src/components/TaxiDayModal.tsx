@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { format, parseISO } from 'date-fns';
+import { addDays, format, parseISO, subDays } from 'date-fns';
 import {
   AlertTriangle,
   Ban,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Gauge,
   Plus,
   Trash2,
@@ -229,6 +231,7 @@ interface TaxiDayModalProps {
   previousDriverId?: string | null;
   defaultBoundary: number;
   defaultCashbond: number;
+  onNavigateDate?: (nextDateIso: string) => void;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   onUnauthorized?: () => void;
@@ -245,6 +248,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   previousDriverId = null,
   defaultBoundary,
   defaultCashbond,
+  onNavigateDate,
   onClose,
   onSaved,
   onUnauthorized,
@@ -298,6 +302,8 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const dayFormRef = useRef<HTMLFormElement>(null);
+  const inlineExpenseFormRef = useRef<HTMLFormElement>(null);
 
   const driverExistsInRoster =
     !existingEntry?.driverId ||
@@ -703,6 +709,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
 
         {isAddingExpense && (
           <form
+            ref={inlineExpenseFormRef}
             onSubmit={handleSaveInlineExpense}
             className="p-3 rounded-lg bg-zinc-950 border border-rose-500/30 space-y-2.5"
           >
@@ -869,23 +876,80 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     })),
   ];
 
+  const isAnySaving = isSaving || isSavingOdometer || isSavingExpense;
+  const navStepDays = readOnly ? 7 : 1;
+
+  const handleStepDate = (direction: -1 | 1) => {
+    if (!onNavigateDate || isAnySaving) return;
+    const baseDate = parseISO(dateIso);
+    const targetDate =
+      direction < 0 ? subDays(baseDate, navStepDays) : addDays(baseDate, navStepDays);
+    onNavigateDate(format(targetDate, 'yyyy-MM-dd'));
+  };
+
+  const handleDialogKeyDown = (keyEvent: React.KeyboardEvent<HTMLDialogElement>) => {
+    if ((keyEvent.metaKey || keyEvent.ctrlKey) && keyEvent.key === 'Enter') {
+      if (isAnySaving) return;
+      const targetNode = keyEvent.target as Node | null;
+      if (
+        isAddingExpense &&
+        inlineExpenseFormRef.current &&
+        targetNode &&
+        inlineExpenseFormRef.current.contains(targetNode)
+      ) {
+        keyEvent.preventDefault();
+        inlineExpenseFormRef.current.requestSubmit();
+        return;
+      }
+      if (!isWednesday && !readOnly && dayFormRef.current) {
+        keyEvent.preventDefault();
+        dayFormRef.current.requestSubmit();
+      }
+    }
+  };
+
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby="taxi-day-modal-title"
       {...({
-        closedby: isSaving || isSavingOdometer || isSavingExpense ? 'none' : 'any',
+        closedby: isAnySaving ? 'none' : 'any',
       } as Record<string, string>)}
+      onKeyDown={handleDialogKeyDown}
       onCancel={(event) => {
-        if (isSaving || isSavingOdometer || isSavingExpense) {
+        if (isAnySaving) {
           event.preventDefault();
         }
       }}
       onClose={onClose}
       className="w-[calc(100%-1.5rem)] sm:w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl p-0 text-zinc-100 m-auto"
     >
-      <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-zinc-800">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-zinc-800">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {onNavigateDate && (
+            <div className="flex items-center bg-zinc-950 p-0.5 rounded-lg border border-zinc-800 shrink-0">
+              <button
+                type="button"
+                disabled={isAnySaving}
+                onClick={() => handleStepDate(-1)}
+                aria-label={readOnly ? 'Previous Wednesday' : 'Previous day'}
+                title={readOnly ? 'Previous Wednesday' : 'Previous day'}
+                className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={isAnySaving}
+                onClick={() => handleStepDate(1)}
+                aria-label={readOnly ? 'Next Wednesday' : 'Next day'}
+                title={readOnly ? 'Next Wednesday' : 'Next day'}
+                className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors disabled:opacity-40"
+              >
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <h2
             id="taxi-day-modal-title"
             className="text-sm sm:text-base font-semibold text-zinc-50 truncate"
@@ -902,7 +966,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
           type="button"
           aria-label="Close dialog"
           onClick={onClose}
-          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors shrink-0"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -1122,7 +1186,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
         <div className="p-4 sm:p-5 space-y-4">
           {renderInlineExpensesSection()}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form ref={dayFormRef} onSubmit={handleSubmit} className="space-y-4">
           {errorMsg && (
             <div
               role="alert"
@@ -1344,9 +1408,11 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
               <button
                 type="submit"
                 disabled={isSaving}
-                className="px-4 py-2 text-xs sm:text-sm font-medium bg-zinc-100 hover:bg-white text-zinc-950 disabled:opacity-50 rounded-lg transition-colors"
+                title="Save (Cmd/Ctrl + Enter)"
+                className="px-4 py-2 text-xs sm:text-sm font-medium bg-zinc-100 hover:bg-white text-zinc-950 disabled:opacity-50 rounded-lg transition-colors inline-flex items-center gap-1.5"
               >
-                {isSaving ? 'Saving...' : 'Save'}
+                <span>{isSaving ? 'Saving...' : 'Save'}</span>
+                <kbd className="hidden sm:inline text-[10px] font-mono text-zinc-500">⌘↵</kbd>
               </button>
             </div>
           </div>

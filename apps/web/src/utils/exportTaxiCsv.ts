@@ -59,6 +59,8 @@ export function buildTaxiMonthlyCsv({
   const lines: string[] = [];
   lines.push(toCsvRow([`CK-Planner Taxi Monthly Report — ${monthLabel}`]));
   lines.push('');
+  let latestMonthOdometer: number | null = null;
+
   lines.push(
     toCsvRow([
       'Date',
@@ -71,6 +73,7 @@ export function buildTaxiMonthlyCsv({
       'Short Settled',
       'Cashbond (PHP)',
       'Day Expenses (PHP)',
+      'Odometer (km)',
       'Notes',
     ])
   );
@@ -104,6 +107,14 @@ export function buildTaxiMonthlyCsv({
       ? 'Active'
       : 'No Entry';
 
+    const odometerVal =
+      typeof entry?.odometerReading === 'number' && Number.isFinite(entry.odometerReading)
+        ? entry.odometerReading
+        : '';
+    if (typeof odometerVal === 'number') {
+      latestMonthOdometer = odometerVal;
+    }
+
     const wedNotesText = (entry?.wednesdayNotes ?? [])
       .map((n) => `${n.driverName}: ${n.text}`)
       .join(' | ');
@@ -123,6 +134,7 @@ export function buildTaxiMonthlyCsv({
         entry?.shortSettled ? 'Yes' : shortAmount > 0 ? 'No' : '',
         cashbond,
         dayExpTotal,
+        odometerVal,
         combinedNotes,
       ])
     );
@@ -139,6 +151,9 @@ export function buildTaxiMonthlyCsv({
   lines.push(toCsvRow(['Total Cashbond Collected (PHP)', totalCashbond]));
   lines.push(toCsvRow(['Total Expenses (PHP)', totalDailyExpenses]));
   lines.push(toCsvRow(['Net Profit (Boundary - Expenses) (PHP)', netProfit]));
+  if (latestMonthOdometer !== null) {
+    lines.push(toCsvRow(['Latest Odometer Reading (km)', latestMonthOdometer]));
+  }
 
   if (monthExpenses.length > 0) {
     lines.push('');

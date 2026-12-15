@@ -189,7 +189,22 @@ export interface UpdateTaxiExpensePayload {
 export interface TaxiSettings {
   defaultBoundary: number;
   defaultCashbond: number;
+  pmsIntervalKm: number;
+  lastPmsOdometer: number | null;
+  ltoExpiry: string | null;
+  franchiseExpiry: string | null;
+  insuranceExpiry: string | null;
   updatedAt?: string;
+}
+
+export interface UpdateTaxiSettingsPayload {
+  defaultBoundary?: number;
+  defaultCashbond?: number;
+  pmsIntervalKm?: number;
+  lastPmsOdometer?: number | null;
+  ltoExpiry?: string | null;
+  franchiseExpiry?: string | null;
+  insuranceExpiry?: string | null;
 }
 
 export interface TaxiStateResponse {

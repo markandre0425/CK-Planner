@@ -6,7 +6,8 @@
     "build": "pnpm --filter \"./apps/*\" build",
     "dev:server": "pnpm --filter server dev",
     "dev:web": "pnpm --filter web dev",
-    "test:generator": "node --test tests/generator/test_frontend.mjs tests/generator/test_agoda_parser.mjs tests/generator/test_generator_auth.mjs"
+    "test:generator": "node --test tests/generator/test_frontend.mjs tests/generator/test_agoda_parser.mjs tests/generator/test_generator_auth.mjs",
+    "test:taxi": "node --test tests/taxi/test_taxi_upgrades.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

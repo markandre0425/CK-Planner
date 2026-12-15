@@ -15,6 +15,7 @@ import {
   TaxiExpense,
   TaxiSettings,
   TaxiStateResponse,
+  UpdateTaxiSettingsPayload,
   UnitPreferences,
   UpdateUnitPreferencesPayload,
   UnitIcalConfig,
@@ -370,6 +371,11 @@ export async function fetchTaxiState(signal?: AbortSignal): Promise<TaxiStateRes
     settings: {
       defaultBoundary: statePayload.settings?.defaultBoundary ?? 1700,
       defaultCashbond: statePayload.settings?.defaultCashbond ?? 100,
+      pmsIntervalKm: statePayload.settings?.pmsIntervalKm ?? 5000,
+      lastPmsOdometer: statePayload.settings?.lastPmsOdometer ?? null,
+      ltoExpiry: statePayload.settings?.ltoExpiry ?? null,
+      franchiseExpiry: statePayload.settings?.franchiseExpiry ?? null,
+      insuranceExpiry: statePayload.settings?.insuranceExpiry ?? null,
       updatedAt: statePayload.settings?.updatedAt,
     },
   };
@@ -388,14 +394,21 @@ export async function fetchPublicTaxiState(signal?: AbortSignal): Promise<TaxiSt
     drivers: publicPayload.drivers || [],
     days: publicPayload.days || [],
     expenses: [],
-    settings: { defaultBoundary: 1700, defaultCashbond: 100 },
+    settings: {
+      defaultBoundary: 1700,
+      defaultCashbond: 100,
+      pmsIntervalKm: 5000,
+      lastPmsOdometer: null,
+      ltoExpiry: null,
+      franchiseExpiry: null,
+      insuranceExpiry: null,
+    },
   };
 }
 
-export async function updateTaxiSettings(patch: {
-  defaultBoundary?: number;
-  defaultCashbond?: number;
-}): Promise<TaxiSettings> {
+export async function updateTaxiSettings(
+  patch: UpdateTaxiSettingsPayload
+): Promise<TaxiSettings> {
   const responsePayload = await requestTaxiJson<{ settings: TaxiSettings }>(
     '/taxi/settings',
     {

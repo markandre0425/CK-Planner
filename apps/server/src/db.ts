@@ -24,6 +24,11 @@ type TaxiSettingsDoc = {
   _id: string;
   defaultBoundary?: number;
   defaultCashbond?: number;
+  pmsIntervalKm?: number;
+  lastPmsOdometer?: number | null;
+  ltoExpiry?: string | null;
+  franchiseExpiry?: string | null;
+  insuranceExpiry?: string | null;
   updatedAt: string;
 };
 type UnitPreferencesDoc = {
@@ -467,28 +472,44 @@ function validNonNegOrFallback(val: unknown, fallback: number): number {
   return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : fallback;
 }
 
+const DEFAULT_PMS_INTERVAL_KM = 5000;
+
+function validOptionalDateOrNull(val: unknown): string | null {
+  return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val) ? val : null;
+}
+
 export async function getTaxiSettings(): Promise<TaxiSettings> {
   const settingsCollection = await getTaxiSettingsCollection();
   const doc = await settingsCollection.findOne({ _id: 'default' });
   return {
     defaultBoundary: validNonNegOrFallback(doc?.defaultBoundary, DEFAULT_TAXI_BOUNDARY),
     defaultCashbond: validNonNegOrFallback(doc?.defaultCashbond, DEFAULT_TAXI_CASHBOND),
+    pmsIntervalKm:
+      typeof doc?.pmsIntervalKm === 'number' && Number.isFinite(doc.pmsIntervalKm) && doc.pmsIntervalKm >= 100
+        ? Math.round(doc.pmsIntervalKm)
+        : DEFAULT_PMS_INTERVAL_KM,
+    lastPmsOdometer:
+      typeof doc?.lastPmsOdometer === 'number' && Number.isFinite(doc.lastPmsOdometer) && doc.lastPmsOdometer >= 0
+        ? Math.round(doc.lastPmsOdometer)
+        : null,
+    ltoExpiry: validOptionalDateOrNull(doc?.ltoExpiry),
+    franchiseExpiry: validOptionalDateOrNull(doc?.franchiseExpiry),
+    insuranceExpiry: validOptionalDateOrNull(doc?.insuranceExpiry),
     updatedAt: doc?.updatedAt,
   };
 }
 
 export async function saveTaxiSettings(
-  settings: { defaultBoundary: number; defaultCashbond: number },
+  settings: Omit<TaxiSettings, 'updatedAt'>,
   updatedAt: string
 ): Promise<TaxiSettings> {
   const settingsCollection = await getTaxiSettingsCollection();
-  const { defaultBoundary, defaultCashbond } = settings;
   await settingsCollection.updateOne(
     { _id: 'default' },
-    { $set: { defaultBoundary, defaultCashbond, updatedAt } },
+    { $set: { ...settings, updatedAt } },
     { upsert: true }
   );
-  return { defaultBoundary, defaultCashbond, updatedAt };
+  return { ...settings, updatedAt };
 }
 
 export async function getUnitPreferences(): Promise<UnitPreferences> {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { format } from 'date-fns';
+import { format, subMonths } from 'date-fns';
 import {
   ArrowDownLeft,
   Check,
@@ -147,6 +147,9 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
   const monthPrefix = format(displayMonth, 'yyyy-MM');
   const monthLabel = format(displayMonth, 'MMM');
   const monthYearLabel = format(displayMonth, 'MMMM yyyy');
+  const prevMonthDate = subMonths(displayMonth, 1);
+  const prevMonthPrefix = format(prevMonthDate, 'yyyy-MM');
+  const prevMonthLabel = format(prevMonthDate, 'MMM');
 
   const filteredDays = days.filter(
     (day) =>
@@ -156,6 +159,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
 
   let monthIncome = 0;
   let monthLoggedDays = 0;
+  let prevMonthIncome = 0;
   let totalIncome = 0;
   let totalLoggedDays = 0;
 
@@ -167,12 +171,15 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
       if (day.date.startsWith(monthPrefix)) {
         monthIncome += amount;
         monthLoggedDays += 1;
+      } else if (day.date.startsWith(prevMonthPrefix)) {
+        prevMonthIncome += amount;
       }
     }
   }
 
   let monthExpenses = 0;
   let monthExpenseCount = 0;
+  let prevMonthExpenses = 0;
   let totalExpenses = 0;
   for (const exp of expenses) {
     const amount = Math.max(0, exp.amount || 0);
@@ -180,10 +187,16 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
     if (exp.date.startsWith(monthPrefix)) {
       monthExpenses += amount;
       monthExpenseCount += 1;
+    } else if (exp.date.startsWith(prevMonthPrefix)) {
+      prevMonthExpenses += amount;
     }
   }
 
   const monthNetProfit = monthIncome - monthExpenses;
+  const prevMonthNetProfit = prevMonthIncome - prevMonthExpenses;
+  const hasPrevMonthData = prevMonthIncome > 0 || prevMonthExpenses > 0;
+  const netProfitDelta = Math.round((monthNetProfit - prevMonthNetProfit) * 100) / 100;
+  const expensesDelta = Math.round((monthExpenses - prevMonthExpenses) * 100) / 100;
   const totalNetProfit = totalIncome - totalExpenses;
   const avgDailyIncome = totalLoggedDays > 0 ? totalIncome / totalLoggedDays : 0;
 
@@ -507,6 +520,15 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
             <span className="block text-[11px] text-zinc-500 tabular-nums truncate">
               In {formatPhp(monthIncome)} · Exp {formatPhp(monthExpenses)}
             </span>
+            {hasPrevMonthData && (
+              <span
+                className={`block text-[10px] font-medium tabular-nums truncate ${
+                  netProfitDelta >= 0 ? 'text-emerald-400/85' : 'text-rose-400/85'
+                }`}
+              >
+                {netProfitDelta >= 0 ? `+${formatPhp(netProfitDelta)}` : formatPhp(netProfitDelta)} vs {prevMonthLabel}
+              </span>
+            )}
           </div>
         </div>
 
@@ -521,6 +543,15 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
             <span className="block text-[11px] text-zinc-500 tabular-nums truncate">
               {monthExpenseCount} {monthExpenseCount === 1 ? 'item' : 'items'} · All {formatPhp(totalExpenses)}
             </span>
+            {hasPrevMonthData && (
+              <span
+                className={`block text-[10px] font-medium tabular-nums truncate ${
+                  expensesDelta <= 0 ? 'text-emerald-400/85' : 'text-rose-400/85'
+                }`}
+              >
+                {expensesDelta > 0 ? `+${formatPhp(expensesDelta)}` : formatPhp(expensesDelta)} vs {prevMonthLabel}
+              </span>
+            )}
           </div>
         </div>
 

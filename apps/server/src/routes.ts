@@ -875,15 +875,34 @@ router.get('/taxi/state', async (_req: Request, res: Response, next: NextFunctio
   }
 });
 
+function parseOptionalExpiryDate(raw: unknown): string | null | 'invalid' {
+  if (raw === null || raw === '') return null;
+  if (typeof raw !== 'string' || !isValidIsoDate(raw.trim())) return 'invalid';
+  return raw.trim();
+}
+
 // PATCH /api/taxi/settings
 router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const body = req.body as UpdateTaxiSettingsInput;
     const hasBoundary = body?.defaultBoundary !== undefined;
     const hasCashbond = body?.defaultCashbond !== undefined;
+    const hasPmsInterval = body?.pmsIntervalKm !== undefined;
+    const hasLastPmsOdo = body?.lastPmsOdometer !== undefined;
+    const hasLtoExpiry = body?.ltoExpiry !== undefined;
+    const hasFranchiseExpiry = body?.franchiseExpiry !== undefined;
+    const hasInsuranceExpiry = body?.insuranceExpiry !== undefined;
 
-    if (!hasBoundary && !hasCashbond) {
-      res.status(400).json({ error: 'Provide defaultBoundary or defaultCashbond.' });
+    if (
+      !hasBoundary &&
+      !hasCashbond &&
+      !hasPmsInterval &&
+      !hasLastPmsOdo &&
+      !hasLtoExpiry &&
+      !hasFranchiseExpiry &&
+      !hasInsuranceExpiry
+    ) {
+      res.status(400).json({ error: 'Provide at least one taxi setting to update.' });
       return;
     }
 
@@ -899,11 +918,69 @@ router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFun
       return;
     }
 
+    let parsedPmsInterval: number | undefined;
+    if (hasPmsInterval) {
+      const intervalNum = Number(body.pmsIntervalKm);
+      if (!Number.isFinite(intervalNum) || intervalNum < 100 || intervalNum > 100000) {
+        res.status(400).json({ error: 'PMS interval must be between 100 and 100,000 km.' });
+        return;
+      }
+      parsedPmsInterval = Math.round(intervalNum);
+    }
+
+    let parsedLastPmsOdo: number | null | undefined;
+    if (hasLastPmsOdo) {
+      if (body.lastPmsOdometer === null || (body.lastPmsOdometer as unknown) === '') {
+        parsedLastPmsOdo = null;
+      } else {
+        const odoNum = Number(body.lastPmsOdometer);
+        if (!Number.isFinite(odoNum) || odoNum < 0 || odoNum > 9999999) {
+          res.status(400).json({ error: 'Last PMS odometer must be 0 or greater.' });
+          return;
+        }
+        parsedLastPmsOdo = Math.round(odoNum);
+      }
+    }
+
+    const parsedLtoExpiry = hasLtoExpiry ? parseOptionalExpiryDate(body.ltoExpiry) : undefined;
+    if (parsedLtoExpiry === 'invalid') {
+      res.status(400).json({ error: 'LTO expiry must be a valid YYYY-MM-DD date.' });
+      return;
+    }
+
+    const parsedFranchiseExpiry = hasFranchiseExpiry
+      ? parseOptionalExpiryDate(body.franchiseExpiry)
+      : undefined;
+    if (parsedFranchiseExpiry === 'invalid') {
+      res.status(400).json({ error: 'Franchise expiry must be a valid YYYY-MM-DD date.' });
+      return;
+    }
+
+    const parsedInsuranceExpiry = hasInsuranceExpiry
+      ? parseOptionalExpiryDate(body.insuranceExpiry)
+      : undefined;
+    if (parsedInsuranceExpiry === 'invalid') {
+      res.status(400).json({ error: 'Insurance expiry must be a valid YYYY-MM-DD date.' });
+      return;
+    }
+
     const currentSettings = await getTaxiSettings();
     const settings = await saveTaxiSettings(
       {
         defaultBoundary: parsedBoundary ?? currentSettings.defaultBoundary,
         defaultCashbond: parsedCashbond ?? currentSettings.defaultCashbond,
+        pmsIntervalKm: parsedPmsInterval ?? currentSettings.pmsIntervalKm,
+        lastPmsOdometer:
+          parsedLastPmsOdo !== undefined ? parsedLastPmsOdo : currentSettings.lastPmsOdometer,
+        ltoExpiry: parsedLtoExpiry !== undefined ? parsedLtoExpiry : currentSettings.ltoExpiry,
+        franchiseExpiry:
+          parsedFranchiseExpiry !== undefined
+            ? parsedFranchiseExpiry
+            : currentSettings.franchiseExpiry,
+        insuranceExpiry:
+          parsedInsuranceExpiry !== undefined
+            ? parsedInsuranceExpiry
+            : currentSettings.insuranceExpiry,
       },
       new Date().toISOString()
     );

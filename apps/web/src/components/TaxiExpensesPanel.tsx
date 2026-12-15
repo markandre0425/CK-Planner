@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { format, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO, startOfDay } from 'date-fns';
 import {
+  AlertTriangle,
+  ArrowUpDown,
   Check,
   ChevronDown,
   Disc,
@@ -10,17 +12,21 @@ import {
   Gauge,
   Pencil,
   Plus,
+  Search,
+  ShieldAlert,
+  SlidersHorizontal,
   Tag,
   Trash2,
   Wrench,
   X,
 } from 'lucide-react';
-import { TaxiExpense, TaxiExpenseCategory } from '../types.js';
+import { TaxiExpense, TaxiExpenseCategory, TaxiSettings } from '../types.js';
 import {
   createTaxiExpense,
   deleteTaxiExpense,
   UnauthorizedError,
   updateTaxiExpense,
+  updateTaxiSettings,
 } from '../api.js';
 import { formatPhp } from './TaxiCashbondPanel.js';
 
@@ -80,14 +86,16 @@ export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
     };
     const handleEscape = (keyEvent: KeyboardEvent) => {
       if (keyEvent.key === 'Escape') {
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
         setIsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
-    window.addEventListener('keydown', handleEscape);
+    window.addEventListener('keydown', handleEscape, true);
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
-      window.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('keydown', handleEscape, true);
     };
   }, [isOpen]);
 
@@ -116,6 +124,7 @@ export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
       setIsOpen(false);
     } else if (keyEvent.key === 'Escape' && isOpen) {
       keyEvent.preventDefault();
+      keyEvent.stopPropagation();
       setIsOpen(false);
     }
   };
@@ -201,7 +210,8 @@ export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
 interface TaxiExpensesPanelProps {
   expenses: TaxiExpense[];
   displayMonth: Date;
-  latestOdometer?: { date: string; reading: number } | null;
+  latestOdometer?: { date: string; reading: number; deltaKm: number | null } | null;
+  settings: TaxiSettings;
   onStateChanged: () => Promise<void> | void;
   onUnauthorized?: () => void;
 }
@@ -210,12 +220,26 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   expenses,
   displayMonth,
   latestOdometer = null,
+  settings,
   onStateChanged,
   onUnauthorized,
 }) => {
   const [scope, setScope] = useState<'month' | 'all'>('month');
   const [categoryFilter, setCategoryFilter] = useState<'all' | TaxiExpenseCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'date-desc' | 'amount-desc'>('date-desc');
   const [isAdding, setIsAdding] = useState(false);
+  const [isEditingService, setIsEditingService] = useState(false);
+  const [lastPmsInput, setLastPmsInput] = useState(
+    settings.lastPmsOdometer !== null ? String(settings.lastPmsOdometer) : ''
+  );
+  const [pmsIntervalInput, setPmsIntervalInput] = useState(String(settings.pmsIntervalKm || 5000));
+  const [ltoExpiryInput, setLtoExpiryInput] = useState(settings.ltoExpiry ?? '');
+  const [franchiseExpiryInput, setFranchiseExpiryInput] = useState(settings.franchiseExpiry ?? '');
+  const [insuranceExpiryInput, setInsuranceExpiryInput] = useState(settings.insuranceExpiry ?? '');
+  const [isSavingService, setIsSavingService] = useState(false);
+  const [serviceErrorMsg, setServiceErrorMsg] = useState<string | null>(null);
+
   const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [category, setCategory] = useState<TaxiExpenseCategory>('Maintenance');
   const [amountInput, setAmountInput] = useState('');
@@ -232,6 +256,15 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isEditingService) return;
+    setLastPmsInput(settings.lastPmsOdometer !== null ? String(settings.lastPmsOdometer) : '');
+    setPmsIntervalInput(String(settings.pmsIntervalKm || 5000));
+    setLtoExpiryInput(settings.ltoExpiry ?? '');
+    setFranchiseExpiryInput(settings.franchiseExpiry ?? '');
+    setInsuranceExpiryInput(settings.insuranceExpiry ?? '');
+  }, [settings, isEditingService]);
 
   const monthPrefix = format(displayMonth, 'yyyy-MM');
   const monthLabel = format(displayMonth, 'MMM');
@@ -251,15 +284,117 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
 
   const activeCategoryEntries = EXPENSE_CATEGORIES.filter((cat) => categoryTotals.has(cat));
 
-  const visibleExpenses =
-    categoryFilter === 'all'
-      ? scopedExpenses
-      : scopedExpenses.filter((item) => item.category === categoryFilter);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredExpenses = scopedExpenses.filter((item) => {
+    if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+    if (!normalizedQuery) return true;
+    return (
+      item.description.toLowerCase().includes(normalizedQuery) ||
+      item.category.toLowerCase().includes(normalizedQuery) ||
+      item.date.includes(normalizedQuery)
+    );
+  });
+
+  const visibleExpenses = [...filteredExpenses].sort((a, b) => {
+    if (sortBy === 'amount-desc' && b.amount !== a.amount) {
+      return b.amount - a.amount;
+    }
+    return b.date.localeCompare(a.date);
+  });
 
   const visibleTotal = visibleExpenses.reduce(
     (sum, item) => sum + Math.max(0, item.amount || 0),
     0
   );
+
+  const pmsStatus = (() => {
+    if (
+      !latestOdometer ||
+      settings.lastPmsOdometer === null ||
+      settings.lastPmsOdometer === undefined ||
+      !settings.pmsIntervalKm
+    ) {
+      return null;
+    }
+    const nextDueKm = settings.lastPmsOdometer + settings.pmsIntervalKm;
+    const remainingKm = nextDueKm - latestOdometer.reading;
+    if (remainingKm <= 0) {
+      return {
+        tone: 'overdue' as const,
+        label: `PMS overdue by ${Math.abs(remainingKm).toLocaleString('en-PH')} km`,
+      };
+    }
+    if (remainingKm <= 500) {
+      return {
+        tone: 'soon' as const,
+        label: `PMS due in ${remainingKm.toLocaleString('en-PH')} km`,
+      };
+    }
+    return {
+      tone: 'ok' as const,
+      label: `Next PMS: ${nextDueKm.toLocaleString('en-PH')} km (${remainingKm.toLocaleString('en-PH')} km left)`,
+    };
+  })();
+
+  const todayStart = startOfDay(new Date());
+  const renewalCandidates: Array<{ key: string; label: string; date: string | null }> = [
+    { key: 'lto', label: 'LTO', date: settings.ltoExpiry },
+    { key: 'franchise', label: 'Franchise', date: settings.franchiseExpiry },
+    { key: 'insurance', label: 'Insurance', date: settings.insuranceExpiry },
+  ];
+  const renewalAlerts = renewalCandidates
+    .filter((item): item is { key: string; label: string; date: string } => Boolean(item.date))
+    .map((item) => ({
+      ...item,
+      daysLeft: differenceInCalendarDays(parseISO(item.date), todayStart),
+    }))
+    .filter((item) => item.daysLeft <= 30)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+
+  const handleSaveServiceSettings = async (formEvent: React.FormEvent) => {
+    formEvent.preventDefault();
+    setServiceErrorMsg(null);
+
+    const parsedInterval = Number(pmsIntervalInput);
+    if (!Number.isFinite(parsedInterval) || parsedInterval < 100 || parsedInterval > 100000) {
+      setServiceErrorMsg('Service interval must be between 100 and 100,000 km.');
+      return;
+    }
+
+    const trimmedLastPms = lastPmsInput.trim();
+    let parsedLastPms: number | null = null;
+    if (trimmedLastPms !== '') {
+      const num = Number(trimmedLastPms);
+      if (!Number.isFinite(num) || num < 0 || num > 9999999) {
+        setServiceErrorMsg('Last PMS odometer must be 0 or greater.');
+        return;
+      }
+      parsedLastPms = Math.round(num);
+    }
+
+    try {
+      setIsSavingService(true);
+      await updateTaxiSettings({
+        pmsIntervalKm: Math.round(parsedInterval),
+        lastPmsOdometer: parsedLastPms,
+        ltoExpiry: ltoExpiryInput.trim() || null,
+        franchiseExpiry: franchiseExpiryInput.trim() || null,
+        insuranceExpiry: insuranceExpiryInput.trim() || null,
+      });
+      await onStateChanged();
+      setIsEditingService(false);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setServiceErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save service and renewal settings.'
+      );
+    } finally {
+      setIsSavingService(false);
+    }
+  };
 
   const handleSaveExpense = async (formEvent: React.FormEvent) => {
     formEvent.preventDefault();
@@ -378,8 +513,8 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
         <div className="flex items-center gap-2.5 min-w-0">
           <Wrench className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-zinc-100">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="text-sm font-semibold text-zinc-100 mr-0.5">
                 Maintenance &amp; Expenses
               </h3>
               {latestOdometer && (
@@ -389,11 +524,52 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                 >
                   <Gauge className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>{latestOdometer.reading.toLocaleString('en-PH')} km</span>
+                  {latestOdometer.deltaKm !== null && (
+                    <span className="text-sky-200/90">
+                      (+{latestOdometer.deltaKm.toLocaleString('en-PH')} km)
+                    </span>
+                  )}
                   <span className="text-sky-400/70 font-normal">
-                    ({format(parseISO(latestOdometer.date), 'MMM d')})
+                    {format(parseISO(latestOdometer.date), 'MMM d')}
                   </span>
                 </span>
               )}
+              {pmsStatus && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium tabular-nums ${
+                    pmsStatus.tone === 'overdue'
+                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                      : pmsStatus.tone === 'soon'
+                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                      : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                  }`}
+                >
+                  {pmsStatus.tone !== 'ok' && (
+                    <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{pmsStatus.label}</span>
+                </span>
+              )}
+              {renewalAlerts.map((alertItem) => (
+                <span
+                  key={alertItem.key}
+                  title={`${alertItem.label} expiry date: ${alertItem.date}`}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium tabular-nums ${
+                    alertItem.daysLeft < 0
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                      : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                  }`}
+                >
+                  <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    {alertItem.daysLeft < 0
+                      ? `${alertItem.label} expired ${Math.abs(alertItem.daysLeft)}d ago`
+                      : alertItem.daysLeft === 0
+                      ? `${alertItem.label} expires today`
+                      : `${alertItem.label} due in ${alertItem.daysLeft}d`}
+                  </span>
+                </span>
+              ))}
             </div>
             <p className="text-[11px] text-zinc-500 tabular-nums">
               {scope === 'month' ? `${monthLabel} total:` : 'All-time total:'}{' '}
@@ -405,7 +581,23 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setServiceErrorMsg(null);
+              setIsEditingService((prev) => !prev);
+            }}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${
+              isEditingService
+                ? 'bg-sky-500/15 border-sky-500/40 text-sky-200'
+                : 'bg-zinc-950 border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-zinc-100'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Service &amp; Renewals</span>
+          </button>
+
           <div className="flex items-center p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
             <button
               type="button"
@@ -454,41 +646,212 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
         </div>
       </div>
 
-      {/* Category Breakdown & Filter Strip */}
-      {activeCategoryEntries.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('all')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-              categoryFilter === 'all'
-                ? 'bg-zinc-800 border-zinc-700 text-zinc-100'
-                : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            All ({scopedExpenses.length})
-          </button>
-          {activeCategoryEntries.map((cat) => {
-            const stats = categoryTotals.get(cat);
-            if (!stats) return null;
-            const isSelected = categoryFilter === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoryFilter(isSelected ? 'all' : cat)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors inline-flex items-center gap-1.5 tabular-nums ${
-                  isSelected
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
-                    : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-300 hover:border-zinc-700'
-                }`}
-              >
-                <ExpenseCategoryIcon category={cat} className="w-3 h-3 shrink-0" />
-                <span>{cat}</span>
-                <span className="text-rose-300/90">{formatPhp(stats.total)}</span>
-              </button>
-            );
-          })}
+      {/* PMS & Renewal Dates Settings Drawer */}
+      {isEditingService && (
+        <form
+          onSubmit={handleSaveServiceSettings}
+          className="p-3 rounded-lg bg-zinc-950 border border-sky-500/30 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-sky-300">
+              Oil Change / PMS &amp; Renewal Reminders
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsEditingService(false)}
+              className="text-zinc-400 hover:text-zinc-200 p-1"
+              aria-label="Close service settings"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          {serviceErrorMsg && (
+            <p role="alert" className="text-xs text-rose-400">
+              {serviceErrorMsg}
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="taxi-pms-last" className="text-[11px] font-medium text-zinc-400">
+                  Last Oil Change / PMS (km)
+                </label>
+                {latestOdometer && (
+                  <button
+                    type="button"
+                    onClick={() => setLastPmsInput(String(latestOdometer.reading))}
+                    className="text-[10px] font-medium text-sky-300 hover:text-sky-200"
+                  >
+                    Use latest ({latestOdometer.reading.toLocaleString('en-PH')})
+                  </button>
+                )}
+              </div>
+              <input
+                id="taxi-pms-last"
+                type="number"
+                min="0"
+                max="9999999"
+                step="1"
+                placeholder="e.g., 120000"
+                value={lastPmsInput}
+                onChange={(event) => setLastPmsInput(event.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-sky-500 tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="taxi-pms-interval" className="block text-[11px] font-medium text-zinc-400 mb-1">
+                PMS Interval (km)
+              </label>
+              <input
+                id="taxi-pms-interval"
+                type="number"
+                min="100"
+                max="100000"
+                step="100"
+                required
+                value={pmsIntervalInput}
+                onChange={(event) => setPmsIntervalInput(event.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-sky-500 tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label htmlFor="taxi-lto-expiry" className="block text-[11px] font-medium text-zinc-400 mb-1">
+                LTO Registration Expiry
+              </label>
+              <input
+                id="taxi-lto-expiry"
+                type="date"
+                value={ltoExpiryInput}
+                onChange={(event) => setLtoExpiryInput(event.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="taxi-franchise-expiry" className="block text-[11px] font-medium text-zinc-400 mb-1">
+                LTFRB Franchise Expiry
+              </label>
+              <input
+                id="taxi-franchise-expiry"
+                type="date"
+                value={franchiseExpiryInput}
+                onChange={(event) => setFranchiseExpiryInput(event.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="taxi-insurance-expiry" className="block text-[11px] font-medium text-zinc-400 mb-1">
+                Insurance Expiry
+              </label>
+              <input
+                id="taxi-insurance-expiry"
+                type="date"
+                value={insuranceExpiryInput}
+                onChange={(event) => setInsuranceExpiryInput(event.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              disabled={isSavingService}
+              onClick={() => setIsEditingService(false)}
+              className="px-2.5 py-1.5 rounded-md text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSavingService}
+              className="px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium disabled:opacity-50"
+            >
+              {isSavingService ? 'Saving...' : 'Save Reminders'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Category Breakdown, Search & Sort Toolbar */}
+      {(expenses.length > 0 || searchQuery.length > 0) && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                categoryFilter === 'all'
+                  ? 'bg-zinc-800 border-zinc-700 text-zinc-100'
+                  : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              All ({scopedExpenses.length})
+            </button>
+            {activeCategoryEntries.map((cat) => {
+              const stats = categoryTotals.get(cat);
+              if (!stats) return null;
+              const isSelected = categoryFilter === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(isSelected ? 'all' : cat)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors inline-flex items-center gap-1.5 tabular-nums ${
+                    isSelected
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                      : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-300 hover:border-zinc-700'
+                  }`}
+                >
+                  <ExpenseCategoryIcon category={cat} className="w-3 h-3 shrink-0" />
+                  <span>{cat}</span>
+                  <span className="text-rose-300/90">{formatPhp(stats.total)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="relative flex-1 sm:w-48">
+              <Search
+                className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                aria-label="Search expenses"
+                placeholder="Search oil, brake, tire..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                className="w-full pl-7 pr-6 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear expense search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-zinc-500 hover:text-zinc-200"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setSortBy((prev) => (prev === 'date-desc' ? 'amount-desc' : 'date-desc'))
+              }
+              title={sortBy === 'date-desc' ? 'Sorted by newest first' : 'Sorted by highest amount first'}
+              className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-[11px] font-medium text-zinc-300 hover:text-zinc-100 transition-colors inline-flex items-center gap-1 shrink-0"
+            >
+              <ArrowUpDown className="w-3 h-3 text-zinc-400" aria-hidden="true" />
+              <span>{sortBy === 'date-desc' ? 'Newest' : 'Highest ₱'}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -553,13 +916,26 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
       )}
 
       {visibleExpenses.length === 0 ? (
-        <p className="text-xs text-zinc-500 py-1">
-          {categoryFilter !== 'all'
-            ? `No ${categoryFilter} expenses logged${scope === 'month' ? ` in ${monthLabel}` : ''}.`
-            : scope === 'month'
-            ? `No maintenance or expenses logged in ${monthLabel}.`
-            : 'No maintenance or expenses logged yet.'}
-        </p>
+        <div className="text-xs text-zinc-500 py-1 flex flex-wrap items-center gap-2">
+          <span>
+            {normalizedQuery
+              ? `No expenses matching "${searchQuery.trim()}"${scope === 'month' ? ` in ${monthLabel}` : ''}.`
+              : categoryFilter !== 'all'
+              ? `No ${categoryFilter} expenses logged${scope === 'month' ? ` in ${monthLabel}` : ''}.`
+              : scope === 'month'
+              ? `No maintenance or expenses logged in ${monthLabel}.`
+              : 'No maintenance or expenses logged yet.'}
+          </span>
+          {normalizedQuery && scope === 'month' && (
+            <button
+              type="button"
+              onClick={() => setScope('all')}
+              className="text-sky-300 hover:text-sky-200 underline font-medium"
+            >
+              Search all time
+            </button>
+          )}
+        </div>
       ) : (
         <div className="divide-y divide-zinc-800/60 max-h-64 overflow-y-auto">
           {visibleExpenses.map((expense) => {

@@ -56669,24 +56669,32 @@ async function deleteTaxiExpense(id) {
 function validNonNegOrFallback(val, fallback) {
   return typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : fallback;
 }
+var DEFAULT_PMS_INTERVAL_KM = 5e3;
+function validOptionalDateOrNull(val) {
+  return typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val) ? val : null;
+}
 async function getTaxiSettings() {
   const settingsCollection = await getTaxiSettingsCollection();
   const doc = await settingsCollection.findOne({ _id: "default" });
   return {
     defaultBoundary: validNonNegOrFallback(doc?.defaultBoundary, DEFAULT_TAXI_BOUNDARY),
     defaultCashbond: validNonNegOrFallback(doc?.defaultCashbond, DEFAULT_TAXI_CASHBOND),
+    pmsIntervalKm: typeof doc?.pmsIntervalKm === "number" && Number.isFinite(doc.pmsIntervalKm) && doc.pmsIntervalKm >= 100 ? Math.round(doc.pmsIntervalKm) : DEFAULT_PMS_INTERVAL_KM,
+    lastPmsOdometer: typeof doc?.lastPmsOdometer === "number" && Number.isFinite(doc.lastPmsOdometer) && doc.lastPmsOdometer >= 0 ? Math.round(doc.lastPmsOdometer) : null,
+    ltoExpiry: validOptionalDateOrNull(doc?.ltoExpiry),
+    franchiseExpiry: validOptionalDateOrNull(doc?.franchiseExpiry),
+    insuranceExpiry: validOptionalDateOrNull(doc?.insuranceExpiry),
     updatedAt: doc?.updatedAt
   };
 }
 async function saveTaxiSettings(settings, updatedAt) {
   const settingsCollection = await getTaxiSettingsCollection();
-  const { defaultBoundary, defaultCashbond } = settings;
   await settingsCollection.updateOne(
     { _id: "default" },
-    { $set: { defaultBoundary, defaultCashbond, updatedAt } },
+    { $set: { ...settings, updatedAt } },
     { upsert: true }
   );
-  return { defaultBoundary, defaultCashbond, updatedAt };
+  return { ...settings, updatedAt };
 }
 async function getUnitPreferences() {
   const prefsCollection = await getUnitPreferencesCollection();
@@ -57617,13 +57625,23 @@ router.get("/taxi/state", async (_req, res, next) => {
     next(err);
   }
 });
+function parseOptionalExpiryDate(raw) {
+  if (raw === null || raw === "") return null;
+  if (typeof raw !== "string" || !isValidIsoDate(raw.trim())) return "invalid";
+  return raw.trim();
+}
 router.patch("/taxi/settings", async (req, res, next) => {
   try {
     const body = req.body;
     const hasBoundary = body?.defaultBoundary !== void 0;
     const hasCashbond = body?.defaultCashbond !== void 0;
-    if (!hasBoundary && !hasCashbond) {
-      res.status(400).json({ error: "Provide defaultBoundary or defaultCashbond." });
+    const hasPmsInterval = body?.pmsIntervalKm !== void 0;
+    const hasLastPmsOdo = body?.lastPmsOdometer !== void 0;
+    const hasLtoExpiry = body?.ltoExpiry !== void 0;
+    const hasFranchiseExpiry = body?.franchiseExpiry !== void 0;
+    const hasInsuranceExpiry = body?.insuranceExpiry !== void 0;
+    if (!hasBoundary && !hasCashbond && !hasPmsInterval && !hasLastPmsOdo && !hasLtoExpiry && !hasFranchiseExpiry && !hasInsuranceExpiry) {
+      res.status(400).json({ error: "Provide at least one taxi setting to update." });
       return;
     }
     const parsedBoundary = hasBoundary ? parseDefaultBoundary(body.defaultBoundary) : void 0;
@@ -57636,11 +57654,53 @@ router.patch("/taxi/settings", async (req, res, next) => {
       res.status(400).json({ error: "Default cashbond must be 0 or greater." });
       return;
     }
+    let parsedPmsInterval;
+    if (hasPmsInterval) {
+      const intervalNum = Number(body.pmsIntervalKm);
+      if (!Number.isFinite(intervalNum) || intervalNum < 100 || intervalNum > 1e5) {
+        res.status(400).json({ error: "PMS interval must be between 100 and 100,000 km." });
+        return;
+      }
+      parsedPmsInterval = Math.round(intervalNum);
+    }
+    let parsedLastPmsOdo;
+    if (hasLastPmsOdo) {
+      if (body.lastPmsOdometer === null || body.lastPmsOdometer === "") {
+        parsedLastPmsOdo = null;
+      } else {
+        const odoNum = Number(body.lastPmsOdometer);
+        if (!Number.isFinite(odoNum) || odoNum < 0 || odoNum > 9999999) {
+          res.status(400).json({ error: "Last PMS odometer must be 0 or greater." });
+          return;
+        }
+        parsedLastPmsOdo = Math.round(odoNum);
+      }
+    }
+    const parsedLtoExpiry = hasLtoExpiry ? parseOptionalExpiryDate(body.ltoExpiry) : void 0;
+    if (parsedLtoExpiry === "invalid") {
+      res.status(400).json({ error: "LTO expiry must be a valid YYYY-MM-DD date." });
+      return;
+    }
+    const parsedFranchiseExpiry = hasFranchiseExpiry ? parseOptionalExpiryDate(body.franchiseExpiry) : void 0;
+    if (parsedFranchiseExpiry === "invalid") {
+      res.status(400).json({ error: "Franchise expiry must be a valid YYYY-MM-DD date." });
+      return;
+    }
+    const parsedInsuranceExpiry = hasInsuranceExpiry ? parseOptionalExpiryDate(body.insuranceExpiry) : void 0;
+    if (parsedInsuranceExpiry === "invalid") {
+      res.status(400).json({ error: "Insurance expiry must be a valid YYYY-MM-DD date." });
+      return;
+    }
     const currentSettings = await getTaxiSettings();
     const settings = await saveTaxiSettings(
       {
         defaultBoundary: parsedBoundary ?? currentSettings.defaultBoundary,
-        defaultCashbond: parsedCashbond ?? currentSettings.defaultCashbond
+        defaultCashbond: parsedCashbond ?? currentSettings.defaultCashbond,
+        pmsIntervalKm: parsedPmsInterval ?? currentSettings.pmsIntervalKm,
+        lastPmsOdometer: parsedLastPmsOdo !== void 0 ? parsedLastPmsOdo : currentSettings.lastPmsOdometer,
+        ltoExpiry: parsedLtoExpiry !== void 0 ? parsedLtoExpiry : currentSettings.ltoExpiry,
+        franchiseExpiry: parsedFranchiseExpiry !== void 0 ? parsedFranchiseExpiry : currentSettings.franchiseExpiry,
+        insuranceExpiry: parsedInsuranceExpiry !== void 0 ? parsedInsuranceExpiry : currentSettings.insuranceExpiry
       },
       (/* @__PURE__ */ new Date()).toISOString()
     );
