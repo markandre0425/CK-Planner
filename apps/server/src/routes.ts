@@ -562,8 +562,28 @@ router.patch('/unit/preferences', async (req: Request, res: Response, next: Next
       exportPromoText = body.exportPromoText.trim();
     }
 
+    let weekdayRate = current.weekdayRate;
+    if (body.weekdayRate !== undefined) {
+      const parsedWeekday = Number(body.weekdayRate);
+      if (!Number.isFinite(parsedWeekday) || parsedWeekday < 0) {
+        res.status(400).json({ error: 'Weekday rate must be 0 or greater.' });
+        return;
+      }
+      weekdayRate = Math.round(parsedWeekday);
+    }
+
+    let weekendRate = current.weekendRate;
+    if (body.weekendRate !== undefined) {
+      const parsedWeekend = Number(body.weekendRate);
+      if (!Number.isFinite(parsedWeekend) || parsedWeekend < 0) {
+        res.status(400).json({ error: 'Weekend / holiday rate must be 0 or greater.' });
+        return;
+      }
+      weekendRate = Math.round(parsedWeekend);
+    }
+
     const preferences = await saveUnitPreferences(
-      { theme, font, artMode, exportPromoText },
+      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate },
       new Date().toISOString()
     );
     res.json({ success: true, preferences });

@@ -23,29 +23,42 @@
   <style>
     :root {
       color-scheme: dark;
-      accent-color: #14b8a6;
+      accent-color: #10b981;
       --bg-main: #09090b;
-      --bg-card: rgba(18, 25, 32, 0.88);
-      --bg-card-hover: #18222c;
-      --bg-input: #0a0f13;
-      --border-color: rgba(255, 255, 255, 0.09);
-      --border-focus: #14b8a6;
-      --accent-primary: #14b8a6;
-      --accent-primary-hover: #0d9488;
+      --bg-card: #111113;
+      --bg-card-hover: #18181b;
+      --bg-input: #0b0b0e;
+      --border-color: #27272a;
+      --border-focus: #10b981;
+      --accent-primary: #10b981;
+      --accent-primary-hover: #059669;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --accent-text: #34d399;
       --accent-emerald: #34d399;
       --accent-amber: #fbbf24;
-      --text-main: #f1f5f9;
-      --text-muted: #94a3b8;
-      --text-dim: #64748b;
+      --text-main: #fafafa;
+      --text-muted: #a1a1aa;
+      --text-dim: #71717a;
       --radius-sm: 8px;
       --radius-md: 12px;
       --radius-lg: 16px;
-      --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.35);
+      --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.32);
+      --shadow-popover: 0 20px 44px rgba(0, 0, 0, 0.48);
+      --dot-grid: rgba(255, 255, 255, 0.055);
+    }
+
+    body.theme-light {
+      color-scheme: light;
+      --accent-emerald: #15803d;
+      --accent-amber: #b45309;
+      --shadow-card: 0 4px 18px rgba(15, 23, 42, 0.06);
+      --shadow-popover: 0 18px 40px rgba(15, 23, 42, 0.16);
+      --dot-grid: rgba(15, 23, 42, 0.075);
     }
 
     ::selection {
-      background: rgba(20, 184, 166, 0.3);
-      color: #fff;
+      background: var(--accent-soft);
+      color: var(--text-main);
     }
 
     .ico {
@@ -76,6 +89,7 @@
       line-height: 1.5;
       position: relative;
       z-index: 0;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
 
     body::before {
@@ -99,7 +113,7 @@
     }
 
     header {
-      background: rgba(19, 27, 46, 0.85);
+      background: rgba(17, 17, 19, 0.88);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border-color);
@@ -110,6 +124,10 @@
       position: sticky;
       top: 0;
       z-index: 50;
+    }
+
+    body.theme-light header {
+      background: var(--bg-card);
     }
 
     .brand {
@@ -130,7 +148,7 @@
       font-size: 1.1rem;
       font-weight: 700;
       letter-spacing: -0.02em;
-      color: #fff;
+      color: var(--text-main);
     }
 
     .brand-text p {
@@ -166,9 +184,9 @@
     }
 
     .tab-btn.active {
-      background: rgba(20, 184, 166, 0.15);
-      border-color: rgba(20, 184, 166, 0.3);
-      color: var(--accent-primary);
+      background: var(--accent-soft);
+      border-color: var(--border-color);
+      color: var(--accent-text);
     }
 
     /* Main Container Grid */
@@ -177,7 +195,7 @@
       display: grid;
       grid-template-columns: 460px 1fr;
       gap: 24px;
-      padding: 24px;
+      padding: 20px 24px;
       max-width: 1700px;
       margin: 0 auto;
       width: 100%;
@@ -187,7 +205,7 @@
     .panel {
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
       min-width: 0;
     }
 
@@ -197,7 +215,7 @@
       -webkit-backdrop-filter: blur(8px);
       border: 1px solid var(--border-color);
       border-radius: var(--radius-lg);
-      padding: 20px;
+      padding: 18px;
       box-shadow: var(--shadow-card);
       min-width: 0;
     }
@@ -206,31 +224,279 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
+      gap: 8px;
+      margin-bottom: 12px;
     }
 
     .card-title {
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       font-weight: 700;
-      color: #fff;
+      color: var(--text-main);
       display: flex;
       align-items: center;
       gap: 8px;
     }
 
+    .card-title .ico {
+      color: var(--accent-text);
+    }
+
+    /* Unit 4-224 Style Custom Dropdown (matches FontPicker / ThemePicker) */
+    .unit-dropdown {
+      position: relative;
+      width: 100%;
+    }
+
+    .unit-dropdown-trigger {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 0.83rem;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .unit-dropdown-trigger:hover {
+      background: var(--bg-card-hover);
+    }
+
+    .unit-dropdown-trigger[aria-expanded="true"] {
+      border-color: var(--border-focus);
+    }
+
+    .unit-dropdown-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .unit-dropdown-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 0.7rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .unit-dropdown-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text-main);
+    }
+
+    .unit-dropdown-label.is-placeholder {
+      color: var(--text-muted);
+    }
+
+    .unit-dropdown-chevron {
+      width: 14px;
+      height: 14px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      transition: transform 0.15s ease;
+    }
+
+    .unit-dropdown-trigger[aria-expanded="true"] .unit-dropdown-chevron {
+      transform: rotate(180deg);
+    }
+
+    .unit-dropdown-popover {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 6px);
+      z-index: 70;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      box-shadow: var(--shadow-popover);
+      padding: 8px;
+      max-height: 290px;
+      overflow-y: auto;
+      display: none;
+    }
+
+    .unit-dropdown-popover.open {
+      display: block;
+    }
+
+    .unit-dropdown-group-label {
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      padding: 6px 8px 4px;
+    }
+
+    .unit-dropdown-option {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      border: none;
+      color: var(--text-main);
+      font-size: 0.81rem;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .unit-dropdown-option:hover {
+      background: var(--bg-card-hover);
+    }
+
+    .unit-dropdown-option.active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+
+    .unit-dropdown-option-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .unit-dropdown-option-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .unit-dropdown-option-sub {
+      font-size: 0.71rem;
+      color: var(--text-muted);
+      font-weight: 400;
+      margin-left: 14px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .unit-dropdown-option.active .unit-dropdown-option-sub {
+      color: var(--accent-text);
+      opacity: 0.85;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .status-dot.confirmed {
+      background: #10b981;
+    }
+
+    .status-dot.pending {
+      background: #f59e0b;
+    }
+
+    .unit-dropdown-empty {
+      padding: 12px 8px;
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .unit-native-select-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Editing Reservation Banner */
+    .editing-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 8px 11px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      border: 1px solid var(--border-color);
+      font-size: 0.77rem;
+      color: var(--accent-text);
+    }
+
+    .editing-banner.active {
+      display: flex;
+    }
+
+    .editing-banner-text {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      font-weight: 600;
+    }
+
+    .editing-banner-text span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .btn-detach {
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      flex-shrink: 0;
+    }
+
+    .btn-detach:hover {
+      background: var(--bg-card-hover);
+    }
+
     /* Textarea & Inputs */
     textarea {
       width: 100%;
-      height: 105px;
+      height: 100px;
       background: var(--bg-input);
       border: 1px solid var(--border-color);
       border-radius: var(--radius-md);
-      padding: 12px;
+      padding: 11px 12px;
       color: var(--text-main);
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       resize: vertical;
-      line-height: 1.4;
+      line-height: 1.45;
       transition: border-color 0.2s, box-shadow 0.2s;
     }
 
@@ -239,7 +505,7 @@
     select:focus {
       outline: none;
       border-color: var(--border-focus);
-      box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.18);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
     button:focus-visible {
@@ -256,7 +522,7 @@
 
     .parse-actions button {
       white-space: nowrap;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       padding: 8px 11px;
     }
 
@@ -269,50 +535,55 @@
       cursor: pointer;
       border: none;
       border-radius: var(--radius-md);
-      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+      transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, opacity 0.18s ease, transform 0.18s ease;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 7px;
       font-weight: 600;
     }
 
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent-primary) 0%, #0d9488 100%);
-      color: #fff;
-      padding: 9px 16px;
-      font-size: 0.85rem;
-      border: 1px solid rgba(255, 255, 255, 0.12);
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
 
-    .btn-primary:hover {
-      background: linear-gradient(135deg, #1ad1bc 0%, #0f766e 100%);
+    .btn-primary {
+      background: var(--accent-primary);
+      color: #ffffff;
+      padding: 8px 15px;
+      font-size: 0.83rem;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.92;
       transform: translateY(-1px);
     }
 
     .btn-secondary {
       background: var(--bg-input);
       border: 1px solid var(--border-color);
-      color: var(--text-muted);
-      padding: 9px 14px;
-      font-size: 0.85rem;
+      color: var(--text-main);
+      padding: 8px 13px;
+      font-size: 0.82rem;
     }
 
-    .btn-secondary:hover {
+    .btn-secondary:hover:not(:disabled) {
       background: var(--bg-card-hover);
-      color: var(--text-main);
     }
 
     .btn-icon {
-      padding: 8px;
+      padding: 7px;
       background: var(--bg-input);
       border: 1px solid var(--border-color);
       color: var(--text-muted);
       border-radius: var(--radius-sm);
     }
 
-    .btn-icon:hover {
-      color: #fff;
+    .btn-icon:hover:not(:disabled) {
+      color: var(--text-main);
+      background: var(--bg-card-hover);
       border-color: var(--border-focus);
     }
 
@@ -335,7 +606,7 @@
     }
 
     label {
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: 600;
       color: var(--text-muted);
       text-transform: uppercase;
@@ -350,19 +621,19 @@
       background: var(--bg-input);
       border: 1px solid var(--border-color);
       border-radius: var(--radius-sm);
-      padding: 8px 12px;
+      padding: 8px 11px;
       color: var(--text-main);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       font-family: inherit;
     }
 
     select {
       cursor: pointer;
       appearance: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2314b8a6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
       background-repeat: no-repeat;
-      background-position: right 12px center;
-      padding-right: 36px;
+      background-position: right 10px center;
+      padding-right: 32px;
       font-weight: 500;
     }
 
@@ -371,9 +642,13 @@
       cursor: pointer;
     }
 
+    body.theme-light input[type="date"] {
+      color-scheme: light;
+    }
+
     input[type="date"]::-webkit-calendar-picker-indicator {
       cursor: pointer;
-      opacity: 0.85;
+      opacity: 0.8;
       width: 16px;
       height: 16px;
       padding: 2px;
@@ -387,22 +662,58 @@
 
     input[type="date"]::-webkit-calendar-picker-indicator:hover {
       opacity: 1;
-      transform: scale(1.1);
+      transform: scale(1.08);
     }
 
     select option {
-      background: #0f172a;
-      color: #f8fafc;
+      background: var(--bg-card);
+      color: var(--text-main);
       padding: 6px 10px;
     }
 
-    /* Financial Summary Card */
-    .calc-banner {
+    /* Status Segmented Toggle */
+    .status-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border-color);
+    }
+
+    .status-toggle-btn {
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 0.77rem;
+      font-weight: 600;
+      background: transparent;
+      color: var(--text-muted);
+      border: none;
+    }
+
+    .status-toggle-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    .status-toggle-btn.active-pending {
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--accent-amber);
+    }
+
+    /* Financial Summary Card + Editable Default Rates */
+    .calc-banner-card {
       background: var(--bg-card);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(20, 184, 166, 0.25);
+      border: 1px solid var(--border-color);
       border-radius: var(--radius-md);
+      overflow: hidden;
+      box-shadow: var(--shadow-card);
+    }
+
+    .calc-banner {
       padding: 12px 16px;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -421,16 +732,16 @@
     }
 
     .calc-item p {
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       color: var(--text-muted);
       text-transform: uppercase;
       font-weight: 600;
     }
 
     .calc-item h3 {
-      font-size: 1.05rem;
+      font-size: 1.02rem;
       font-weight: 700;
-      color: #fff;
+      color: var(--text-main);
       font-family: 'JetBrains Mono', monospace;
       font-variant-numeric: tabular-nums;
     }
@@ -441,6 +752,53 @@
 
     .calc-item h3.amber {
       color: var(--accent-amber);
+    }
+
+    .rates-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 14px;
+      border-top: 1px solid var(--border-color);
+      background: var(--bg-card-hover);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .rates-strip-label {
+      font-weight: 600;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .rates-inputs {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .rate-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .rate-chip input {
+      width: 78px;
+      padding: 4px 7px;
+      font-size: 0.78rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      text-align: right;
+      border-radius: 6px;
     }
 
     /* Visitors Table */
@@ -474,6 +832,9 @@
       min-width: 0;
       text-align: center;
       font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      border-color: var(--border-color);
     }
 
     .pax-step-btn {
@@ -488,7 +849,7 @@
     .preview-stage {
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
       min-width: 0;
     }
 
@@ -499,9 +860,10 @@
       background: var(--bg-card);
       border: 1px solid var(--border-color);
       border-radius: var(--radius-lg);
-      padding: 12px 20px;
+      padding: 11px 16px;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
+      box-shadow: var(--shadow-card);
     }
 
     .segmented-control {
@@ -514,8 +876,8 @@
     }
 
     .segment-btn {
-      padding: 6px 14px;
-      font-size: 0.82rem;
+      padding: 6px 13px;
+      font-size: 0.81rem;
       font-weight: 600;
       color: var(--text-muted);
       border-radius: var(--radius-sm);
@@ -524,18 +886,23 @@
 
     .segment-btn.active {
       background: var(--accent-primary);
-      color: #fff;
-      box-shadow: 0 2px 8px rgba(20, 184, 166, 0.3);
+      color: #ffffff;
     }
 
     .preview-actions {
       display: flex;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .preview-actions button {
+      padding: 7px 11px;
+      font-size: 0.79rem;
     }
 
     .preview-canvas-container {
       background-color: var(--bg-card);
-      background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+      background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
       background-size: 18px 18px;
       border: 1px solid var(--border-color);
       border-radius: var(--radius-lg);
@@ -553,7 +920,7 @@
       max-width: 100%;
       height: auto;
       border-radius: 8px;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
       display: block;
       transition: transform 0.2s ease;
     }
@@ -571,7 +938,7 @@
     }
 
     .preview-status.error {
-      color: #fca5a5;
+      color: #f43f5e;
     }
 
     /* Toast Notification */
@@ -579,14 +946,14 @@
       position: fixed;
       bottom: 24px;
       right: 24px;
-      background: #141d25;
+      background: var(--bg-card);
       border: 1px solid var(--accent-primary);
-      color: #fff;
+      color: var(--text-main);
       padding: 11px 16px;
       border-radius: var(--radius-md);
       font-size: 0.85rem;
       font-weight: 600;
-      box-shadow: var(--shadow-card);
+      box-shadow: var(--shadow-popover);
       display: flex;
       align-items: center;
       gap: 10px;
@@ -611,7 +978,7 @@
     }
 
     .toast.error #toastIcon {
-      color: #fb7185;
+      color: #f43f5e;
     }
 
     @keyframes modalSlideUp {
@@ -644,7 +1011,7 @@
     }
 
     dialog.image-viewer-modal::backdrop {
-      background: rgba(10, 15, 26, 0.88);
+      background: rgba(10, 15, 26, 0.82);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       overflow: hidden;
@@ -659,7 +1026,7 @@
       width: 100%;
       max-height: calc(100dvh - 32px);
       overflow-y: auto;
-      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.9);
+      box-shadow: var(--shadow-popover);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -675,15 +1042,15 @@
     }
 
     .image-viewer-instruction {
-      background: linear-gradient(135deg, rgba(20, 184, 166, 0.18), rgba(2, 132, 199, 0.18));
-      border: 1px solid rgba(20, 184, 166, 0.45);
+      background: var(--accent-soft);
+      border: 1px solid var(--border-color);
       border-radius: var(--radius-md);
       padding: 10px 14px;
       width: 100%;
       text-align: center;
       font-size: 0.84rem;
       font-weight: 600;
-      color: #5eead4;
+      color: var(--accent-text);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -695,11 +1062,10 @@
       max-height: 52vh;
       object-fit: contain;
       border-radius: 8px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
       user-select: auto;
       -webkit-user-select: auto;
       -webkit-touch-callout: default !important;
-      /* Enables native iOS long-press menu */
       cursor: pointer;
     }
 
@@ -713,7 +1079,7 @@
       flex: 1;
       justify-content: center;
       padding: 10px;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
     }
 
     /* Mobile Bottom Action Bar */
@@ -739,7 +1105,6 @@
         gap: 16px;
       }
 
-      /* Fix iOS Safari auto-zoom on input focus */
       input[type="text"],
       input[type="date"],
       input[type="number"],
@@ -748,11 +1113,19 @@
         font-size: 16px !important;
       }
 
+      .rate-chip input {
+        font-size: 14px !important;
+      }
+
       button,
       .segment-btn,
       .tab-btn {
-        min-height: 44px;
-        /* Apple Human Interface Guideline minimum touch target */
+        min-height: 40px;
+      }
+
+      .btn-detach,
+      .status-toggle-btn {
+        min-height: 34px;
       }
 
       header {
@@ -769,7 +1142,6 @@
 
       .brand-text p {
         display: none;
-        /* Hide subtitle on mobile for clean header */
       }
 
       .mobile-nav-tabs {
@@ -794,7 +1166,6 @@
 
       .preview-header .preview-actions {
         display: none;
-        /* Replaced by sticky mobile-bottom-bar on mobile */
       }
 
       .preview-header .segmented-control {
@@ -819,16 +1190,16 @@
         bottom: 0;
         left: 0;
         right: 0;
-        background: rgba(12, 18, 30, 0.92);
+        background: var(--bg-card);
         backdrop-filter: blur(20px);
         -webkit-backdrop-filter: blur(20px);
         border-top: 1px solid var(--border-color);
-        padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 10px));
-        gap: 8px;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 10px));
+        gap: 6px;
         align-items: center;
         justify-content: space-between;
         z-index: 80;
-        box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.6);
+        box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
       }
 
       .mobile-bottom-bar button {
@@ -836,28 +1207,26 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 6px;
-        font-size: 0.82rem;
-        padding: 10px 8px;
+        gap: 5px;
+        font-size: 0.78rem;
+        padding: 9px 6px;
         white-space: nowrap;
       }
     }
 
-    /* ─── DEVICE CHARACTERISTICS: SCREEN SIZE ──────────────────────────── */
-    /* Small Phone Displays (<= 480px) */
     @media (max-width: 480px) {
       body::before {
         background-position: center 30%;
       }
 
       .mobile-bottom-bar {
-        gap: 6px;
-        padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 8px));
+        gap: 5px;
+        padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 8px));
       }
 
       .mobile-bottom-bar button {
-        font-size: 0.76rem;
-        padding: 9px 6px;
+        font-size: 0.73rem;
+        padding: 8px 5px;
         gap: 4px;
       }
 
@@ -873,7 +1242,7 @@
       }
 
       .calc-item h3 {
-        font-size: 1.05rem;
+        font-size: 1.02rem;
       }
 
       .visitor-row {
@@ -897,18 +1266,17 @@
     @media (min-width: 1025px) {
       .preview-stage {
         position: sticky;
-        top: 82px;
+        top: 20px;
         align-self: start;
       }
 
       .preview-canvas-container canvas {
-        max-height: calc(100vh - 200px);
+        max-height: calc(100vh - 180px);
         width: auto;
         max-width: 100%;
       }
     }
 
-    /* Large Displays (>= 1440px) */
     @media (min-width: 1440px) {
       body::before {
         background:
@@ -918,13 +1286,11 @@
 
       main {
         max-width: 1560px;
-        grid-template-columns: 560px 1fr;
-        gap: 32px;
+        grid-template-columns: 540px 1fr;
+        gap: 28px;
       }
     }
 
-    /* ─── DEVICE CHARACTERISTICS: ORIENTATION ──────────────────────────── */
-    /* Landscape Mode on Mobile / Short Displays (height <= 640px) */
     @media (orientation: landscape) and (max-height: 640px) {
       body::before {
         background-position: center center;
@@ -952,16 +1318,13 @@
       }
     }
 
-    /* Portrait Optimization */
     @media (orientation: portrait) {
       .preview-stage canvas {
         max-height: 75vh;
       }
     }
 
-    /* ─── USER PREFERENCES: MOTION ─────────────────────────────────────── */
     @media (prefers-reduced-motion: reduce) {
-
       *,
       *::before,
       *::after {
@@ -976,7 +1339,6 @@
       }
     }
 
-    /* ─── USER PREFERENCES: CONTRAST & FORCED COLORS ───────────────────── */
     @media (forced-colors: active),
     (prefers-contrast: more) {
       body::before {
@@ -989,7 +1351,7 @@
       }
 
       .card,
-      .calc-banner,
+      .calc-banner-card,
       .preview-stage,
       input,
       select,
@@ -1004,10 +1366,7 @@
       }
     }
 
-    /* ─── USER PREFERENCES / HARDWARE: TOUCH VS POINTER ───────────────── */
-    /* Touch-First Devices (Coarse Pointer, No Hover) */
     @media (hover: none) and (pointer: coarse) {
-
       button:hover,
       .btn-primary:hover,
       .btn-secondary:hover {
@@ -1016,12 +1375,11 @@
       }
 
       .btn-icon {
-        min-width: 44px;
-        min-height: 44px;
+        min-width: 40px;
+        min-height: 40px;
       }
     }
 
-    /* Precision Pointer Devices (Mouse / Trackpad) */
     @media (hover: hover) and (pointer: fine) {
       .preview-stage canvas {
         transition: box-shadow 0.2s ease;
@@ -1029,7 +1387,7 @@
       }
 
       .preview-stage canvas:hover {
-        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
       }
 
       .preview-stage canvas:focus-visible {
@@ -1054,6 +1412,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></symbol>
@@ -1061,6 +1420,8 @@
     <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
   </svg>
 
   <header>
@@ -1068,7 +1429,7 @@
       <img src="assets/Logo/CurrentLogo.png" alt="CK Transient Inn Logo" class="brand-logo-img">
       <div class="brand-text">
         <h1>CK Transient Inn</h1>
-        <p>Receipt & Gate Authorization Generator</p>
+        <p>Receipt &amp; Gate Authorization Generator</p>
       </div>
     </div>
   </header>
@@ -1087,6 +1448,42 @@
     <!-- Left Column: Controls & Inputs -->
     <div class="panel" id="panelSection">
 
+      <!-- Load Existing Booking Card -->
+      <div class="card" id="bookingPickerCard">
+        <div class="card-header">
+          <div class="card-title">
+            <svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>
+            <span>Load Existing Booking</span>
+          </div>
+          <button type="button" class="btn-icon" id="btnRefreshBookings" onclick="fetchExistingBookings(true)"
+            title="Refresh Unit 4-224 bookings" aria-label="Refresh bookings" style="padding: 5px 7px;">
+            <svg class="ico" aria-hidden="true" style="width: 13px; height: 13px;"><use href="#i-rotate"/></svg>
+          </button>
+        </div>
+
+        <div class="unit-dropdown" id="bookingPickerDropdown">
+          <button type="button" class="unit-dropdown-trigger" id="bookingPickerTrigger"
+            aria-haspopup="listbox" aria-expanded="false" onclick="toggleBookingPicker()">
+            <span class="unit-dropdown-left">
+              <span class="unit-dropdown-badge" id="bookingPickerBadge">4-224</span>
+              <span class="unit-dropdown-label is-placeholder" id="bookingPickerLabel">Select a Unit 4-224 reservation…</span>
+            </span>
+            <svg class="unit-dropdown-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+          </button>
+          <div class="unit-dropdown-popover" id="bookingPickerPopover" role="listbox" aria-label="Unit 4-224 reservations">
+            <div class="unit-dropdown-empty">Loading reservations…</div>
+          </div>
+        </div>
+
+        <div class="editing-banner" id="editingBookingBanner" role="status">
+          <div class="editing-banner-text">
+            <svg class="ico" aria-hidden="true" style="width: 14px; height: 14px;"><use href="#i-edit"/></svg>
+            <span id="editingBookingLabel">Editing existing booking</span>
+          </div>
+          <button type="button" class="btn-detach" onclick="detachEditingBooking()">Detach</button>
+        </div>
+      </div>
+
       <!-- Smart Chat Parser Card -->
       <div class="card">
         <div class="card-header">
@@ -1096,15 +1493,15 @@
           </div>
         </div>
         <textarea id="chatInput" aria-label="Booking chat message"
-          placeholder="Paste booking message from Messenger or Viber here...&#10;e.g.&#10;Guest: Juan Dela Cruz (30) Driver License&#10;Dates: 2026-05-10 to 2026-05-12&#10;Vehicle: Toyota Innova - XYZ 9876&#10;DP: 1000"></textarea>
+          placeholder="Paste booking message from Messenger or Viber here...&#10;e.g.&#10;Guest: Juan Dela Cruz (30) Driver License&#10;Dates: May 10-12 or 2026-05-10 to 2026-05-12&#10;Vehicle: Toyota Innova - XYZ 9876&#10;DP: 1000"></textarea>
         <div class="parse-actions">
           <button class="btn-primary" onclick="parseChatText()">
-            <svg class="ico" aria-hidden="true"><use href="#i-check-square"/></svg> Parse & Auto-Fill
+            <svg class="ico" aria-hidden="true"><use href="#i-check-square"/></svg> Parse &amp; Auto-Fill
           </button>
           <button class="btn-secondary" onclick="loadSampleText()" title="Standard Booking Sample">
             <svg class="ico" aria-hidden="true"><use href="#i-clipboard"/></svg> Sample
           </button>
-          <button class="btn-secondary" onclick="loadSampleWithPet()" title="Booking Sample with Pet & Vehicle">
+          <button class="btn-secondary" onclick="loadSampleWithPet()" title="Booking Sample with Pet &amp; Vehicle">
             <svg class="ico" aria-hidden="true"><use href="#i-paw"/></svg> Sample w/ Pet
           </button>
           <button class="btn-secondary" onclick="clearForm()">
@@ -1113,23 +1510,38 @@
         </div>
       </div>
 
-      <!-- Financial Calculation Banner -->
-      <div class="calc-banner">
-        <div class="calc-item">
-          <p>Nights</p>
-          <h3 id="statNights">1</h3>
+      <!-- Financial Calculation Banner + Editable Default Rates -->
+      <div class="calc-banner-card">
+        <div class="calc-banner">
+          <div class="calc-item">
+            <p>Nights</p>
+            <h3 id="statNights">1</h3>
+          </div>
+          <div class="calc-item">
+            <p>Total Rate</p>
+            <h3 id="statTotal">₱1,500</h3>
+          </div>
+          <div class="calc-item">
+            <p>Downpayment</p>
+            <h3 id="statDp" class="amber">₱0</h3>
+          </div>
+          <div class="calc-item">
+            <p>Balance Due</p>
+            <h3 id="statBalance" class="highlight">₱1,500</h3>
+          </div>
         </div>
-        <div class="calc-item">
-          <p>Total Rate</p>
-          <h3 id="statTotal">₱1,500</h3>
-        </div>
-        <div class="calc-item">
-          <p>Downpayment</p>
-          <h3 id="statDp" class="amber">₱0</h3>
-        </div>
-        <div class="calc-item">
-          <p>Balance Due</p>
-          <h3 id="statBalance" class="highlight">₱1,500</h3>
+        <div class="rates-strip">
+          <span class="rates-strip-label">Default Rates</span>
+          <div class="rates-inputs">
+            <label class="rate-chip" for="inputWeekdayRate">
+              <span>Weekday ₱</span>
+              <input type="number" id="inputWeekdayRate" min="100" step="50" value="1500" oninput="onDefaultRatesChange()">
+            </label>
+            <label class="rate-chip" for="inputWeekendRate">
+              <span>Wknd / Peak ₱</span>
+              <input type="number" id="inputWeekendRate" min="100" step="50" value="1800" oninput="onDefaultRatesChange()">
+            </label>
+          </div>
         </div>
       </div>
 
@@ -1155,7 +1567,7 @@
 
           <div class="form-group full">
             <label for="selectDatePreset">Quick Stay Presets (Standard 2:00 PM In · 11:00 AM Out)</label>
-            <select id="selectDatePreset" onchange="applyDatePreset(this.value)">
+            <select id="selectDatePreset" data-unit-select="true" onchange="applyDatePreset(this.value)">
               <option value="today_1n">Today → Tomorrow (1 Night · 21h Stay)</option>
               <option value="today_2n">Today → 2 Nights</option>
               <option value="today_3n">Today → 3 Nights</option>
@@ -1180,7 +1592,6 @@
                 aria-label="Decrease number of pax">−</button>
               <input type="text" id="inputPax" value="1 Pax" placeholder="Auto"
                 oninput="onManualPaxChange()"
-                style="background: rgba(20, 184, 166, 0.08); color: #5eead4; border-color: rgba(20, 184, 166, 0.25);"
                 title="Auto-calculated from guests, or tap −/+ or type to override">
               <button type="button" class="btn-icon pax-step-btn" id="btnPaxPlus" onclick="stepPax(1)"
                 aria-label="Increase number of pax">+</button>
@@ -1201,7 +1612,7 @@
 
           <div class="form-group">
             <label for="selectVehicleEntering">Vehicle Entering?</label>
-            <select id="selectVehicleEntering" onchange="onFormChange()">
+            <select id="selectVehicleEntering" data-unit-select="true" onchange="onFormChange()">
               <option value="auto" selected>Auto (Based on Model/Plate)</option>
               <option value="yes">Yes (Vehicle Entering)</option>
               <option value="no">No Vehicle</option>
@@ -1210,7 +1621,7 @@
 
           <div class="form-group">
             <label for="selectPetAccompanying">Pet Accompanying?</label>
-            <select id="selectPetAccompanying" onchange="onPetToggleChange()">
+            <select id="selectPetAccompanying" data-unit-select="true" onchange="onPetToggleChange()">
               <option value="no" selected>No (Standard - No Pets)</option>
               <option value="yes">Yes (Pet Accompanying)</option>
             </select>
@@ -1228,10 +1639,10 @@
 
           <div class="form-group" id="groupPetType" style="display: none;">
             <label for="selectPetType">Pet Type</label>
-            <select id="selectPetType" onchange="onFormChange()">
+            <select id="selectPetType" data-unit-select="true" onchange="onFormChange()">
               <option value="dog" selected>Dog</option>
               <option value="cat">Cat</option>
-              <option value="both">Both (Dog & Cat)</option>
+              <option value="both">Both (Dog &amp; Cat)</option>
             </select>
           </div>
 
@@ -1242,17 +1653,17 @@
 
           <div class="form-group">
             <label for="inputAmount">Total Amount (PHP)</label>
-            <input type="number" id="inputAmount" value="1500" placeholder="1500" oninput="onManualAmountChange()">
+            <input type="number" id="inputAmount" placeholder="Auto from dates" oninput="onManualAmountChange()">
           </div>
 
           <div class="form-group">
             <label for="inputDp">Downpayment (PHP)</label>
-            <input type="number" id="inputDp" value="0" placeholder="0" oninput="onManualAmountChange()">
+            <input type="number" id="inputDp" placeholder="0" oninput="onManualAmountChange()">
           </div>
 
           <div class="form-group full">
             <label for="inputSecurityDeposit">Security Deposit</label>
-            <input type="text" id="inputSecurityDeposit" value="PHP 0" placeholder="e.g. PHP 0 or PHP 1,000"
+            <input type="text" id="inputSecurityDeposit" placeholder="e.g. PHP 0 or PHP 1,000"
               oninput="onFormChange()">
           </div>
 
@@ -1261,9 +1672,9 @@
             <input type="text" id="inputAmountWords" placeholder="Auto-generated in words" oninput="onFormChange()">
           </div>
 
-          <div class="form-group full">
-            <label for="selectBookingPlatform">Booking Platform (for Unit 4-224 Planner)</label>
-            <select id="selectBookingPlatform">
+          <div class="form-group">
+            <label for="selectBookingPlatform">Booking Platform</label>
+            <select id="selectBookingPlatform" data-unit-select="true" onchange="scheduleDraftSave()">
               <option value="Facebook" selected>Facebook</option>
               <option value="Direct">Direct</option>
               <option value="Airbnb">Airbnb</option>
@@ -1271,6 +1682,16 @@
               <option value="Booking.com">Booking.com</option>
               <option value="Walk-in">Walk-in</option>
             </select>
+          </div>
+
+          <div class="form-group">
+            <label>Booking Status</label>
+            <div class="status-toggle" role="group" aria-label="Booking status">
+              <button type="button" class="status-toggle-btn active" id="btnStatusConfirmed"
+                aria-pressed="true" onclick="setBookingStatus('confirmed')">Confirmed</button>
+              <button type="button" class="status-toggle-btn" id="btnStatusPending"
+                aria-pressed="false" onclick="setBookingStatus('pending')">Pending DP</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1314,6 +1735,9 @@
           <button class="btn-secondary" onclick="downloadImage()" title="Download PNG">
             <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> Save
           </button>
+          <button class="btn-secondary" id="btnExportBoth" onclick="exportBothImages()" title="Export both Receipt &amp; Gate Authorization PNGs">
+            <svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg> Export Both
+          </button>
           <button class="btn-secondary" id="btnShare" onclick="shareImage()" title="Share to Messenger/Apps">
             <svg class="ico" aria-hidden="true"><use href="#i-share"/></svg> Share
           </button>
@@ -1321,7 +1745,7 @@
             <svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg> Calendar
           </button>
           <button class="btn-secondary" id="btnSavePlanner" onclick="saveToPlanner()" title="Save Booking to Unit 4-224 Calendar">
-            <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> Save to Planner
+            <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> <span id="btnSavePlannerLabel">Save to Planner</span>
           </button>
         </div>
       </div>
@@ -1333,13 +1757,13 @@
           aria-label="Live Receipt preview (press Enter to view full size)"
           onclick="showImageViewerModal()"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showImageViewerModal();}"
-          title="Tap to view full-size / Tap & hold to save"></canvas>
+          title="Tap to view full-size / Tap &amp; hold to save"></canvas>
         <!-- Render Canvas for Authorization (2550x3900) -->
         <canvas id="authCanvas" class="canvas-hidden" role="button" tabindex="0"
           aria-label="Live Gate Authorization preview (press Enter to view full size)"
           onclick="showImageViewerModal()"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showImageViewerModal();}"
-          title="Tap to view full-size / Tap & hold to save"></canvas>
+          title="Tap to view full-size / Tap &amp; hold to save"></canvas>
       </div>
 
     </div>
@@ -1350,14 +1774,14 @@
     <button class="btn-primary" onclick="copyImageToClipboard()" title="Copy PNG to Clipboard">
       <svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg> Copy
     </button>
-    <button class="btn-secondary" onclick="shareImage()" title="Share to Messenger/Viber">
-      <svg class="ico" aria-hidden="true"><use href="#i-share"/></svg> Share
+    <button class="btn-secondary" onclick="exportBothImages()" title="Export both Receipt &amp; Gate Authorization">
+      <svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg> Both
     </button>
     <button class="btn-secondary" onclick="downloadImage()" title="Save Image">
       <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> Save
     </button>
     <button class="btn-secondary" id="mobileSavePlannerBtn" onclick="saveToPlanner()" title="Save Booking to Unit 4-224 Calendar">
-      <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> Planner
+      <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> <span id="mobileSavePlannerLabel">Planner</span>
     </button>
     <button class="btn-secondary" id="mobileToggleViewBtn" onclick="toggleMobileView()" title="Toggle Form / Preview"
       aria-label="Switch to Live Preview"
@@ -1377,32 +1801,32 @@
       <div class="image-viewer-header">
         <div style="display: flex; align-items: center; gap: 8px;">
           <svg class="ico" aria-hidden="true" style="color: var(--accent-primary);"><use href="#i-image"/></svg>
-          <h1 id="imageViewerTitle" style="color: #fff; font-size: 0.95rem; font-weight: 700; margin: 0;">Receipt Preview</h1>
+          <h1 id="imageViewerTitle" style="color: var(--text-main); font-size: 0.95rem; font-weight: 700; margin: 0;">Receipt Preview</h1>
         </div>
         <button type="button" class="btn-icon" onclick="hideImageViewerModal()" aria-label="Close preview" autofocus
           style="font-size: 1.1rem; padding: 4px 8px;">✕</button>
       </div>
 
       <div class="image-viewer-instruction">
-        <span><strong>Tap & hold</strong> image to <strong>Copy</strong> or <strong>Save to Photos</strong></span>
+        <span><strong>Tap &amp; hold</strong> image to <strong>Copy</strong> or <strong>Save to Photos</strong></span>
       </div>
 
       <img id="imageViewerImg" class="image-viewer-img" alt="Generated Document" />
 
       <div class="image-viewer-actions">
         <button type="button" class="btn-primary" onclick="downloadImage()">
-          <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> Save Image
+          <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> Save
+        </button>
+        <button type="button" class="btn-secondary" onclick="exportBothImages()">
+          <svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg> Both
         </button>
         <button type="button" class="btn-secondary" onclick="shareImage()">
           <svg class="ico" aria-hidden="true"><use href="#i-share"/></svg> Share
         </button>
-        <button type="button" class="btn-secondary" onclick="openGoogleCalendar()" title="Add to Google Calendar" aria-label="Add to Google Calendar" style="max-width: 48px;">
-          <svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg>
-        </button>
         <button type="button" class="btn-secondary" onclick="saveToPlanner()" title="Save Booking to Unit 4-224 Calendar" aria-label="Save to Unit 4-224 Planner" style="max-width: 48px;">
           <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>
         </button>
-        <button type="button" class="btn-secondary" style="max-width: 60px;" onclick="hideImageViewerModal()" aria-label="Close preview">
+        <button type="button" class="btn-secondary" style="max-width: 52px;" onclick="hideImageViewerModal()" aria-label="Close preview">
           ✕
         </button>
       </div>
@@ -1414,28 +1838,114 @@
        CK Transient Inn — 100% Client-Side Image Generator & Rate Engine
        ========================================================================== */
 
-    // 1. Holiday Table & Peak Season Rules
+    // 1. Holiday Table & Dynamic Movable PH Holidays (past 2027) + Peak Season Rules
     const PH_FIXED_HOLIDAYS = new Set([
       "01-01", "04-09", "05-01", "06-12", "11-01", "11-02",
       "11-30", "12-08", "12-24", "12-25", "12-30", "12-31"
     ]);
-    const PH_MOVABLE_HOLIDAYS = new Set([
-      "2026-01-02", "2026-02-17", "2026-04-02", "2026-04-03", "2026-04-04", "2026-08-31",
-      "2027-02-06", "2027-03-25", "2027-03-26", "2027-03-27", "2027-08-30"
+
+    const PH_SPECIAL_HOLIDAY_OVERRIDES = new Set([
+      "2026-01-02"
     ]);
 
+    // Chinese New Year Gregorian dates 2024–2040 (matches Unit 4-224 calendarThemes.ts)
+    const CHINESE_NEW_YEAR_BY_YEAR = {
+      2024: "2024-02-10",
+      2025: "2025-01-29",
+      2026: "2026-02-17",
+      2027: "2027-02-06",
+      2028: "2028-01-26",
+      2029: "2029-02-13",
+      2030: "2030-02-03",
+      2031: "2031-01-23",
+      2032: "2032-02-11",
+      2033: "2033-01-31",
+      2034: "2034-02-19",
+      2035: "2035-02-08",
+      2036: "2036-01-28",
+      2037: "2037-02-15",
+      2038: "2038-02-04",
+      2039: "2039-01-24",
+      2040: "2040-02-12"
+    };
+
+    function formatUtcIsoDate(utcDate) {
+      const yearNum = utcDate.getUTCFullYear();
+      const monthStr = String(utcDate.getUTCMonth() + 1).padStart(2, '0');
+      const dayStr = String(utcDate.getUTCDate()).padStart(2, '0');
+      return `${yearNum}-${monthStr}-${dayStr}`;
+    }
+
+    function addUtcDays(utcDate, deltaDays) {
+      const shiftedDate = new Date(utcDate.getTime());
+      shiftedDate.setUTCDate(shiftedDate.getUTCDate() + deltaDays);
+      return shiftedDate;
+    }
+
+    // Meeus/Jones/Butcher Gregorian algorithm for Easter Sunday
+    function computeEasterSundayUtc(yearNum) {
+      const goldenYear = yearNum % 19;
+      const century = Math.floor(yearNum / 100);
+      const yearOfCentury = yearNum % 100;
+      const leapCentury = Math.floor(century / 4);
+      const centuryRem = century % 4;
+      const lunarCorrection = Math.floor((century + 8) / 25);
+      const adjustedCentury = Math.floor((century - lunarCorrection + 1) / 3);
+      const epact = (19 * goldenYear + century - leapCentury - adjustedCentury + 15) % 30;
+      const leapYearOfCentury = Math.floor(yearOfCentury / 4);
+      const yearRem = yearOfCentury % 4;
+      const weekdayOffset = (32 + 2 * centuryRem + 2 * leapYearOfCentury - epact - yearRem) % 7;
+      const correctionFactor = Math.floor((goldenYear + 11 * epact + 22 * weekdayOffset) / 451);
+      const monthNum = Math.floor((epact + weekdayOffset - 7 * correctionFactor + 114) / 31);
+      const dayNum = ((epact + weekdayOffset - 7 * correctionFactor + 114) % 31) + 1;
+      return new Date(Date.UTC(yearNum, monthNum - 1, dayNum));
+    }
+
+    const movableHolidaysByYearCache = new Map();
+
+    function getMovableHolidaysForYear(yearNum) {
+      if (movableHolidaysByYearCache.has(yearNum)) {
+        return movableHolidaysByYearCache.get(yearNum);
+      }
+      const holidaySet = new Set();
+
+      const cnyIso = CHINESE_NEW_YEAR_BY_YEAR[yearNum];
+      if (cnyIso) {
+        holidaySet.add(cnyIso);
+      }
+
+      // Holy Week: Maundy Thursday (-3), Good Friday (-2), Black Saturday (-1)
+      const easterSunday = computeEasterSundayUtc(yearNum);
+      holidaySet.add(formatUtcIsoDate(addUtcDays(easterSunday, -3)));
+      holidaySet.add(formatUtcIsoDate(addUtcDays(easterSunday, -2)));
+      holidaySet.add(formatUtcIsoDate(addUtcDays(easterSunday, -1)));
+
+      // National Heroes' Day: last Monday of August
+      const augustLast = new Date(Date.UTC(yearNum, 7, 31));
+      const offsetToMonday = (augustLast.getUTCDay() - 1 + 7) % 7;
+      holidaySet.add(formatUtcIsoDate(addUtcDays(augustLast, -offsetToMonday)));
+
+      movableHolidaysByYearCache.set(yearNum, holidaySet);
+      return holidaySet;
+    }
+
+    function isPhHoliday(yearNum, monthStr, dayStr, dateStr) {
+      if (PH_FIXED_HOLIDAYS.has(`${monthStr}-${dayStr}`)) return true;
+      if (PH_SPECIAL_HOLIDAY_OVERRIDES.has(dateStr)) return true;
+      return getMovableHolidaysForYear(yearNum).has(dateStr);
+    }
+
     function isPeakSeason(dateObj) {
-      const m = dateObj.getMonth() + 1;
-      const d = dateObj.getDate();
-      if (m === 12) return true;
-      if (m === 1 && d <= 15) return true;
-      if (m === 2) return true; // Panagbenga Festival
+      const monthNum = dateObj.getMonth() + 1;
+      const dayNum = dateObj.getDate();
+      if (monthNum === 12) return true;
+      if (monthNum === 1 && dayNum <= 15) return true;
+      if (monthNum === 2) return true; // Panagbenga Festival
       return false;
     }
 
     // 2. Exact Layout & Template Coordinates
     // ─── NEW RECEIPT 2026 CONFIGURATION (768 x 1024) ─────────────────────────
-    // Edit (x, y) coordinates below to position text on New Receipt.jpeg:
     const NEW_RECEIPT_CONFIG = {
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
       fonts: {
@@ -1450,13 +1960,11 @@
         checkin: { pos: [200, 353.5], font: 'default', maxWidth: 320 },
         checkout: { pos: [560, 289], font: 'default', maxWidth: 180 },
         pax: { pos: [560, 323], font: 'default', maxWidth: 180 },
-        // Description Table:
         qty: { pos: [307, 462], font: 'default', maxWidth: 100 },
         rate: { pos: [439.8, 462], font: 'default', maxWidth: 120 },
         amount: { pos: [595, 462], font: 'default', maxWidth: 120 },
         dp: { pos: [595, 515], font: 'default', maxWidth: 120 },
         security_deposit: { pos: [595, 560], font: 'default', maxWidth: 120 },
-        // Total & Words:
         amount_words: { pos: [185, 645], font: 'bold', maxWidth: 450, fill: '#333333' },
         balance_total: { pos: [578, 605], font: 'large', maxWidth: 160, fill: '#333333' }
       },
@@ -1489,9 +1997,11 @@
       },
 
       // ── Section 2: Guest List (Companions / Visitors Table) ──
+      // Row 2 on the template is 75px tall vs 60px on rows 1 & 3-6, so per-row Ys keep every row centered.
       section_2_guest_list: {
         startPos: [310, 945],
         yStep: 60,
+        rowYs: [946, 1012, 1081, 1141, 1201, 1261],
         maxRows: 6,
         columns: {
           full_name_of_guest: { offset: 50, maxWidth: 850 },
@@ -1502,13 +2012,11 @@
 
       // ── Section 3: Vehicle and Pet Information ──
       section_3_vehicle_and_pet: {
-        // Vehicle Checkboxes & Details
         vehicle_entering_yes: { pos: [675, 1430] },
         vehicle_entering_no: { pos: [575, 1430] },
-        vehicle_type_model: { pos: [560, 1515], maxWidth: 800 },
+        vehicle_type_model: { pos: [600, 1515], maxWidth: 800 },
         plate_no: { pos: [600, 1600], maxWidth: 450 },
 
-        // Pet Checkboxes & Details (Default: No Pets)
         pet_accompanying_yes: { pos: [1925, 1430] },
         pet_accompanying_no: { pos: [1825, 1430] },
         pet_type_cat: { pos: [1828, 1530] },
@@ -1524,21 +2032,41 @@
     };
 
     // 3. State & Asset Preloading
+    const DRAFT_STORAGE_KEY = 'ck_generator_draft_v1';
+    const RATES_STORAGE_KEY = 'ck_generator_rates_v1';
+
     let currentDocType = 'new_receipt';
     let newReceiptImg = new Image();
     let authImg = new Image();
     let newReceiptLoaded = false;
     let authLoaded = false;
+    let newReceiptError = false;
+    let authError = false;
 
-    // Visitors Array
+    let defaultWeekdayRate = 1500;
+    let defaultWeekendRate = 1800;
+    let editingBookingId = null;
+    let currentBookingStatus = 'confirmed';
+    let cachedPlannerBookings = [];
+    let draftSaveTimer = null;
+    let ratesSaveTimer = null;
+
     let visitors = [
       { name: '', age: '', id: '' },
       { name: '', age: '', id: '' }
     ];
     let manualPax = null;
 
-    let newReceiptError = false;
-    let authError = false;
+    function getSafeLocalStorage() {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          return window.localStorage;
+        }
+      } catch {
+        // Ignore private mode / sandboxed storage errors
+      }
+      return null;
+    }
 
     function updatePreviewStatus() {
       const statusEl = document.getElementById('previewStatus');
@@ -1559,7 +2087,6 @@
       }
     }
 
-    // Initialize images
     function preloadAssets() {
       newReceiptImg.src = 'assets/New Receipt.jpeg';
       newReceiptImg.onload = () => {
@@ -1584,80 +2111,191 @@
       };
     }
 
-    // 4. Rate Calculation Logic
+    // 4. Rate Calculation Logic (uses editable weekday/weekend rates & dynamic PH holidays)
+    function getActiveRates() {
+      const weekdayEl = document.getElementById('inputWeekdayRate');
+      const weekendEl = document.getElementById('inputWeekendRate');
+      const parsedWeekday = weekdayEl ? parseInt(weekdayEl.value, 10) : NaN;
+      const parsedWeekend = weekendEl ? parseInt(weekendEl.value, 10) : NaN;
+      const weekdayRate = (!isNaN(parsedWeekday) && parsedWeekday > 0) ? parsedWeekday : defaultWeekdayRate;
+      const weekendRate = (!isNaN(parsedWeekend) && parsedWeekend > 0) ? parsedWeekend : defaultWeekendRate;
+      return { weekdayRate, weekendRate };
+    }
+
     function calculateStay(checkinStr, checkoutStr, dpVal = 0) {
+      const { weekdayRate, weekendRate } = getActiveRates();
       if (!checkinStr || !checkoutStr) {
-        return { nights: 1, totalAmount: 1500, dp: dpVal, balance: Math.max(0, 1500 - dpVal) };
+        return { nights: 1, totalAmount: weekdayRate, dp: dpVal, balance: Math.max(0, weekdayRate - dpVal) };
       }
 
-      const dIn = new Date(checkinStr + 'T00:00:00');
-      const dOut = new Date(checkoutStr + 'T00:00:00');
+      const checkinDate = new Date(checkinStr + 'T00:00:00');
+      const checkoutDate = new Date(checkoutStr + 'T00:00:00');
 
-      if (isNaN(dIn) || isNaN(dOut) || dOut <= dIn) {
-        return { nights: 1, totalAmount: 1500, dp: dpVal, balance: Math.max(0, 1500 - dpVal) };
+      if (isNaN(checkinDate) || isNaN(checkoutDate) || checkoutDate <= checkinDate) {
+        return { nights: 1, totalAmount: weekdayRate, dp: dpVal, balance: Math.max(0, weekdayRate - dpVal) };
       }
 
-      const diffTime = dOut - dIn;
-      const nights = Math.round(diffTime / (1000 * 60 * 60 * 24));
+      const diffMs = checkoutDate - checkinDate;
+      const nights = Math.round(diffMs / (1000 * 60 * 60 * 24));
       let totalAmount = 0;
 
-      let curr = new Date(dIn);
+      const cursorDate = new Date(checkinDate);
       for (let i = 0; i < nights; i++) {
-        const y = curr.getFullYear();
-        const m = String(curr.getMonth() + 1).padStart(2, '0');
-        const d = String(curr.getDate()).padStart(2, '0');
-        const dateStr = `${y}-${m}-${d}`;
+        const yearNum = cursorDate.getFullYear();
+        const monthStr = String(cursorDate.getMonth() + 1).padStart(2, '0');
+        const dayStr = String(cursorDate.getDate()).padStart(2, '0');
+        const dateStr = `${yearNum}-${monthStr}-${dayStr}`;
 
-        const dayOfWeek = curr.getDay(); // 0: Sun, 5: Fri, 6: Sat
+        const dayOfWeek = cursorDate.getDay(); // 0: Sun, 5: Fri, 6: Sat
         const isWeekend = (dayOfWeek === 5 || dayOfWeek === 6 || dayOfWeek === 0);
-        const isHoliday = PH_FIXED_HOLIDAYS.has(`${m}-${d}`) || PH_MOVABLE_HOLIDAYS.has(dateStr);
-        const peak = isPeakSeason(curr);
+        const isHoliday = isPhHoliday(yearNum, monthStr, dayStr, dateStr);
+        const isPeak = isPeakSeason(cursorDate);
 
-        if (peak || isWeekend || isHoliday) {
-          totalAmount += 1800;
+        if (isPeak || isWeekend || isHoliday) {
+          totalAmount += weekendRate;
         } else {
-          totalAmount += 1500;
+          totalAmount += weekdayRate;
         }
 
-        curr.setDate(curr.getDate() + 1);
+        cursorDate.setDate(cursorDate.getDate() + 1);
       }
 
       return {
-        nights: nights,
-        totalAmount: totalAmount,
+        nights,
+        totalAmount,
         dp: dpVal,
         balance: Math.max(0, totalAmount - dpVal)
       };
     }
 
+    function onDefaultRatesChange() {
+      const weekdayEl = document.getElementById('inputWeekdayRate');
+      const weekendEl = document.getElementById('inputWeekendRate');
+      const nextWeekday = parseInt(weekdayEl ? weekdayEl.value : '', 10);
+      const nextWeekend = parseInt(weekendEl ? weekendEl.value : '', 10);
+
+      if (!isNaN(nextWeekday) && nextWeekday > 0) defaultWeekdayRate = nextWeekday;
+      if (!isNaN(nextWeekend) && nextWeekend > 0) defaultWeekendRate = nextWeekend;
+
+      const storage = getSafeLocalStorage();
+      if (storage) {
+        try {
+          storage.setItem(RATES_STORAGE_KEY, JSON.stringify({
+            weekdayRate: defaultWeekdayRate,
+            weekendRate: defaultWeekendRate
+          }));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+
+      const checkinVal = document.getElementById('inputCheckin') ? document.getElementById('inputCheckin').value : '';
+      const checkoutVal = document.getElementById('inputCheckout') ? document.getElementById('inputCheckout').value : '';
+      if (checkinVal && checkoutVal && checkoutVal > checkinVal) {
+        const dpVal = parseInt(document.getElementById('inputDp').value || '0', 10) || 0;
+        const recalculatedStay = calculateStay(checkinVal, checkoutVal, dpVal);
+        document.getElementById('inputAmount').value = recalculatedStay.totalAmount;
+      }
+      updateFinancialBanner();
+      updatePreviews();
+
+      clearTimeout(ratesSaveTimer);
+      ratesSaveTimer = setTimeout(() => {
+        if (typeof fetch !== 'function') return;
+        fetch('/api/unit/preferences', {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            weekdayRate: defaultWeekdayRate,
+            weekendRate: defaultWeekendRate
+          })
+        }).catch(() => {});
+      }, 600);
+    }
+
+    function loadSavedRates() {
+      const storage = getSafeLocalStorage();
+      if (storage) {
+        try {
+          const rawRates = storage.getItem(RATES_STORAGE_KEY);
+          if (rawRates) {
+            const parsedRates = JSON.parse(rawRates);
+            if (typeof parsedRates.weekdayRate === 'number' && parsedRates.weekdayRate > 0) {
+              defaultWeekdayRate = parsedRates.weekdayRate;
+            }
+            if (typeof parsedRates.weekendRate === 'number' && parsedRates.weekendRate > 0) {
+              defaultWeekendRate = parsedRates.weekendRate;
+            }
+          }
+        } catch {
+          // Ignore malformed JSON
+        }
+      }
+      const weekdayEl = document.getElementById('inputWeekdayRate');
+      const weekendEl = document.getElementById('inputWeekendRate');
+      if (weekdayEl) weekdayEl.value = String(defaultWeekdayRate);
+      if (weekendEl) weekendEl.value = String(defaultWeekendRate);
+
+      if (typeof fetch === 'function') {
+        fetch('/api/unit/preferences', { credentials: 'include' })
+          .then((response) => (response.ok ? response.json() : null))
+          .then((prefs) => {
+            if (!prefs || typeof prefs !== 'object') return;
+            let ratesUpdated = false;
+            if (typeof prefs.weekdayRate === 'number' && prefs.weekdayRate > 0) {
+              defaultWeekdayRate = prefs.weekdayRate;
+              if (weekdayEl) weekdayEl.value = String(defaultWeekdayRate);
+              ratesUpdated = true;
+            }
+            if (typeof prefs.weekendRate === 'number' && prefs.weekendRate > 0) {
+              defaultWeekendRate = prefs.weekendRate;
+              if (weekendEl) weekendEl.value = String(defaultWeekendRate);
+              ratesUpdated = true;
+            }
+            if (ratesUpdated && storage) {
+              try {
+                storage.setItem(RATES_STORAGE_KEY, JSON.stringify({
+                  weekdayRate: defaultWeekdayRate,
+                  weekendRate: defaultWeekendRate
+                }));
+              } catch {
+                // Ignore storage errors
+              }
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
     // 5. Number to English Words Helper
-    function numberToWordsPesos(num) {
-      num = parseInt(num, 10);
-      if (isNaN(num) || num <= 0) return 'Zero Pesos Only';
+    function numberToWordsPesos(amountInput) {
+      const amountInt = parseInt(amountInput, 10);
+      if (isNaN(amountInt) || amountInt <= 0) return 'Zero Pesos Only';
 
       const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
         'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
       const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
 
-      function helper(n) {
-        if (n >= 1000000) {
-          const rem = helper(n % 1000000);
-          return helper(Math.floor(n / 1000000)) + ' Million' + (rem ? ' ' + rem : '');
-        } else if (n >= 1000) {
-          const rem = helper(n % 1000);
-          return helper(Math.floor(n / 1000)) + ' Thousand' + (rem ? ' ' + rem : '');
-        } else if (n >= 100) {
-          const rem = helper(n % 100);
-          return helper(Math.floor(n / 100)) + ' Hundred' + (rem ? ' ' + rem : '');
-        } else if (n >= 20) {
-          const rem = ones[n % 10];
-          return tens[Math.floor(n / 10)] + (rem ? ' ' + rem : '');
+      function convertChunk(numVal) {
+        if (numVal >= 1000000) {
+          const remainder = convertChunk(numVal % 1000000);
+          return convertChunk(Math.floor(numVal / 1000000)) + ' Million' + (remainder ? ' ' + remainder : '');
+        } else if (numVal >= 1000) {
+          const remainder = convertChunk(numVal % 1000);
+          return convertChunk(Math.floor(numVal / 1000)) + ' Thousand' + (remainder ? ' ' + remainder : '');
+        } else if (numVal >= 100) {
+          const remainder = convertChunk(numVal % 100);
+          return convertChunk(Math.floor(numVal / 100)) + ' Hundred' + (remainder ? ' ' + remainder : '');
+        } else if (numVal >= 20) {
+          const remainder = ones[numVal % 10];
+          return tens[Math.floor(numVal / 10)] + (remainder ? ' ' + remainder : '');
         } else {
-          return ones[n];
+          return ones[numVal];
         }
       }
 
-      const words = helper(num).replace(/\s+/g, ' ').trim();
+      const words = convertChunk(amountInt).replace(/\s+/g, ' ').trim();
       return `${words} Pesos Only`;
     }
 
@@ -1666,16 +2304,40 @@
       if (!dateStr) return '';
       const parts = dateStr.split('-');
       if (parts.length === 3) {
-        const year = parts[0];
+        const yearPart = parts[0];
         const monthIndex = parseInt(parts[1], 10) - 1;
-        const day = parseInt(parts[2], 10);
+        const dayNum = parseInt(parts[2], 10);
         const months = ['January', 'February', 'March', 'April', 'May', 'June',
           'July', 'August', 'September', 'October', 'November', 'December'];
         if (monthIndex >= 0 && monthIndex < 12) {
-          return `${months[monthIndex]} ${day}, ${year}`;
+          return `${months[monthIndex]} ${dayNum}, ${yearPart}`;
         }
       }
       return dateStr;
+    }
+
+    function formatShortDateRange(checkinStr, checkoutStr) {
+      if (!checkinStr || !checkoutStr) return '';
+      const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const parsePart = (isoStr) => {
+        const parts = String(isoStr).split('-');
+        if (parts.length !== 3) return null;
+        return {
+          year: parts[0],
+          month: shortMonths[parseInt(parts[1], 10) - 1] || parts[1],
+          day: parseInt(parts[2], 10)
+        };
+      };
+      const startPart = parsePart(checkinStr);
+      const endPart = parsePart(checkoutStr);
+      if (!startPart || !endPart) return `${checkinStr} → ${checkoutStr}`;
+      if (startPart.year === endPart.year && startPart.month === endPart.month) {
+        return `${startPart.month} ${startPart.day}–${endPart.day}, ${startPart.year}`;
+      }
+      if (startPart.year === endPart.year) {
+        return `${startPart.month} ${startPart.day} – ${endPart.month} ${endPart.day}, ${startPart.year}`;
+      }
+      return `${startPart.month} ${startPart.day}, ${startPart.year} – ${endPart.month} ${endPart.day}, ${endPart.year}`;
     }
 
     function getManilaDateFormatted() {
@@ -1690,22 +2352,22 @@
     // 6.1 Automatic No. of Pax Calculation (Primary Guest + Companions)
     function getCalculatedPax() {
       const guestName = (document.getElementById('inputGuest').value || '').trim();
-      const activeVisitors = visitors.filter(v => v.name.trim() !== '');
+      const activeVisitors = visitors.filter((visitor) => visitor.name.trim() !== '');
 
-      let count = 0;
+      let guestCount = 0;
       if (guestName && guestName !== 'N/A') {
-        count += 1;
+        guestCount += 1;
       }
 
-      for (const v of activeVisitors) {
-        if (guestName && v.name.trim().toLowerCase() === guestName.toLowerCase()) {
+      for (const visitor of activeVisitors) {
+        if (guestName && visitor.name.trim().toLowerCase() === guestName.toLowerCase()) {
           continue;
         }
-        count += 1;
+        guestCount += 1;
       }
 
-      if (count === 0) count = 1;
-      return `${count} Pax`;
+      if (guestCount === 0) guestCount = 1;
+      return `${guestCount} Pax`;
     }
 
     function getEffectivePax() {
@@ -1723,49 +2385,51 @@
     }
 
     function stepPax(delta) {
-      const current = parseInt(getEffectivePax(), 10) || 1;
-      const next = Math.max(1, Math.min(20, current + delta));
-      manualPax = `${next} Pax`;
+      const currentCount = parseInt(getEffectivePax(), 10) || 1;
+      const nextCount = Math.max(1, Math.min(20, currentCount + delta));
+      manualPax = `${nextCount} Pax`;
       const paxEl = document.getElementById('inputPax');
       if (paxEl) paxEl.value = manualPax;
       renderNewReceipt();
       renderAuth();
+      scheduleDraftSave();
     }
 
     function onManualPaxChange() {
       const paxEl = document.getElementById('inputPax');
-      const raw = paxEl ? paxEl.value.trim() : '';
-      if (!raw) {
+      const rawPax = paxEl ? paxEl.value.trim() : '';
+      if (!rawPax) {
         manualPax = null;
       } else {
-        manualPax = /^\d+$/.test(raw) ? `${raw} Pax` : raw;
+        manualPax = /^\d+$/.test(rawPax) ? `${rawPax} Pax` : rawPax;
       }
       renderNewReceipt();
       renderAuth();
+      scheduleDraftSave();
     }
 
     function setCheckoutMin(checkinStr) {
       const checkoutEl = document.getElementById('inputCheckout');
       if (!checkinStr || !checkoutEl) return '';
-      const dIn = new Date(checkinStr + 'T00:00:00');
-      if (isNaN(dIn)) return '';
-      const nextDay = new Date(dIn);
+      const checkinDate = new Date(checkinStr + 'T00:00:00');
+      if (isNaN(checkinDate)) return '';
+      const nextDay = new Date(checkinDate);
       nextDay.setDate(nextDay.getDate() + 1);
-      const pad = n => String(n).padStart(2, '0');
-      const minCheckout = `${nextDay.getFullYear()}-${pad(nextDay.getMonth() + 1)}-${pad(nextDay.getDate())}`;
+      const padTwo = (numVal) => String(numVal).padStart(2, '0');
+      const minCheckout = `${nextDay.getFullYear()}-${padTwo(nextDay.getMonth() + 1)}-${padTwo(nextDay.getDate())}`;
       checkoutEl.min = minCheckout;
       return minCheckout;
     }
 
-    function isValidVehicleVal(val) {
-      const lower = String(val || '').trim().toLowerCase();
-      return lower !== '' && lower !== 'n/a' && lower !== 'none' && lower !== 'no';
+    function isValidVehicleVal(candidateVal) {
+      const normalized = String(candidateVal || '').trim().toLowerCase();
+      return normalized !== '' && normalized !== 'n/a' && normalized !== 'none' && normalized !== 'no';
     }
 
     // 7. Autofit Canvas Text Drawing Helper
-    function drawTextAutofit(ctx, text, x, y, fontSize, maxWidth, bold = false, fill = '#000000', bgColor = null, bgPadding = 2, italic = false) {
-      if (text === undefined || text === null || text === '') return;
-      text = String(text).trim();
+    function drawTextAutofit(ctx, rawText, posX, posY, fontSize, maxWidth, bold = false, fill = '#000000', bgColor = null, bgPadding = 2, italic = false) {
+      if (rawText === undefined || rawText === null || rawText === '') return;
+      const text = String(rawText).trim();
       if (text === '') return;
       let size = fontSize;
 
@@ -1775,36 +2439,36 @@
       } else if (bold === true) {
         weightStr = '700';
       } else if (typeof bold === 'string') {
-        const b = bold.toLowerCase();
-        if (b.includes('bold') || b.includes('700')) weightStr = '700';
-        else if (b.includes('semibold') || b.includes('600')) weightStr = '600';
-        else if (b.includes('medium') || b.includes('500')) weightStr = '500';
-        else if (b.includes('light') || b.includes('300')) weightStr = '300';
+        const lowerBold = bold.toLowerCase();
+        if (lowerBold.includes('bold') || lowerBold.includes('700')) weightStr = '700';
+        else if (lowerBold.includes('semibold') || lowerBold.includes('600')) weightStr = '600';
+        else if (lowerBold.includes('medium') || lowerBold.includes('500')) weightStr = '500';
+        else if (lowerBold.includes('light') || lowerBold.includes('300')) weightStr = '300';
         else if (!isNaN(parseInt(bold, 10))) weightStr = String(parseInt(bold, 10));
       }
       const styleStr = (italic || (typeof bold === 'string' && bold.includes('italic'))) ? 'italic ' : '';
-      const getFontStyle = (s) => `${styleStr}${weightStr} ${s}px ${NEW_RECEIPT_CONFIG.fontFamily}`;
+      const buildFontStyle = (fontPx) => `${styleStr}${weightStr} ${fontPx}px ${NEW_RECEIPT_CONFIG.fontFamily}`;
 
-      ctx.font = getFontStyle(size);
+      ctx.font = buildFontStyle(size);
 
       if (maxWidth) {
         while (size > 9) {
           const width = ctx.measureText(text).width;
           if (width <= maxWidth) break;
           size -= 1;
-          ctx.font = getFontStyle(size);
+          ctx.font = buildFontStyle(size);
         }
       }
 
       if (bgColor) {
         const textWidth = ctx.measureText(text).width;
         ctx.fillStyle = bgColor;
-        ctx.fillRect(x - bgPadding, y - bgPadding, textWidth + (bgPadding * 2), size + (bgPadding * 2));
+        ctx.fillRect(posX - bgPadding, posY - bgPadding, textWidth + (bgPadding * 2), size + (bgPadding * 2));
       }
 
       ctx.fillStyle = fill;
       ctx.textBaseline = 'top';
-      ctx.fillText(text, x, y);
+      ctx.fillText(text, posX, posY);
     }
 
     // 8. Render New Receipt Canvas (assets/New Receipt.jpeg)
@@ -1816,7 +2480,6 @@
       canvas.width = newReceiptImg.naturalWidth || newReceiptImg.width;
       canvas.height = newReceiptImg.naturalHeight || newReceiptImg.height;
 
-      // Draw background template
       ctx.drawImage(newReceiptImg, 0, 0);
 
       const checkin = document.getElementById('inputCheckin').value;
@@ -1833,14 +2496,13 @@
       const stayStats = calculateStay(checkin, checkout, dp);
       const nights = stayStats.nights;
       const qtyStr = nights > 1 ? `${nights} Nights` : `${nights} Night`;
-      const nightlyRate = nights > 0 ? Math.round(amount / nights) : 1800;
+      const nightlyRate = nights > 0 ? Math.round(amount / nights) : defaultWeekendRate;
 
       const wordsCustom = document.getElementById('inputAmountWords').value.trim();
       const wordsStr = wordsCustom ? wordsCustom : numberToWordsPesos(balance > 0 ? balance : amount);
 
       const cfg = NEW_RECEIPT_CONFIG;
 
-      // Map values
       const fieldsMap = {
         guest_name: guest,
         date_issued: formatDate(dateIssued) || getManilaDateFormatted(),
@@ -1856,34 +2518,34 @@
         balance_total: `PHP ${balance.toLocaleString()}`
       };
 
-      // Draw fields sorted by z_index (lower drawn first, higher drawn on top)
-      const sortedFieldKeys = Object.keys(cfg.fields).sort((a, b) => (cfg.fields[a].z_index || 0) - (cfg.fields[b].z_index || 0));
+      const sortedFieldKeys = Object.keys(cfg.fields).sort(
+        (keyA, keyB) => (cfg.fields[keyA].z_index || 0) - (cfg.fields[keyB].z_index || 0)
+      );
       for (const fieldName of sortedFieldKeys) {
         const fieldCfg = cfg.fields[fieldName];
-        const val = fieldsMap[fieldName];
-        if (val === undefined || val === null || val === '') continue;
+        const fieldVal = fieldsMap[fieldName];
+        if (fieldVal === undefined || fieldVal === null || fieldVal === '') continue;
 
-        const fType = fieldCfg.font || 'default';
-        const fSize = cfg.fonts[fType] || cfg.fonts.default;
-        const fBold = (fType === 'bold' || fType === 'large');
-        const fFill = fieldCfg.fill || '#000000';
+        const fontType = fieldCfg.font || 'default';
+        const fontSize = cfg.fonts[fontType] || cfg.fonts.default;
+        const isBold = (fontType === 'bold' || fontType === 'large');
+        const fillCol = fieldCfg.fill || '#000000';
         const bgCol = fieldCfg.bg_color || null;
 
-        drawTextAutofit(ctx, val, fieldCfg.pos[0], fieldCfg.pos[1], fSize, fieldCfg.maxWidth, fBold, fFill, bgCol);
+        drawTextAutofit(ctx, fieldVal, fieldCfg.pos[0], fieldCfg.pos[1], fontSize, fieldCfg.maxWidth, isBold, fillCol, bgCol);
       }
 
-      // Visitors list
-      const activeVisitors = visitors.filter(v => v.name.trim() !== '');
+      const activeVisitors = visitors.filter((visitor) => visitor.name.trim() !== '');
       const list = activeVisitors.slice();
-      if (guest && guest !== 'N/A' && !list.some(v => v.name.trim().toLowerCase() === guest.toLowerCase())) {
+      if (guest && guest !== 'N/A' && !list.some((visitor) => visitor.name.trim().toLowerCase() === guest.toLowerCase())) {
         list.unshift({ name: guest, age: '' });
       }
-      const vCfg = cfg.visitorList;
-      for (let i = 0; i < Math.min(list.length, vCfg.maxRows); i++) {
-        const rowY = vCfg.startPos[1] + (i * vCfg.yStep);
-        drawTextAutofit(ctx, list[i].name, vCfg.startPos[0] + vCfg.columns.name.offset, rowY, cfg.fonts.small, vCfg.columns.name.maxWidth);
+      const visitorCfg = cfg.visitorList;
+      for (let i = 0; i < Math.min(list.length, visitorCfg.maxRows); i++) {
+        const rowY = visitorCfg.startPos[1] + (i * visitorCfg.yStep);
+        drawTextAutofit(ctx, list[i].name, visitorCfg.startPos[0] + visitorCfg.columns.name.offset, rowY, cfg.fonts.small, visitorCfg.columns.name.maxWidth);
         if (list[i].age) {
-          drawTextAutofit(ctx, list[i].age, vCfg.startPos[0] + vCfg.columns.age.offset, rowY, cfg.fonts.small, vCfg.columns.age.maxWidth);
+          drawTextAutofit(ctx, list[i].age, visitorCfg.startPos[0] + visitorCfg.columns.age.offset, rowY, cfg.fonts.small, visitorCfg.columns.age.maxWidth);
         }
       }
     }
@@ -1907,7 +2569,7 @@
       const vehicleModel = document.getElementById('inputVehicleModel').value || '';
       const vehiclePlate = document.getElementById('inputVehiclePlate').value || '';
 
-      const activeVisitors = visitors.filter(v => v.name.trim() !== '');
+      const activeVisitors = visitors.filter((visitor) => visitor.name.trim() !== '');
       const mainGuest = guest || (activeVisitors.length > 0 ? activeVisitors[0].name : 'N/A');
 
       const cfg = AUTH_CONFIG;
@@ -1939,7 +2601,9 @@
       }
 
       for (let i = 0; i < Math.min(extraVisitors.length, sec2.maxRows); i++) {
-        const rowY = sec2.startPos[1] + (i * sec2.yStep);
+        const rowY = (sec2.rowYs && sec2.rowYs[i] !== undefined)
+          ? sec2.rowYs[i]
+          : sec2.startPos[1] + (i * sec2.yStep);
         drawTextAutofit(ctx, extraVisitors[i].name, sec2.startPos[0] + sec2.columns.full_name_of_guest.offset, rowY, cfg.fontSize, sec2.columns.full_name_of_guest.maxWidth);
         if (extraVisitors[i].age) {
           drawTextAutofit(ctx, extraVisitors[i].age, sec2.startPos[0] + sec2.columns.age.offset, rowY, cfg.fontSize, sec2.columns.age.maxWidth);
@@ -1949,7 +2613,6 @@
       }
 
       // ── Section 3: Vehicle and Pet Information ──
-      // Vehicle entering decision
       const vehEnteringOpt = (document.getElementById('selectVehicleEntering') ? document.getElementById('selectVehicleEntering').value : 'auto');
       let hasVehicle = false;
       if (vehEnteringOpt === 'yes') {
@@ -1973,7 +2636,6 @@
         ctx.fillText('X', sec3.vehicle_entering_no.pos[0], sec3.vehicle_entering_no.pos[1]);
       }
 
-      // Pet accompanying decision (Default: NO pets, nothing drawn on pet type/count)
       const petAccompanyingOpt = (document.getElementById('selectPetAccompanying') ? document.getElementById('selectPetAccompanying').value : 'no');
       const hasPet = (petAccompanyingOpt === 'yes');
 
@@ -1992,7 +2654,6 @@
         ctx.fillText(petCount, sec3.no_of_pets.pos[0], sec3.no_of_pets.pos[1]);
       } else {
         ctx.fillText('X', sec3.pet_accompanying_no.pos[0], sec3.pet_accompanying_no.pos[1]);
-        // Default: nothing added on pet type or pet count!
       }
 
       // ── Section 5: Acknowledgment and Signatures ──
@@ -2009,11 +2670,10 @@
     }
 
     // 12. Document Switcher
-    function setDocType(type) {
-      currentDocType = (type === 'auth') ? 'auth' : 'new_receipt';
+    function setDocType(docType) {
+      currentDocType = (docType === 'auth') ? 'auth' : 'new_receipt';
       const btnNew = document.getElementById('btnViewNewReceipt');
       const btnAuth = document.getElementById('btnViewAuth');
-
       const canvasNew = document.getElementById('newReceiptCanvas');
       const canvasAuth = document.getElementById('authCanvas');
 
@@ -2034,30 +2694,87 @@
         history.replaceState(null, '', currentDocType === 'auth' ? '#auth' : '#receipt');
       }
       updatePreviewStatus();
+      scheduleDraftSave();
+    }
+
+    // 12.1 Booking Status Toggle & Editing Mode State
+    function setBookingStatus(nextStatus) {
+      currentBookingStatus = nextStatus === 'pending' ? 'pending' : 'confirmed';
+      const confirmedBtn = document.getElementById('btnStatusConfirmed');
+      const pendingBtn = document.getElementById('btnStatusPending');
+      if (confirmedBtn) {
+        if (currentBookingStatus === 'confirmed') confirmedBtn.classList.add('active');
+        else confirmedBtn.classList.remove('active');
+        if (typeof confirmedBtn.setAttribute === 'function') {
+          confirmedBtn.setAttribute('aria-pressed', currentBookingStatus === 'confirmed' ? 'true' : 'false');
+        }
+      }
+      if (pendingBtn) {
+        if (currentBookingStatus === 'pending') pendingBtn.classList.add('active-pending');
+        else pendingBtn.classList.remove('active-pending');
+        if (typeof pendingBtn.setAttribute === 'function') {
+          pendingBtn.setAttribute('aria-pressed', currentBookingStatus === 'pending' ? 'true' : 'false');
+        }
+      }
+      scheduleDraftSave();
+    }
+
+    function updateEditingBookingUi() {
+      const banner = document.getElementById('editingBookingBanner');
+      const bannerLabel = document.getElementById('editingBookingLabel');
+      const saveLabel = document.getElementById('btnSavePlannerLabel');
+      const mobileSaveLabel = document.getElementById('mobileSavePlannerLabel');
+      const guestName = (document.getElementById('inputGuest') ? document.getElementById('inputGuest').value : '').trim();
+
+      if (editingBookingId) {
+        if (banner) banner.classList.add('active');
+        if (bannerLabel) {
+          bannerLabel.textContent = guestName ? `Editing: ${guestName}` : 'Editing existing booking';
+        }
+        if (saveLabel) saveLabel.textContent = 'Update Booking';
+        if (mobileSaveLabel) mobileSaveLabel.textContent = 'Update';
+      } else {
+        if (banner) banner.classList.remove('active');
+        if (saveLabel) saveLabel.textContent = 'Save to Planner';
+        if (mobileSaveLabel) mobileSaveLabel.textContent = 'Planner';
+      }
+    }
+
+    function detachEditingBooking() {
+      editingBookingId = null;
+      updateEditingBookingUi();
+      renderBookingPickerOptions();
+      const pickerLabel = document.getElementById('bookingPickerLabel');
+      if (pickerLabel) {
+        pickerLabel.textContent = 'Select a Unit 4-224 reservation…';
+        pickerLabel.classList.add('is-placeholder');
+      }
+      scheduleDraftSave();
+      showToast('Detached — saving will create a new reservation');
     }
 
     // 13. Visitor Table UI Manager
     function renderVisitorRows() {
       const container = document.getElementById('visitorsList');
 
-      const rows = visitors.map((v, index) => {
+      const rows = visitors.map((visitor, index) => {
         const row = document.createElement('div');
         row.className = 'visitor-row';
 
         const fields = [
-          ['name', 'Full Name', v.name],
-          ['age', 'Age', v.age],
-          ['id', 'ID Type', v.id]
+          ['name', 'Full Name', visitor.name],
+          ['age', 'Age', visitor.age],
+          ['id', 'ID Type', visitor.id]
         ];
-        for (const [key, placeholder, val] of fields) {
+        for (const [key, placeholder, fieldVal] of fields) {
           const input = document.createElement('input');
           input.type = 'text';
           input.placeholder = placeholder;
-          input.value = val || '';
+          input.value = fieldVal || '';
           if (typeof input.setAttribute === 'function') {
             input.setAttribute('aria-label', `${placeholder} (Guest ${index + 1})`);
           }
-          input.addEventListener('input', (e) => onVisitorChange(index, key, e.target.value));
+          input.addEventListener('input', (inputEvent) => onVisitorChange(index, key, inputEvent.target.value));
           row.appendChild(input);
         }
 
@@ -2081,6 +2798,7 @@
       if (visitors.length < 7) {
         visitors.push({ name: '', age: '', id: '' });
         renderVisitorRows();
+        scheduleDraftSave();
       } else {
         showToast('Maximum 7 guests reached');
       }
@@ -2093,35 +2811,153 @@
       }
       renderVisitorRows();
       updatePreviews();
+      scheduleDraftSave();
     }
 
-    function onVisitorChange(index, field, value) {
-      visitors[index][field] = value;
+    function onVisitorChange(index, field, fieldVal) {
+      visitors[index][field] = fieldVal;
       updatePreviews();
+      scheduleDraftSave();
     }
 
-    // 14. Smart Chat Text Parsing Engine
+    // 14. Smart Chat Text Parsing Engine (with natural date parsing)
+    const MONTH_NAME_TO_NUMBER = {
+      jan: 1, january: 1,
+      feb: 2, february: 2,
+      mar: 3, march: 3,
+      apr: 4, april: 4,
+      may: 5,
+      jun: 6, june: 6,
+      jul: 7, july: 7,
+      aug: 8, august: 8,
+      sep: 9, sept: 9, september: 9,
+      oct: 10, october: 10,
+      nov: 11, november: 11,
+      dec: 12, december: 12
+    };
+
+    function toIsoDate(yearNum, monthNum, dayNum) {
+      if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) return '';
+      const candidate = new Date(yearNum, monthNum - 1, dayNum);
+      if (isNaN(candidate) || candidate.getMonth() !== monthNum - 1 || candidate.getDate() !== dayNum) {
+        return '';
+      }
+      return `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    }
+
+    function inferUpcomingYear(monthNum, dayNum) {
+      const today = new Date();
+      const currentYear = today.getFullYear();
+      const candidate = new Date(currentYear, monthNum - 1, dayNum);
+      const thirtyDaysAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30);
+      return candidate < thirtyDaysAgo ? currentYear + 1 : currentYear;
+    }
+
+    function parseNaturalDateRange(rawText) {
+      // 1) ISO YYYY-MM-DD or YYYY/MM/DD range
+      const isoMatch = rawText.match(/(\d{4}[-/]\d{1,2}[-/]\d{1,2})\s*(?:to|-|–|—|until)\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2})/i);
+      if (isoMatch) {
+        return {
+          checkin: normalizeDate(isoMatch[1]),
+          checkout: normalizeDate(isoMatch[2])
+        };
+      }
+
+      const monthPattern = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+
+      // 2) Two-month named range: "May 10 - May 12, 2026" or "Dec 30 to Jan 2"
+      const twoMonthRegex = new RegExp(
+        `\\b(${monthPattern})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?\\s*(?:to|-|–|—|until)\\s*(${monthPattern})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?\\b`,
+        'i'
+      );
+      const twoMonthMatch = rawText.match(twoMonthRegex);
+      if (twoMonthMatch) {
+        const startMonth = MONTH_NAME_TO_NUMBER[twoMonthMatch[1].toLowerCase()];
+        const startDay = parseInt(twoMonthMatch[2], 10);
+        const explicitStartYear = twoMonthMatch[3] ? parseInt(twoMonthMatch[3], 10) : null;
+        const endMonth = MONTH_NAME_TO_NUMBER[twoMonthMatch[4].toLowerCase()];
+        const endDay = parseInt(twoMonthMatch[5], 10);
+        const explicitEndYear = twoMonthMatch[6] ? parseInt(twoMonthMatch[6], 10) : null;
+
+        let startYear = explicitStartYear || explicitEndYear || inferUpcomingYear(startMonth, startDay);
+        let endYear = explicitEndYear || startYear;
+        if (!explicitEndYear && (endMonth < startMonth || (endMonth === startMonth && endDay < startDay))) {
+          endYear = startYear + 1;
+        }
+        if (!explicitStartYear && explicitEndYear && endMonth < startMonth) {
+          startYear = explicitEndYear - 1;
+        }
+        const checkinIso = toIsoDate(startYear, startMonth, startDay);
+        const checkoutIso = toIsoDate(endYear, endMonth, endDay);
+        if (checkinIso && checkoutIso && checkoutIso > checkinIso) {
+          return { checkin: checkinIso, checkout: checkoutIso };
+        }
+      }
+
+      // 3) Single-month named range: "May 10-12", "May 10 to 12, 2026"
+      const sameMonthRegex = new RegExp(
+        `\\b(${monthPattern})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:to|-|–|—|until)\\s*(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?\\b`,
+        'i'
+      );
+      const sameMonthMatch = rawText.match(sameMonthRegex);
+      if (sameMonthMatch) {
+        const monthNum = MONTH_NAME_TO_NUMBER[sameMonthMatch[1].toLowerCase()];
+        const startDay = parseInt(sameMonthMatch[2], 10);
+        const endDay = parseInt(sameMonthMatch[3], 10);
+        const yearNum = sameMonthMatch[4] ? parseInt(sameMonthMatch[4], 10) : inferUpcomingYear(monthNum, startDay);
+        const checkinIso = toIsoDate(yearNum, monthNum, startDay);
+        const checkoutIso = toIsoDate(yearNum, monthNum, endDay);
+        if (checkinIso && checkoutIso && checkoutIso > checkinIso) {
+          return { checkin: checkinIso, checkout: checkoutIso };
+        }
+      }
+
+      // 4) Slash numeric range: "12/24 to 12/26", "04/13 - 04/15/2028"
+      const slashRangeMatch = rawText.match(
+        /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\s*(?:to|-|–|—|until)\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/i
+      );
+      if (slashRangeMatch) {
+        const normalizeYear = (yearToken) => {
+          if (!yearToken) return null;
+          const numericYear = parseInt(yearToken, 10);
+          return numericYear < 100 ? 2000 + numericYear : numericYear;
+        };
+        const startMonth = parseInt(slashRangeMatch[1], 10);
+        const startDay = parseInt(slashRangeMatch[2], 10);
+        const explicitStartYear = normalizeYear(slashRangeMatch[3]);
+        const endMonth = parseInt(slashRangeMatch[4], 10);
+        const endDay = parseInt(slashRangeMatch[5], 10);
+        const explicitEndYear = normalizeYear(slashRangeMatch[6]);
+
+        let startYear = explicitStartYear || explicitEndYear || inferUpcomingYear(startMonth, startDay);
+        let endYear = explicitEndYear || startYear;
+        if (!explicitEndYear && (endMonth < startMonth || (endMonth === startMonth && endDay < startDay))) {
+          endYear = startYear + 1;
+        }
+        const checkinIso = toIsoDate(startYear, startMonth, startDay);
+        const checkoutIso = toIsoDate(endYear, endMonth, endDay);
+        if (checkinIso && checkoutIso && checkoutIso > checkinIso) {
+          return { checkin: checkinIso, checkout: checkoutIso };
+        }
+      }
+
+      return { checkin: '', checkout: '' };
+    }
+
     function parseChatText() {
       const rawText = document.getElementById('chatInput').value;
       if (!rawText.trim()) return;
       manualPax = null;
 
-      const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      const lines = rawText.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
       let parsedGuest = '';
-      let parsedCheckin = '';
-      let parsedCheckout = '';
       let parsedVehicleModel = '';
       let parsedVehiclePlate = '';
       let parsedAmount = 0;
       let parsedDp = 0;
       let parsedVisitors = [];
 
-      // Regexes
-      const dateRangeMatch = rawText.match(/(\d{4}[-/]\d{1,2}[-/]\d{1,2})\s*(?:to|-|–|until)\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2})/i);
-      if (dateRangeMatch) {
-        parsedCheckin = normalizeDate(dateRangeMatch[1]);
-        parsedCheckout = normalizeDate(dateRangeMatch[2]);
-      }
+      const { checkin: parsedCheckin, checkout: parsedCheckout } = parseNaturalDateRange(rawText);
 
       const dpMatch = rawText.match(/(?:dp|downpayment|down|deposit)[\s:]*(?:php|p|₱)?\s*(\d[\d,]*)/i);
       if (dpMatch) {
@@ -2135,13 +2971,13 @@
 
       const vehicleMatch = rawText.match(/^(?:vehicle|car|model)\s*(?::|\s)\s*([^\n]+)/im);
       if (vehicleMatch) {
-        const vText = vehicleMatch[1].trim();
-        if (vText.includes(' - ')) {
-          const parts = vText.split(' - ');
+        const vehicleText = vehicleMatch[1].trim();
+        if (vehicleText.includes(' - ')) {
+          const parts = vehicleText.split(' - ');
           parsedVehicleModel = parts[0].trim();
           parsedVehiclePlate = parts[1].trim();
         } else {
-          parsedVehicleModel = vText;
+          parsedVehicleModel = vehicleText;
         }
       }
       const plateMatch = rawText.match(/^plate(?:\s*(?:no\.?|number))?\s*(?::|\s)\s*([^\n]+)/im);
@@ -2149,17 +2985,16 @@
         parsedVehiclePlate = plateMatch[1].trim();
       }
 
-      // Guest / Visitor parsing
       let inVisitorBlock = false;
       for (const line of lines) {
         const guestLineMatch = line.match(/^(?:guest|name|primary guest)[\s:]+(.*)$/i);
         if (guestLineMatch) {
-          const val = guestLineMatch[1].trim();
-          if (val && !parsedGuest) {
-            const pv = parseSingleVisitorString(val);
-            parsedGuest = pv.name;
-            if (pv.age || pv.id !== 'N/A') {
-              parsedVisitors.push(pv);
+          const guestText = guestLineMatch[1].trim();
+          if (guestText && !parsedGuest) {
+            const parsedVisitor = parseSingleVisitorString(guestText);
+            parsedGuest = parsedVisitor.name;
+            if (parsedVisitor.age || parsedVisitor.id !== 'N/A') {
+              parsedVisitors.push(parsedVisitor);
             }
           }
           continue;
@@ -2169,7 +3004,7 @@
           inVisitorBlock = true;
           const after = line.replace(/^(?:visitors?|companions?|guests|additional guests)[\s:]*/i, '').trim();
           if (after) {
-            splitNames(after).forEach(sub => parsedVisitors.push(parseSingleVisitorString(sub)));
+            splitNames(after).forEach((subName) => parsedVisitors.push(parseSingleVisitorString(subName)));
           }
           continue;
         }
@@ -2178,12 +3013,11 @@
           if (/^(?:dates|vehicle|car|plate|model|contact|phone|mobile|pet|pets|dog|cat|amount|dp|rate|total|price|note)[\s:]/i.test(line)) {
             inVisitorBlock = false;
           } else {
-            splitNames(line).forEach(sub => parsedVisitors.push(parseSingleVisitorString(sub)));
+            splitNames(line).forEach((subName) => parsedVisitors.push(parseSingleVisitorString(subName)));
           }
         }
       }
 
-      // Fill Form Elements
       document.getElementById('inputGuest').value = parsedGuest;
       const phoneMatch = rawText.match(/^(?:contact|phone|mobile|cell|cel|number|no\.?|cp)\s*(?::|\s)\s*([+\d\s\-()]{7,20})/im) ||
         rawText.match(/(\+?63[\s\-]?9\d{2}[\s\-]?\d{3}[\s\-]?\d{4}|09\d{2}[\s\-]?\d{3}[\s\-]?\d{4})/);
@@ -2210,11 +3044,10 @@
         document.getElementById('selectVehicleEntering').value = 'auto';
       }
 
-      // Smart Pet Detection
       const petMatch = rawText.match(/^(?:pet|pets|dog|cat)\s*(?::|\s)\s*([^\n]+)/im);
       if (petMatch) {
-        const pText = petMatch[0].toLowerCase();
-        if (/no\s*pet|none|walang\s*pet/i.test(pText)) {
+        const petText = petMatch[0].toLowerCase();
+        if (/no\s*pet|none|walang\s*pet/i.test(petText)) {
           if (document.getElementById('selectPetAccompanying')) {
             document.getElementById('selectPetAccompanying').value = 'no';
             onPetToggleChange();
@@ -2222,14 +3055,14 @@
         } else {
           if (document.getElementById('selectPetAccompanying')) {
             document.getElementById('selectPetAccompanying').value = 'yes';
-            if (/cat/i.test(pText) && /dog/i.test(pText)) {
+            if (/cat/i.test(petText) && /dog/i.test(petText)) {
               document.getElementById('selectPetType').value = 'both';
-            } else if (/cat/i.test(pText)) {
+            } else if (/cat/i.test(petText)) {
               document.getElementById('selectPetType').value = 'cat';
             } else {
               document.getElementById('selectPetType').value = 'dog';
             }
-            const countMatch = pText.match(/(\d+)/);
+            const countMatch = petText.match(/(\d+)/);
             if (countMatch && document.getElementById('inputPetCount')) {
               document.getElementById('inputPetCount').value = countMatch[1];
             }
@@ -2248,7 +3081,7 @@
         if (parsedAmount === 0) parsedAmount = stay.totalAmount;
       }
 
-      document.getElementById('inputAmount').value = parsedAmount || 1500;
+      document.getElementById('inputAmount').value = parsedAmount || getActiveRates().weekdayRate;
       document.getElementById('inputDp').value = parsedDp || 0;
 
       if (parsedVisitors.length > 0) {
@@ -2260,53 +3093,54 @@
       }
 
       renderVisitorRows();
+      syncCustomSelectDisplays();
       updateFinancialBanner();
       updatePreviews();
+      scheduleDraftSave();
       showToast('Text parsed and form auto-filled!');
 
-      // On mobile devices, auto-switch to preview to instantly view the generated receipt
       if (window.innerWidth <= 1024) {
         setTimeout(() => switchMobileView('preview'), 250);
       }
     }
 
-    function parseSingleVisitorString(str) {
-      str = str.trim();
-      const m = str.match(/^(.*?)\s*\((\d+)\)\s*(.*)$/);
-      if (m) {
-        return { name: titleCase(m[1]), age: m[2], id: titleCase(m[3]) || 'N/A' };
+    function parseSingleVisitorString(visitorStr) {
+      const trimmed = visitorStr.trim();
+      const match = trimmed.match(/^(.*?)\s*\((\d+)\)\s*(.*)$/);
+      if (match) {
+        return { name: titleCase(match[1]), age: match[2], id: titleCase(match[3]) || 'N/A' };
       }
-      return { name: titleCase(str), age: '', id: 'N/A' };
+      return { name: titleCase(trimmed), age: '', id: 'N/A' };
     }
 
     function splitNames(text) {
-      return text.replace(/[&,\n]/g, ';').replace(/\band\b/gi, ';').split(';').map(p => p.trim()).filter(p => p.length > 0);
+      return text.replace(/[&,\n]/g, ';').replace(/\band\b/gi, ';').split(';').map((part) => part.trim()).filter((part) => part.length > 0);
     }
 
-    function normalizeDate(str) {
-      const parts = str.replace(/\//g, '-').split('-');
+    function normalizeDate(rawDateStr) {
+      const parts = rawDateStr.replace(/\//g, '-').split('-');
       if (parts.length === 3) {
         return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
       }
-      return str;
+      return rawDateStr;
     }
 
-    function titleCase(str) {
-      return str.toLowerCase().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    function titleCase(text) {
+      return text.toLowerCase().split(' ').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
     }
 
-    // 14. Quick Date Presets Handler
+    // 14.1 Quick Date Presets Handler
     function applyDatePreset(presetKey, silent = false) {
       if (!presetKey || presetKey === 'custom') return;
 
       const now = new Date();
-      const pad = n => String(n).padStart(2, '0');
-      const formatDateISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const padTwo = (numVal) => String(numVal).padStart(2, '0');
+      const formatDateISO = (dateObj) => `${dateObj.getFullYear()}-${padTwo(dateObj.getMonth() + 1)}-${padTwo(dateObj.getDate())}`;
 
-      const addDays = (d, days) => {
-        const res = new Date(d);
-        res.setDate(res.getDate() + days);
-        return res;
+      const addDays = (dateObj, deltaDays) => {
+        const shifted = new Date(dateObj);
+        shifted.setDate(shifted.getDate() + deltaDays);
+        return shifted;
       };
 
       const todayStr = formatDateISO(now);
@@ -2328,22 +3162,22 @@
         checkinDate = addDays(now, 1);
         checkoutDate = addDays(now, 3);
       } else if (presetKey === 'this_weekend') {
-        const day = now.getDay(); // 0: Sun, 5: Fri, 6: Sat
-        if (day === 6) {
+        const weekdayNum = now.getDay();
+        if (weekdayNum === 6) {
           checkinDate = now;
-          checkoutDate = addDays(now, 1); // Sat to Sun (1 night)
-        } else if (day === 0) {
-          checkinDate = addDays(now, 5); // Next Fri to Sun (2 nights)
+          checkoutDate = addDays(now, 1);
+        } else if (weekdayNum === 0) {
+          checkinDate = addDays(now, 5);
           checkoutDate = addDays(checkinDate, 2);
         } else {
-          checkinDate = addDays(now, 5 - day);
-          checkoutDate = addDays(checkinDate, 2); // Fri to Sun (2 nights)
+          checkinDate = addDays(now, 5 - weekdayNum);
+          checkoutDate = addDays(checkinDate, 2);
         }
       } else if (presetKey === 'next_weekend') {
-        const day = now.getDay();
-        const daysToNextFri = day === 6 ? 6 : (day === 0 ? 12 : (5 - day) + 7);
+        const weekdayNum = now.getDay();
+        const daysToNextFri = weekdayNum === 6 ? 6 : (weekdayNum === 0 ? 12 : (5 - weekdayNum) + 7);
         checkinDate = addDays(now, daysToNextFri);
-        checkoutDate = addDays(checkinDate, 2); // Fri to Sun (2 nights)
+        checkoutDate = addDays(checkinDate, 2);
       }
 
       if (checkinDate && checkoutDate) {
@@ -2351,6 +3185,7 @@
         document.getElementById('inputCheckin').value = formatDateISO(checkinDate);
         document.getElementById('inputCheckout').value = formatDateISO(checkoutDate);
         onDateChange(false);
+        syncCustomSelectDisplays();
         if (!silent) {
           showToast('Applied: ' + presetKey.replace(/_/g, ' ').toUpperCase() + ' (2PM in · 11AM out)');
         }
@@ -2373,7 +3208,6 @@
       document.getElementById('statDp').textContent = `₱${dp.toLocaleString()}`;
       document.getElementById('statBalance').textContent = `₱${finalBalance.toLocaleString()}`;
 
-      // Update words preview if not customized
       const wordsInput = document.getElementById('inputAmountWords');
       if (!wordsInput.value.trim() || wordsInput.dataset.autogen === '1') {
         wordsInput.placeholder = numberToWordsPesos(finalBalance > 0 ? finalBalance : finalTotal);
@@ -2384,6 +3218,7 @@
       if (resetDropdown) {
         const presetEl = document.getElementById('selectDatePreset');
         if (presetEl) presetEl.value = 'custom';
+        syncCustomSelectDisplays();
       }
       const checkinEl = document.getElementById('inputCheckin');
       const checkoutEl = document.getElementById('inputCheckout');
@@ -2401,11 +3236,13 @@
       document.getElementById('inputAmount').value = stay.totalAmount;
       updateFinancialBanner();
       updatePreviews();
+      scheduleDraftSave();
     }
 
     function onManualAmountChange() {
       updateFinancialBanner();
       updatePreviews();
+      scheduleDraftSave();
     }
 
     function onPetToggleChange() {
@@ -2420,6 +3257,8 @@
     function onFormChange() {
       updateFinancialBanner();
       updatePreviews();
+      updateEditingBookingUi();
+      scheduleDraftSave();
     }
 
     // 16. Sample Text & Form Reset
@@ -2447,6 +3286,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
     }
 
     function clearForm() {
+      editingBookingId = null;
+      setBookingStatus('confirmed');
       document.getElementById('chatInput').value = '';
       document.getElementById('inputGuest').value = '';
       if (document.getElementById('inputContact')) document.getElementById('inputContact').value = '';
@@ -2456,23 +3297,154 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       if (document.getElementById('inputPetCount')) document.getElementById('inputPetCount').value = '1';
       if (document.getElementById('groupPetType')) document.getElementById('groupPetType').style.display = 'none';
       if (document.getElementById('groupPetCount')) document.getElementById('groupPetCount').style.display = 'none';
+      if (document.getElementById('selectBookingPlatform')) document.getElementById('selectBookingPlatform').value = 'Facebook';
       document.getElementById('inputVehicleModel').value = '';
       document.getElementById('inputVehiclePlate').value = '';
-      document.getElementById('inputAmount').value = '1500';
-      document.getElementById('inputDp').value = '0';
-      document.getElementById('inputSecurityDeposit').value = 'PHP 0';
+      document.getElementById('inputAmount').value = String(getActiveRates().weekdayRate);
+      document.getElementById('inputDp').value = '';
+      document.getElementById('inputSecurityDeposit').value = '';
       document.getElementById('inputAmountWords').value = '';
       manualPax = null;
       visitors = [{ name: '', age: '', id: '' }, { name: '', age: '', id: '' }];
       renderVisitorRows();
       updatePaxField();
+      updateEditingBookingUi();
+      const pickerLabel = document.getElementById('bookingPickerLabel');
+      if (pickerLabel) {
+        pickerLabel.textContent = 'Select a Unit 4-224 reservation…';
+        pickerLabel.classList.add('is-placeholder');
+      }
+      renderBookingPickerOptions();
       const presetEl = document.getElementById('selectDatePreset');
       if (presetEl) presetEl.value = 'today_1n';
       applyDatePreset('today_1n', true);
+      syncCustomSelectDisplays();
+      const storage = getSafeLocalStorage();
+      if (storage) {
+        try {
+          storage.removeItem(DRAFT_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+      }
       showToast('Form reset');
     }
 
-    // 17. Export & Action Handlers
+    // 16.1 Draft Auto-Save & Restore (localStorage)
+    function saveDraftNow() {
+      const storage = getSafeLocalStorage();
+      if (!storage) return;
+      const readField = (fieldId) => {
+        const el = document.getElementById(fieldId);
+        return el ? el.value : '';
+      };
+      const draftPayload = {
+        editingBookingId,
+        bookingStatus: currentBookingStatus,
+        docType: currentDocType,
+        chatInput: readField('chatInput'),
+        guest: readField('inputGuest'),
+        contact: readField('inputContact'),
+        datePreset: readField('selectDatePreset'),
+        dateIssued: readField('inputDateIssued'),
+        checkin: readField('inputCheckin'),
+        checkout: readField('inputCheckout'),
+        vehicleEntering: readField('selectVehicleEntering'),
+        petAccompanying: readField('selectPetAccompanying'),
+        petType: readField('selectPetType'),
+        petCount: readField('inputPetCount'),
+        vehicleModel: readField('inputVehicleModel'),
+        vehiclePlate: readField('inputVehiclePlate'),
+        amount: readField('inputAmount'),
+        dp: readField('inputDp'),
+        securityDeposit: readField('inputSecurityDeposit'),
+        amountWords: readField('inputAmountWords'),
+        platform: readField('selectBookingPlatform'),
+        manualPax,
+        visitors
+      };
+      try {
+        storage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+
+    function scheduleDraftSave() {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = setTimeout(saveDraftNow, 250);
+    }
+
+    function restoreDraftIfPresent() {
+      const storage = getSafeLocalStorage();
+      if (!storage) return false;
+      try {
+        const rawDraft = storage.getItem(DRAFT_STORAGE_KEY);
+        if (!rawDraft) return false;
+        const draft = JSON.parse(rawDraft);
+        if (!draft || typeof draft !== 'object') return false;
+
+        const setField = (fieldId, fieldVal) => {
+          const el = document.getElementById(fieldId);
+          if (el && fieldVal !== undefined && fieldVal !== null) {
+            el.value = String(fieldVal);
+          }
+        };
+
+        editingBookingId = draft.editingBookingId || null;
+        setBookingStatus(draft.bookingStatus || 'confirmed');
+        setField('chatInput', draft.chatInput);
+        setField('inputGuest', draft.guest);
+        setField('inputContact', draft.contact);
+        setField('selectDatePreset', draft.datePreset || 'custom');
+        setField('inputDateIssued', draft.dateIssued);
+        if (draft.checkin) {
+          setField('inputCheckin', draft.checkin);
+          setCheckoutMin(draft.checkin);
+        }
+        if (draft.checkout) setField('inputCheckout', draft.checkout);
+        setField('selectVehicleEntering', draft.vehicleEntering || 'auto');
+        setField('selectPetAccompanying', draft.petAccompanying || 'no');
+        setField('selectPetType', draft.petType || 'dog');
+        setField('inputPetCount', draft.petCount || '1');
+        setField('inputVehicleModel', draft.vehicleModel);
+        setField('inputVehiclePlate', draft.vehiclePlate);
+        setField('inputAmount', draft.amount);
+        setField('inputDp', draft.dp);
+        setField('inputSecurityDeposit', draft.securityDeposit);
+        setField('inputAmountWords', draft.amountWords);
+        setField('selectBookingPlatform', draft.platform || 'Facebook');
+
+        const isPetYes = (draft.petAccompanying === 'yes');
+        const petTypeGroup = document.getElementById('groupPetType');
+        const petCountGroup = document.getElementById('groupPetCount');
+        if (petTypeGroup) petTypeGroup.style.display = isPetYes ? 'block' : 'none';
+        if (petCountGroup) petCountGroup.style.display = isPetYes ? 'block' : 'none';
+
+        if (Array.isArray(draft.visitors) && draft.visitors.length > 0) {
+          visitors = draft.visitors.slice(0, 7).map((item) => ({
+            name: String(item.name || ''),
+            age: String(item.age || ''),
+            id: String(item.id || '')
+          }));
+        }
+        manualPax = draft.manualPax || null;
+        if (manualPax && document.getElementById('inputPax')) {
+          document.getElementById('inputPax').value = manualPax;
+        }
+        if (draft.docType === 'auth') setDocType('auth');
+        renderVisitorRows();
+        updateEditingBookingUi();
+        syncCustomSelectDisplays();
+        updateFinancialBanner();
+        updatePreviews();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    // 17. Export & Action Handlers (canvas.toBlob + Export Both)
     function getActiveCanvas() {
       if (currentDocType === 'new_receipt') return document.getElementById('newReceiptCanvas');
       return document.getElementById('authCanvas');
@@ -2481,6 +3453,40 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
     function getDocTypeName() {
       if (currentDocType === 'new_receipt') return 'New_Receipt';
       return 'Gate_Authorization';
+    }
+
+    function canvasToPngBlob(canvas) {
+      return new Promise((resolve) => {
+        if (typeof canvas.toBlob === 'function') {
+          canvas.toBlob((blob) => resolve(blob), 'image/png');
+        } else {
+          resolve(null);
+        }
+      });
+    }
+
+    function triggerBlobDownload(blob, filename, fallbackCanvas) {
+      if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = objectUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => {
+          if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(objectUrl);
+        }, 1000);
+        return;
+      }
+      if (fallbackCanvas && typeof fallbackCanvas.toDataURL === 'function') {
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = fallbackCanvas.toDataURL('image/png');
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
     }
 
     function showImageViewerModal(title) {
@@ -2510,10 +3516,9 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
 
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-      // On Desktop / Android or standard browsers with full ClipboardItem write support:
       if (!isIOS && typeof ClipboardItem !== 'undefined' && navigator.clipboard && navigator.clipboard.write) {
         try {
-          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+          const blob = await canvasToPngBlob(canvas);
           if (blob) {
             const item = new ClipboardItem({ 'image/png': blob });
             await navigator.clipboard.write([item]);
@@ -2525,8 +3530,6 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         }
       }
 
-      // On iOS Safari / Chrome or when programmatic clipboard write is restricted:
-      // Open the high-res Tap & Hold modal for 100% native iOS Copy & Save!
       showImageViewerModal('Tap & Hold to Copy');
       showToast('Tap & hold the image below to Copy');
     }
@@ -2538,42 +3541,78 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       const filename = `${getDocTypeName()}_${guestName}.png`;
 
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const blob = await canvasToPngBlob(canvas);
 
       if (isIOS) {
-        // Try native Web Share Level 2 file sharing (which provides "Save Image" to Apple Photos)
-        if (navigator.canShare) {
+        if (navigator.canShare && blob) {
           try {
-            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-            if (blob) {
-              const file = new File([blob], filename, { type: 'image/png' });
-              if (navigator.canShare({ files: [file] })) {
-                await navigator.share({
-                  files: [file],
-                  title: filename
-                });
-                showToast(`💾 Saved / Shared ${filename}`);
-                return;
-              }
+            const file = new File([blob], filename, { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                files: [file],
+                title: filename
+              });
+              showToast(`Saved / Shared ${filename}`);
+              return;
             }
           } catch (err) {
             if (err.name === 'AbortError') return;
           }
         }
 
-        // iOS Chrome / Fallback: Open image modal where user can tap & hold -> Save to Photos
         showImageViewerModal('Save to Photos');
         showToast('Tap & hold image to Save to Photos');
         return;
       }
 
-      // Desktop & Android Direct Download
-      const link = document.createElement('a');
-      link.download = filename;
-      link.href = canvas.toDataURL('image/png');
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      triggerBlobDownload(blob, filename, canvas);
       showToast(`Downloaded ${filename}`);
+    }
+
+    async function exportBothImages() {
+      const receiptCanvas = document.getElementById('newReceiptCanvas');
+      const authCanvas = document.getElementById('authCanvas');
+      if (!receiptCanvas || !authCanvas) return;
+      if (!newReceiptLoaded || !authLoaded) {
+        showToast('Templates are still loading — try again in a moment', 'error');
+        return;
+      }
+
+      renderNewReceipt();
+      renderAuth();
+
+      const guestSlug = (document.getElementById('inputGuest').value || 'Guest').trim().replace(/\s+/g, '_');
+      const receiptFilename = `New_Receipt_${guestSlug}.png`;
+      const authFilename = `Gate_Authorization_${guestSlug}.png`;
+
+      const [receiptBlob, authBlob] = await Promise.all([
+        canvasToPngBlob(receiptCanvas),
+        canvasToPngBlob(authCanvas)
+      ]);
+
+      const isMobile = /iPad|iPhone|iPod|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (isMobile && receiptBlob && authBlob && typeof File !== 'undefined' && navigator.canShare) {
+        try {
+          const receiptFile = new File([receiptBlob], receiptFilename, { type: 'image/png' });
+          const authFile = new File([authBlob], authFilename, { type: 'image/png' });
+          if (navigator.canShare({ files: [receiptFile, authFile] })) {
+            await navigator.share({
+              files: [receiptFile, authFile],
+              title: `CK Transient Inn Documents — ${guestSlug.replace(/_/g, ' ')}`
+            });
+            showToast('Shared Receipt & Gate Authorization!');
+            return;
+          }
+        } catch (err) {
+          if (err.name === 'AbortError') return;
+        }
+      }
+
+      triggerBlobDownload(receiptBlob, receiptFilename, receiptCanvas);
+      setTimeout(() => {
+        triggerBlobDownload(authBlob, authFilename, authCanvas);
+      }, 180);
+      showToast(`Exported Receipt & Gate Authorization for ${guestSlug.replace(/_/g, ' ')}`);
     }
 
     async function shareImage() {
@@ -2583,7 +3622,7 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       const filename = `${getDocTypeName()}_${guestName}.png`;
 
       try {
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        const blob = await canvasToPngBlob(canvas);
         if (!blob) {
           showToast('Failed to generate image blob.');
           return;
@@ -2604,7 +3643,6 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         if (err.name === 'AbortError') return;
       }
 
-      // If Web Share Level 2 file sharing is not supported (e.g. iOS Chrome), open the Tap & Hold modal
       showImageViewerModal('Share / Save Image');
       showToast('Tap & hold image to Share / Save');
     }
@@ -2690,28 +3728,29 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       }, isError ? 4500 : 3000);
     }
 
-    // 20. Google Calendar & Deep-Link Helpers
+    // 20. Google Calendar, Deep-Link, Existing Booking Loader & Save/Update to Planner
     function buildBookingDeepLink(baseUrl) {
       const runtimeBase = (typeof location !== 'undefined' && location.origin && location.origin.startsWith('http') && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1')
         ? `${location.origin}${location.pathname}`
         : 'https://ck-planner-taupe.vercel.app/generator/';
       const target = baseUrl || runtimeBase;
       const params = new URLSearchParams();
-      const val = (id) => {
-        const el = document.getElementById(id);
+      const readField = (fieldId) => {
+        const el = document.getElementById(fieldId);
         return el ? String(el.value || '').trim() : '';
       };
 
-      const guest = val('inputGuest');
-      const contact = val('inputContact');
-      const checkin = val('inputCheckin');
-      const checkout = val('inputCheckout');
-      const amount = val('inputAmount');
-      const dp = val('inputDp');
-      const vehEnteringOpt = val('selectVehicleEntering') || 'auto';
-      const vehicle = vehEnteringOpt === 'no' ? '' : val('inputVehicleModel');
-      const plate = vehEnteringOpt === 'no' ? '' : val('inputVehiclePlate');
+      const guest = readField('inputGuest');
+      const contact = readField('inputContact');
+      const checkin = readField('inputCheckin');
+      const checkout = readField('inputCheckout');
+      const amount = readField('inputAmount');
+      const dp = readField('inputDp');
+      const vehEnteringOpt = readField('selectVehicleEntering') || 'auto';
+      const vehicle = vehEnteringOpt === 'no' ? '' : readField('inputVehicleModel');
+      const plate = vehEnteringOpt === 'no' ? '' : readField('inputVehiclePlate');
 
+      if (editingBookingId) params.set('bookingId', editingBookingId);
       if (guest) params.set('guest', guest);
       if (contact) params.set('contact', contact);
       if (checkin) params.set('checkin', checkin);
@@ -2722,8 +3761,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       if (isValidVehicleVal(plate)) params.set('plate', plate);
 
       const compList = visitors
-        .filter((v) => v.name && v.name.trim())
-        .map((v) => `${v.name.trim()}${v.age ? ` (${v.age.trim()})` : ''}${v.id && v.id !== 'N/A' ? ` ${v.id.trim()}` : ''}`);
+        .filter((visitor) => visitor.name && visitor.name.trim())
+        .map((visitor) => `${visitor.name.trim()}${visitor.age ? ` (${visitor.age.trim()})` : ''}${visitor.id && visitor.id !== 'N/A' ? ` ${visitor.id.trim()}` : ''}`);
       if (compList.length > 0) params.set('companions', compList.join(', '));
       if (manualPax) {
         const paxNum = parseInt(manualPax, 10);
@@ -2731,31 +3770,31 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       }
       params.set('doc', currentDocType === 'auth' ? 'auth' : 'receipt');
 
-      const qs = params.toString();
-      return qs ? `${target}?${qs}` : target;
+      const queryStr = params.toString();
+      return queryStr ? `${target}?${queryStr}` : target;
     }
 
     function buildGoogleCalendarUrl() {
-      const val = (id) => {
-        const el = document.getElementById(id);
+      const readField = (fieldId) => {
+        const el = document.getElementById(fieldId);
         return el ? String(el.value || '').trim() : '';
       };
-      const guest = val('inputGuest') || 'Guest';
-      const contact = val('inputContact');
-      const checkin = val('inputCheckin');
-      const checkout = val('inputCheckout');
-      const vehEnteringOpt = val('selectVehicleEntering') || 'auto';
-      const vehicle = val('inputVehicleModel');
-      const plate = val('inputVehiclePlate');
-      const amount = Math.max(0, parseInt(val('inputAmount') || '0', 10) || 0);
-      const dp = Math.max(0, parseInt(val('inputDp') || '0', 10) || 0);
+      const guest = readField('inputGuest') || 'Guest';
+      const contact = readField('inputContact');
+      const checkin = readField('inputCheckin');
+      const checkout = readField('inputCheckout');
+      const vehEnteringOpt = readField('selectVehicleEntering') || 'auto';
+      const vehicle = readField('inputVehicleModel');
+      const plate = readField('inputVehiclePlate');
+      const amount = Math.max(0, parseInt(readField('inputAmount') || '0', 10) || 0);
+      const dp = Math.max(0, parseInt(readField('inputDp') || '0', 10) || 0);
       const balance = Math.max(0, amount - dp);
 
-      const namedVisitors = visitors.filter((v) => v.name && v.name.trim());
+      const namedVisitors = visitors.filter((visitor) => visitor.name && visitor.name.trim());
       let guestSummary = namedVisitors.length > 0
-        ? namedVisitors.map((v) => `${v.name.trim()}${v.age ? ` (${v.age.trim()})` : ''}`).join('; ')
+        ? namedVisitors.map((visitor) => `${visitor.name.trim()}${visitor.age ? ` (${visitor.age.trim()})` : ''}`).join('; ')
         : guest;
-      if (namedVisitors.length > 0 && !namedVisitors.some((v) => v.name.trim().toLowerCase() === guest.toLowerCase())) {
+      if (namedVisitors.length > 0 && !namedVisitors.some((visitor) => visitor.name.trim().toLowerCase() === guest.toLowerCase())) {
         guestSummary = `${guest}; ${guestSummary}`;
       }
 
@@ -2789,9 +3828,9 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       });
 
       if (checkin && checkout) {
-        const dIn = checkin.replace(/-/g, '');
-        const dOut = checkout.replace(/-/g, '');
-        params.set('dates', `${dIn}T140000/${dOut}T110000`);
+        const checkinCompact = checkin.replace(/-/g, '');
+        const checkoutCompact = checkout.replace(/-/g, '');
+        params.set('dates', `${checkinCompact}T140000/${checkoutCompact}T110000`);
       }
 
       return `https://calendar.google.com/calendar/render?${params.toString()}`;
@@ -2809,18 +3848,338 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       showToast('Opening Google Calendar event draft');
     }
 
+    function loadBookingIntoForm(bookingRecord, showNotification = true) {
+      if (!bookingRecord || typeof bookingRecord !== 'object') return;
+      editingBookingId = bookingRecord.id || null;
+      const guestName = String(bookingRecord.who || '').trim();
+      const checkinStr = normalizeDate(String(bookingRecord.when || '').trim());
+      const checkoutStr = normalizeDate(String(bookingRecord.untilWhen || '').trim());
+      const platformStr = String(bookingRecord.where || 'Facebook').trim();
+      const statusStr = String(bookingRecord.status || 'confirmed').toLowerCase() === 'pending' ? 'pending' : 'confirmed';
+      const amountNum = typeof bookingRecord.amount === 'number' ? bookingRecord.amount : parseInt(bookingRecord.amount || '0', 10);
+      const dpNum = typeof bookingRecord.dp === 'number' ? bookingRecord.dp : parseInt(bookingRecord.dp || '0', 10) || 0;
+      const notesStr = String(bookingRecord.notes || '');
+
+      document.getElementById('inputGuest').value = guestName;
+      if (checkinStr) {
+        document.getElementById('inputCheckin').value = checkinStr;
+        setCheckoutMin(checkinStr);
+      }
+      if (checkoutStr) {
+        document.getElementById('inputCheckout').value = checkoutStr;
+      }
+      const presetEl = document.getElementById('selectDatePreset');
+      if (presetEl) presetEl.value = 'custom';
+
+      const platformEl = document.getElementById('selectBookingPlatform');
+      if (platformEl && platformStr) {
+        platformEl.value = platformStr;
+      }
+      setBookingStatus(statusStr);
+
+      // Extract Contact / Pax / Guests from notes if present
+      const contactNoteMatch = notesStr.match(/Contact:\s*([^·\n]+)/i);
+      if (document.getElementById('inputContact')) {
+        document.getElementById('inputContact').value = contactNoteMatch ? contactNoteMatch[1].trim() : '';
+      }
+      const paxNoteMatch = notesStr.match(/(\d+)\s*Pax/i);
+      if (paxNoteMatch) {
+        manualPax = `${paxNoteMatch[1]} Pax`;
+        const paxEl = document.getElementById('inputPax');
+        if (paxEl) paxEl.value = manualPax;
+      } else {
+        manualPax = null;
+      }
+      const guestsNoteMatch = notesStr.match(/Guests:\s*([^·\n]+)/i);
+      if (guestsNoteMatch) {
+        const parsedNames = splitNames(guestsNoteMatch[1]).map((nameText) => parseSingleVisitorString(nameText));
+        visitors = parsedNames.length > 0 ? parsedNames.slice(0, 7) : [{ name: guestName, age: '', id: 'N/A' }];
+      } else if (guestName) {
+        visitors = [{ name: guestName, age: '', id: 'N/A' }];
+      }
+
+      document.getElementById('inputDp').value = dpNum;
+      if (!isNaN(amountNum) && amountNum > 0) {
+        document.getElementById('inputAmount').value = amountNum;
+      } else if (checkinStr && checkoutStr) {
+        document.getElementById('inputAmount').value = calculateStay(checkinStr, checkoutStr, dpNum).totalAmount;
+      }
+
+      const pickerLabel = document.getElementById('bookingPickerLabel');
+      if (pickerLabel && guestName) {
+        pickerLabel.textContent = `${guestName} · ${formatShortDateRange(checkinStr, checkoutStr)}`;
+        pickerLabel.classList.remove('is-placeholder');
+      }
+
+      renderVisitorRows();
+      updateEditingBookingUi();
+      renderBookingPickerOptions();
+      syncCustomSelectDisplays();
+      updateFinancialBanner();
+      updatePreviews();
+      scheduleDraftSave();
+
+      if (showNotification && guestName) {
+        showToast(`Loaded ${guestName}`);
+      }
+    }
+
+    async function fetchExistingBookings(notify = false) {
+      if (typeof fetch !== 'function') return;
+      try {
+        const response = await fetch('/api/bookings', { credentials: 'include' });
+        if (!response.ok) return;
+        const payload = await response.json();
+        const bookingsList = Array.isArray(payload) ? payload : (Array.isArray(payload.bookings) ? payload.bookings : []);
+        cachedPlannerBookings = bookingsList;
+        renderBookingPickerOptions();
+        if (notify) {
+          showToast(`Loaded ${bookingsList.length} reservation${bookingsList.length === 1 ? '' : 's'}`);
+        }
+      } catch {
+        // Silently keep cached list if offline
+      }
+    }
+
+    function renderBookingPickerOptions() {
+      const popover = document.getElementById('bookingPickerPopover');
+      if (!popover) return;
+
+      if (!cachedPlannerBookings || cachedPlannerBookings.length === 0) {
+        const emptyDiv = document.createElement('div');
+        emptyDiv.className = 'unit-dropdown-empty';
+        emptyDiv.textContent = 'No reservations found in Unit 4-224';
+        popover.replaceChildren(emptyDiv);
+        return;
+      }
+
+      const todayIso = formatUtcIsoDate(new Date());
+      const upcoming = [];
+      const past = [];
+
+      for (const booking of cachedPlannerBookings) {
+        if ((booking.untilWhen || booking.when || '') >= todayIso) {
+          upcoming.push(booking);
+        } else {
+          past.push(booking);
+        }
+      }
+
+      upcoming.sort((first, second) => String(first.when || '').localeCompare(String(second.when || '')));
+      past.sort((first, second) => String(second.when || '').localeCompare(String(first.when || '')));
+
+      const fragmentNodes = [];
+
+      const appendGroup = (groupTitle, items) => {
+        if (items.length === 0) return;
+        const heading = document.createElement('div');
+        heading.className = 'unit-dropdown-group-label';
+        heading.textContent = groupTitle;
+        fragmentNodes.push(heading);
+
+        for (const booking of items) {
+          const isSelected = editingBookingId && booking.id === editingBookingId;
+          const optionBtn = document.createElement('button');
+          optionBtn.type = 'button';
+          optionBtn.className = `unit-dropdown-option${isSelected ? ' active' : ''}`;
+          if (typeof optionBtn.setAttribute === 'function') {
+            optionBtn.setAttribute('role', 'option');
+            optionBtn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+          }
+
+          const mainCol = document.createElement('span');
+          mainCol.className = 'unit-dropdown-option-main';
+
+          const titleRow = document.createElement('span');
+          titleRow.className = 'unit-dropdown-option-title';
+
+          const statusDot = document.createElement('span');
+          statusDot.className = `status-dot ${booking.status === 'pending' ? 'pending' : 'confirmed'}`;
+          titleRow.appendChild(statusDot);
+
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = booking.who || 'Unnamed Guest';
+          titleRow.appendChild(nameSpan);
+
+          const subRow = document.createElement('span');
+          subRow.className = 'unit-dropdown-option-sub';
+          const dateText = formatShortDateRange(booking.when, booking.untilWhen);
+          const totalNum = booking.amount || 0;
+          const dpNum = booking.dp || 0;
+          const balNum = Math.max(0, totalNum - dpNum);
+          subRow.textContent = `${dateText} · ${booking.where || 'Direct'}${totalNum > 0 ? ` · Bal ₱${balNum.toLocaleString()}` : ''}`;
+
+          mainCol.appendChild(titleRow);
+          mainCol.appendChild(subRow);
+          optionBtn.appendChild(mainCol);
+
+          if (isSelected) {
+            const checkSpan = document.createElement('span');
+            checkSpan.textContent = '✓';
+            checkSpan.style.fontWeight = '700';
+            optionBtn.appendChild(checkSpan);
+          }
+
+          optionBtn.addEventListener('click', () => {
+            closeAllUnitDropdowns();
+            loadBookingIntoForm(booking, true);
+          });
+
+          fragmentNodes.push(optionBtn);
+        }
+      };
+
+      appendGroup('Upcoming', upcoming);
+      appendGroup('Past', past.slice(0, 15));
+
+      popover.replaceChildren(...fragmentNodes);
+    }
+
+    function toggleBookingPicker() {
+      const popover = document.getElementById('bookingPickerPopover');
+      const trigger = document.getElementById('bookingPickerTrigger');
+      if (!popover || !trigger) return;
+      const willOpen = !popover.classList.contains('open');
+      closeAllUnitDropdowns();
+      if (willOpen) {
+        popover.classList.add('open');
+        if (typeof trigger.setAttribute === 'function') trigger.setAttribute('aria-expanded', 'true');
+        if (cachedPlannerBookings.length === 0) {
+          fetchExistingBookings(false);
+        }
+      }
+    }
+
+    function closeAllUnitDropdowns() {
+      if (typeof document.querySelectorAll !== 'function') return;
+      for (const openPopover of document.querySelectorAll('.unit-dropdown-popover.open')) {
+        openPopover.classList.remove('open');
+      }
+      for (const expandedTrigger of document.querySelectorAll('.unit-dropdown-trigger[aria-expanded="true"]')) {
+        expandedTrigger.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    // Upgrade standard form <select data-unit-select="true"> elements to match Unit 4-224's dropdown UI
+    const upgradedSelectSyncers = [];
+
+    function syncCustomSelectDisplays() {
+      for (const syncFn of upgradedSelectSyncers) {
+        syncFn();
+      }
+    }
+
+    function upgradeUnitFormSelects() {
+      if (typeof document.querySelectorAll !== 'function') return;
+      const selectElements = document.querySelectorAll('select[data-unit-select="true"]');
+      for (const selectEl of selectElements) {
+        if (!selectEl.parentNode || selectEl.dataset.upgraded === '1') continue;
+        selectEl.dataset.upgraded = '1';
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'unit-dropdown';
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'unit-dropdown-trigger';
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+
+        const leftSpan = document.createElement('span');
+        leftSpan.className = 'unit-dropdown-left';
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'unit-dropdown-label';
+        leftSpan.appendChild(labelSpan);
+
+        const chevronSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        chevronSvg.setAttribute('class', 'unit-dropdown-chevron');
+        chevronSvg.setAttribute('aria-hidden', 'true');
+        const chevronUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        chevronUse.setAttribute('href', '#i-chevron');
+        chevronSvg.appendChild(chevronUse);
+
+        trigger.appendChild(leftSpan);
+        trigger.appendChild(chevronSvg);
+
+        const popover = document.createElement('div');
+        popover.className = 'unit-dropdown-popover';
+        popover.setAttribute('role', 'listbox');
+
+        const syncSelectUi = () => {
+          const selectedOpt = selectEl.options[selectEl.selectedIndex] || selectEl.options[0];
+          labelSpan.textContent = selectedOpt ? selectedOpt.textContent : '';
+
+          const optionNodes = [];
+          for (let i = 0; i < selectEl.options.length; i++) {
+            const opt = selectEl.options[i];
+            const isSelected = opt.value === selectEl.value;
+            const optBtn = document.createElement('button');
+            optBtn.type = 'button';
+            optBtn.className = `unit-dropdown-option${isSelected ? ' active' : ''}`;
+            optBtn.setAttribute('role', 'option');
+            optBtn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+
+            const optText = document.createElement('span');
+            optText.textContent = opt.textContent;
+            optBtn.appendChild(optText);
+
+            if (isSelected) {
+              const checkMark = document.createElement('span');
+              checkMark.textContent = '✓';
+              checkMark.style.fontWeight = '700';
+              optBtn.appendChild(checkMark);
+            }
+
+            optBtn.addEventListener('click', () => {
+              selectEl.value = opt.value;
+              closeAllUnitDropdowns();
+              syncSelectUi();
+              if (typeof selectEl.onchange === 'function') {
+                selectEl.onchange({ target: selectEl });
+              } else {
+                selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+            });
+
+            optionNodes.push(optBtn);
+          }
+          popover.replaceChildren(...optionNodes);
+        };
+
+        trigger.addEventListener('click', () => {
+          const willOpen = !popover.classList.contains('open');
+          closeAllUnitDropdowns();
+          if (willOpen) {
+            syncSelectUi();
+            popover.classList.add('open');
+            trigger.setAttribute('aria-expanded', 'true');
+          }
+        });
+
+        selectEl.parentNode.insertBefore(wrapper, selectEl);
+        wrapper.appendChild(trigger);
+        wrapper.appendChild(popover);
+        wrapper.appendChild(selectEl);
+        selectEl.classList.add('unit-native-select-hidden');
+        selectEl.tabIndex = -1;
+
+        syncSelectUi();
+        upgradedSelectSyncers.push(syncSelectUi);
+      }
+    }
+
     async function saveToPlanner() {
-      const val = (id) => {
-        const el = document.getElementById(id);
+      const readField = (fieldId) => {
+        const el = document.getElementById(fieldId);
         return el ? String(el.value || '').trim() : '';
       };
-      const guest = val('inputGuest');
-      const contact = val('inputContact');
-      const checkin = val('inputCheckin');
-      const checkout = val('inputCheckout');
-      const where = val('selectBookingPlatform') || 'Facebook';
-      const amount = Math.max(0, parseInt(val('inputAmount') || '0', 10) || 0);
-      const dp = Math.max(0, parseInt(val('inputDp') || '0', 10) || 0);
+      const guest = readField('inputGuest');
+      const contact = readField('inputContact');
+      const checkin = readField('inputCheckin');
+      const checkout = readField('inputCheckout');
+      const where = readField('selectBookingPlatform') || 'Facebook';
+      const amount = Math.max(0, parseInt(readField('inputAmount') || '0', 10) || 0);
+      const dp = Math.max(0, parseInt(readField('inputDp') || '0', 10) || 0);
 
       if (!guest || guest.toLowerCase() === 'n/a') {
         showToast('Enter Primary Guest Name first', 'error');
@@ -2831,20 +4190,27 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         return;
       }
 
-      const namedVisitors = visitors.filter((v) => v.name && v.name.trim());
+      const namedVisitors = visitors.filter((visitor) => visitor.name && visitor.name.trim());
       const noteParts = [
         `${getEffectivePax()}`,
         contact ? `Contact: ${contact}` : null,
-        namedVisitors.length > 0 ? `Guests: ${namedVisitors.map((v) => v.name.trim()).join(', ')}` : null,
+        namedVisitors.length > 0 ? `Guests: ${namedVisitors.map((visitor) => visitor.name.trim()).join(', ')}` : null,
       ].filter(Boolean);
 
       const saveBtns = ['btnSavePlanner', 'mobileSavePlannerBtn']
-        .map((id) => document.getElementById(id))
+        .map((btnId) => document.getElementById(btnId))
         .filter(Boolean);
       saveBtns.forEach((btn) => { btn.disabled = true; });
+
+      const isUpdating = Boolean(editingBookingId);
+      const endpoint = isUpdating
+        ? `/api/bookings/${encodeURIComponent(editingBookingId)}`
+        : '/api/bookings';
+      const method = isUpdating ? 'PATCH' : 'POST';
+
       try {
-        const res = await fetch('/api/bookings', {
-          method: 'POST',
+        const response = await fetch(endpoint, {
+          method,
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2852,24 +4218,40 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
             where,
             when: checkin,
             untilWhen: checkout,
-            status: 'confirmed',
+            status: currentBookingStatus || 'confirmed',
             amount,
             dp,
             notes: noteParts.join(' · '),
           }),
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
+        const responsePayload = await response.json().catch(() => ({}));
+        if (!response.ok) {
           showToast(
-            data.message || data.error || (res.status === 401 ? 'Session expired — please log in again' : 'Could not save to planner'),
+            responsePayload.message || responsePayload.error || (response.status === 401 ? 'Session expired — please log in again' : 'Could not save to planner'),
             'error'
           );
           return;
         }
-        showToast(`Saved ${guest} to Unit 4-224 Calendar!`, 'success');
-        if (typeof window !== 'undefined' && window.parent && window.parent !== window && typeof location !== 'undefined') {
-          window.parent.postMessage({ type: 'ck-booking-created', booking: data.booking || null }, location.origin);
+        if (responsePayload.booking && responsePayload.booking.id) {
+          editingBookingId = responsePayload.booking.id;
+          updateEditingBookingUi();
         }
+        showToast(
+          isUpdating
+            ? `Updated ${guest} in Unit 4-224 Calendar!`
+            : `Saved ${guest} to Unit 4-224 Calendar!`,
+          'success'
+        );
+        if (typeof window !== 'undefined' && window.parent && window.parent !== window && typeof location !== 'undefined') {
+          window.parent.postMessage(
+            {
+              type: isUpdating ? 'ck-booking-updated' : 'ck-booking-created',
+              booking: responsePayload.booking || null
+            },
+            location.origin
+          );
+        }
+        fetchExistingBookings(false);
       } catch {
         showToast('Planner API unreachable', 'error');
       } finally {
@@ -2884,9 +4266,10 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       if (!raw) return false;
 
       const params = new URLSearchParams(raw);
-      const keys = ['guest', 'contact', 'checkin', 'checkout', 'amount', 'dp', 'vehicle', 'plate', 'companions', 'pax', 'doc'];
-      if (!keys.some((k) => params.has(k))) return false;
+      const keys = ['bookingId', 'guest', 'contact', 'checkin', 'checkout', 'amount', 'dp', 'vehicle', 'plate', 'companions', 'pax', 'doc', 'platform', 'status', 'notes'];
+      if (!keys.some((paramKey) => params.has(paramKey))) return false;
 
+      const bookingIdParam = (params.get('bookingId') || '').trim();
       const guest = (params.get('guest') || '').trim();
       const contact = (params.get('contact') || '').trim();
       const checkin = normalizeDate((params.get('checkin') || '').trim());
@@ -2897,7 +4280,17 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       const plate = (params.get('plate') || '').trim();
       const companions = (params.get('companions') || '').trim();
       const paxParam = (params.get('pax') || '').trim();
+      const platformParam = (params.get('platform') || '').trim();
+      const statusParam = (params.get('status') || '').trim().toLowerCase();
       const doc = (params.get('doc') || '').trim().toLowerCase();
+
+      editingBookingId = bookingIdParam || null;
+      if (statusParam === 'pending' || statusParam === 'confirmed') {
+        setBookingStatus(statusParam);
+      }
+      if (platformParam && document.getElementById('selectBookingPlatform')) {
+        document.getElementById('selectBookingPlatform').value = platformParam;
+      }
 
       if (guest) document.getElementById('inputGuest').value = guest;
       if (document.getElementById('inputContact')) document.getElementById('inputContact').value = contact;
@@ -2922,8 +4315,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       }
 
       if (companions) {
-        const parsedCompanions = splitNames(companions).map((sub) => parseSingleVisitorString(sub));
-        if (guest && !parsedCompanions.some((v) => v.name.toLowerCase() === guest.toLowerCase())) {
+        const parsedCompanions = splitNames(companions).map((subName) => parseSingleVisitorString(subName));
+        if (guest && !parsedCompanions.some((visitor) => visitor.name.toLowerCase() === guest.toLowerCase())) {
           parsedCompanions.unshift({ name: guest, age: '', id: 'N/A' });
         }
         visitors = parsedCompanions.slice(0, 7);
@@ -2941,6 +4334,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       }
 
       renderVisitorRows();
+      updateEditingBookingUi();
+      syncCustomSelectDisplays();
       if (doc === 'auth') {
         setDocType('auth');
       } else if (doc === 'receipt') {
@@ -2951,14 +4346,47 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       return true;
     }
 
+    // 20.1 Theme Sync from Unit 4-224 Parent Window
+    function applySyncedUnitTheme(themePayload) {
+      if (!themePayload || typeof themePayload !== 'object') return;
+      if (typeof document === 'undefined' || !document.documentElement || !document.documentElement.style) return;
+      const rootStyle = document.documentElement.style;
+
+      if (themePayload.pageBg) rootStyle.setProperty('--bg-main', themePayload.pageBg);
+      if (themePayload.cardBg) rootStyle.setProperty('--bg-card', themePayload.cardBg);
+      if (themePayload.surfaceMuted) rootStyle.setProperty('--bg-card-hover', themePayload.surfaceMuted);
+      if (themePayload.cellVacant || themePayload.pageBg) {
+        rootStyle.setProperty('--bg-input', themePayload.cellVacant || themePayload.pageBg);
+      }
+      if (themePayload.cardBorder) rootStyle.setProperty('--border-color', themePayload.cardBorder);
+      if (themePayload.accent) {
+        rootStyle.setProperty('--border-focus', themePayload.accent);
+        rootStyle.setProperty('--accent-primary', themePayload.accent);
+        rootStyle.setProperty('--accent-primary-hover', themePayload.accent);
+        rootStyle.setProperty('accent-color', themePayload.accent);
+      }
+      if (themePayload.accentSoft) rootStyle.setProperty('--accent-soft', themePayload.accentSoft);
+      if (themePayload.accentText) rootStyle.setProperty('--accent-text', themePayload.accentText);
+      if (themePayload.pageFg) rootStyle.setProperty('--text-main', themePayload.pageFg);
+      if (themePayload.mutedFg) rootStyle.setProperty('--text-muted', themePayload.mutedFg);
+
+      if (document.body && document.body.classList) {
+        if (themePayload.isLight) {
+          document.body.classList.add('theme-light');
+        } else {
+          document.body.classList.remove('theme-light');
+        }
+      }
+    }
+
     // 21. Service Worker cleanup (never cache admin-only templates)
     if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.getRegistrations().then((regs) => {
-          regs.forEach((r) => {
-            if (r.scope && r.scope.includes('/generator')) r.unregister();
+        navigator.serviceWorker.getRegistrations().then((registrations) => {
+          registrations.forEach((registration) => {
+            if (registration.scope && registration.scope.includes('/generator')) registration.unregister();
           });
-        }).catch(() => { });
+        }).catch(() => {});
       });
     }
 
@@ -2968,24 +4396,59 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         document.body.classList.add('embedded-mode');
       }
       if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
-        const outside = (e, dialog) => {
-          const r = dialog.getBoundingClientRect();
-          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        const isOutside = (pointerEvent, dialogEl) => {
+          const rect = dialogEl.getBoundingClientRect();
+          return pointerEvent.clientX < rect.left || pointerEvent.clientX > rect.right || pointerEvent.clientY < rect.top || pointerEvent.clientY > rect.bottom;
         };
-        for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+        for (const dialogEl of document.querySelectorAll('dialog[closedby="any"]')) {
           let pressedOutside = false;
-          dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
-          dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+          dialogEl.addEventListener('pointerdown', (pointerEvent) => { pressedOutside = isOutside(pointerEvent, dialogEl); });
+          dialogEl.addEventListener('pointerup', (pointerEvent) => { if (pressedOutside && isOutside(pointerEvent, dialogEl)) dialogEl.close(); });
         }
       }
+
+      if (typeof document.addEventListener === 'function') {
+        document.addEventListener('click', (clickEvent) => {
+          if (!clickEvent.target || typeof clickEvent.target.closest !== 'function') return;
+          if (!clickEvent.target.closest('.unit-dropdown')) {
+            closeAllUnitDropdowns();
+          }
+        });
+        document.addEventListener('keydown', (keyEvent) => {
+          if (keyEvent.key === 'Escape') closeAllUnitDropdowns();
+        });
+      }
+
+      window.addEventListener('message', (messageEvent) => {
+        if (typeof location !== 'undefined' && messageEvent.origin !== location.origin) return;
+        if (!messageEvent.data || typeof messageEvent.data !== 'object') return;
+        if (messageEvent.data.type === 'ck-theme-sync') {
+          applySyncedUnitTheme(messageEvent.data.theme);
+        } else if (messageEvent.data.type === 'ck-load-booking' && messageEvent.data.booking) {
+          loadBookingIntoForm(messageEvent.data.booking, true);
+        }
+      });
+
+      upgradeUnitFormSelects();
+      loadSavedRates();
       preloadAssets();
       renderVisitorRows();
       applyDatePreset('today_1n', true);
-      applyQueryParams();
+
+      const appliedFromQuery = applyQueryParams();
+      if (!appliedFromQuery) {
+        restoreDraftIfPresent();
+      }
       if (typeof location !== 'undefined' && location.hash === '#auth') {
         setDocType('auth');
       }
+      updateEditingBookingUi();
       updatePreviewStatus();
+      fetchExistingBookings(false);
+
+      if (typeof window !== 'undefined' && window.parent && window.parent !== window && typeof location !== 'undefined') {
+        window.parent.postMessage({ type: 'ck-generator-ready' }, location.origin);
+      }
     });
   </script>
 </body>

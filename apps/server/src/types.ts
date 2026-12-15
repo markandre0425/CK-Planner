@@ -31,6 +31,8 @@ export interface UnitPreferences {
   font: string;
   artMode: UnitArtMode;
   exportPromoText: string;
+  weekdayRate: number;
+  weekendRate: number;
   updatedAt?: string;
 }
 
@@ -39,6 +41,8 @@ export interface UpdateUnitPreferencesInput {
   font?: string;
   artMode?: UnitArtMode;
   exportPromoText?: string;
+  weekdayRate?: number;
+  weekendRate?: number;
 }
 
 export interface IcalFeed {

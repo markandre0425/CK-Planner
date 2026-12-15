@@ -446,3 +446,100 @@ test('saveToPlanner shows error/success toasts, notifies parent iframe, and togg
   assert.equal(posted[0].msg.level, 'success');
   assert.equal(posted[0].targetOrigin, 'https://ck-planner-taupe.vercel.app');
 });
+
+test('calculateStay computes dynamic PH movable holidays past 2027 and uses editable rates', () => {
+  const { sandbox, getEl } = loadAppContext();
+  // 2028 Maundy Thursday (Thu Apr 13, 2028) -> holiday rate 1800
+  assert.equal(sandbox.calculateStay('2028-04-13', '2028-04-14', 0).totalAmount, 1800);
+  // 2028 National Heroes Day (Mon Aug 28, 2028) -> holiday rate 1800
+  assert.equal(sandbox.calculateStay('2028-08-28', '2028-08-29', 0).totalAmount, 1800);
+  // Regular weekday Tue Apr 11, 2028 -> weekday rate 1500
+  assert.equal(sandbox.calculateStay('2028-04-11', '2028-04-12', 0).totalAmount, 1500);
+
+  // Custom editable rates
+  getEl('inputWeekdayRate').value = '1700';
+  getEl('inputWeekendRate').value = '2100';
+  sandbox.onDefaultRatesChange();
+  assert.equal(sandbox.calculateStay('2028-04-11', '2028-04-12', 0).totalAmount, 1700);
+  assert.equal(sandbox.calculateStay('2028-04-13', '2028-04-14', 0).totalAmount, 2100);
+});
+
+test('parseChatText handles natural Messenger/Viber date formats', () => {
+  const { sandbox, getEl } = loadAppContext({ fakeNowIso: '2026-04-01T10:00:00+08:00' });
+
+  getEl('chatInput').value = 'Guest: Ana Reyes\nDates: May 10-12, 2026';
+  sandbox.parseChatText();
+  assert.equal(getEl('inputCheckin').value, '2026-05-10');
+  assert.equal(getEl('inputCheckout').value, '2026-05-12');
+
+  getEl('chatInput').value = 'Guest: Mark Cruz\nDates: Dec 24 - Dec 26';
+  sandbox.parseChatText();
+  assert.equal(getEl('inputCheckin').value, '2026-12-24');
+  assert.equal(getEl('inputCheckout').value, '2026-12-26');
+
+  getEl('chatInput').value = 'Guest: Bea Lim\nDates: 04/13 - 04/15/2028';
+  sandbox.parseChatText();
+  assert.equal(getEl('inputCheckin').value, '2028-04-13');
+  assert.equal(getEl('inputCheckout').value, '2028-04-15');
+});
+
+test('loadBookingIntoForm switches saveToPlanner to PATCH and respects Pending DP status', async () => {
+  const requests = [];
+  const posted = [];
+  const { sandbox, getEl } = loadAppContext({
+    origin: 'https://ck-planner-taupe.vercel.app',
+    parentPostMessage: (msg, targetOrigin) => posted.push({ msg, targetOrigin }),
+    fetchImpl: async (url, options) => {
+      requests.push({ url, method: options?.method, body: options?.body ? JSON.parse(options.body) : null });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ booking: { id: 'bk-99', who: 'Maria Santos' } })
+      };
+    }
+  });
+
+  sandbox.loadBookingIntoForm({
+    id: 'bk-99',
+    who: 'Maria Santos',
+    where: 'Airbnb',
+    when: '2026-07-10',
+    untilWhen: '2026-07-12',
+    status: 'pending',
+    amount: 3600,
+    dp: 1000,
+    notes: '2 Pax · Contact: 09171234567'
+  }, false);
+
+  await sandbox.saveToPlanner();
+  assert.equal(requests[0].url, '/api/bookings/bk-99');
+  assert.equal(requests[0].method, 'PATCH');
+  assert.equal(requests[0].body.status, 'pending');
+  assert.equal(requests[0].body.where, 'Airbnb');
+  assert.ok(posted.some((entry) => entry.msg.type === 'ck-booking-updated'));
+
+  sandbox.detachEditingBooking();
+  requests.length = 0;
+  await sandbox.saveToPlanner();
+  assert.equal(requests[0].url, '/api/bookings');
+  assert.equal(requests[0].method, 'POST');
+});
+
+test('renderAuth uses per-row Y coordinates for Section 2 and aligned X=600 for vehicle model', () => {
+  const { sandbox, getEl } = loadAppContext();
+  getEl('inputGuest').value = 'Lead Guest';
+  getEl('inputVehicleModel').value = 'Toyota Innova';
+  getEl('inputVehiclePlate').value = 'XYZ 9876';
+  sandbox.onVisitorChange(0, 'name', 'Guest One');
+  sandbox.onVisitorChange(1, 'name', 'Guest Two');
+  sandbox.addVisitorRow();
+  sandbox.onVisitorChange(2, 'name', 'Guest Three');
+  sandbox.renderAuth();
+
+  const drawn = getEl('authCanvas')._drawn;
+  assert.ok(drawn.some((item) => item.t === 'Guest One' && item.y === 946));
+  assert.ok(drawn.some((item) => item.t === 'Guest Two' && item.y === 1012));
+  assert.ok(drawn.some((item) => item.t === 'Guest Three' && item.y === 1081));
+  assert.ok(drawn.some((item) => item.t === 'Toyota Innova' && item.x === 600 && item.y === 1515));
+});
+

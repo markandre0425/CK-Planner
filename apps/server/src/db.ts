@@ -32,6 +32,8 @@ type UnitPreferencesDoc = {
   font?: string;
   artMode?: UnitArtMode;
   exportPromoText?: string;
+  weekdayRate?: number;
+  weekendRate?: number;
   updatedAt: string;
 };
 type UnitIcalConfigDoc = {
@@ -427,24 +429,33 @@ export async function saveTaxiSettings(
 }
 
 export async function getUnitPreferences(): Promise<UnitPreferences> {
-  const col = await getUnitPreferencesCollection();
-  const doc = await col.findOne({ _id: 'default' });
-  const artMode: UnitArtMode = doc?.artMode === 'full' ? 'full' : 'watermark';
+  const prefsCollection = await getUnitPreferencesCollection();
+  const prefDoc = await prefsCollection.findOne({ _id: 'default' });
+  const artMode: UnitArtMode = prefDoc?.artMode === 'full' ? 'full' : 'watermark';
   return {
-    theme: typeof doc?.theme === 'string' && doc.theme.trim() ? doc.theme : 'obsidian',
-    font: typeof doc?.font === 'string' && doc.font.trim() ? doc.font : 'theme-default',
+    theme: typeof prefDoc?.theme === 'string' && prefDoc.theme.trim() ? prefDoc.theme : 'obsidian',
+    font: typeof prefDoc?.font === 'string' && prefDoc.font.trim() ? prefDoc.font : 'theme-default',
     artMode,
-    exportPromoText: typeof doc?.exportPromoText === 'string' ? doc.exportPromoText : '',
-    updatedAt: doc?.updatedAt,
+    exportPromoText: typeof prefDoc?.exportPromoText === 'string' ? prefDoc.exportPromoText : '',
+    weekdayRate: validNonNegOrFallback(prefDoc?.weekdayRate, 1500),
+    weekendRate: validNonNegOrFallback(prefDoc?.weekendRate, 1800),
+    updatedAt: prefDoc?.updatedAt,
   };
 }
 
 export async function saveUnitPreferences(
-  prefs: { theme: string; font: string; artMode: UnitArtMode; exportPromoText: string },
+  prefs: {
+    theme: string;
+    font: string;
+    artMode: UnitArtMode;
+    exportPromoText: string;
+    weekdayRate: number;
+    weekendRate: number;
+  },
   updatedAt: string
 ): Promise<UnitPreferences> {
-  const col = await getUnitPreferencesCollection();
-  await col.updateOne(
+  const prefsCollection = await getUnitPreferencesCollection();
+  await prefsCollection.updateOne(
     { _id: 'default' },
     { $set: { ...prefs, updatedAt } },
     { upsert: true }

@@ -56641,20 +56641,22 @@ async function saveTaxiSettings(settings, updatedAt) {
   return { defaultBoundary, defaultCashbond, updatedAt };
 }
 async function getUnitPreferences() {
-  const col = await getUnitPreferencesCollection();
-  const doc = await col.findOne({ _id: "default" });
-  const artMode = doc?.artMode === "full" ? "full" : "watermark";
+  const prefsCollection = await getUnitPreferencesCollection();
+  const prefDoc = await prefsCollection.findOne({ _id: "default" });
+  const artMode = prefDoc?.artMode === "full" ? "full" : "watermark";
   return {
-    theme: typeof doc?.theme === "string" && doc.theme.trim() ? doc.theme : "obsidian",
-    font: typeof doc?.font === "string" && doc.font.trim() ? doc.font : "theme-default",
+    theme: typeof prefDoc?.theme === "string" && prefDoc.theme.trim() ? prefDoc.theme : "obsidian",
+    font: typeof prefDoc?.font === "string" && prefDoc.font.trim() ? prefDoc.font : "theme-default",
     artMode,
-    exportPromoText: typeof doc?.exportPromoText === "string" ? doc.exportPromoText : "",
-    updatedAt: doc?.updatedAt
+    exportPromoText: typeof prefDoc?.exportPromoText === "string" ? prefDoc.exportPromoText : "",
+    weekdayRate: validNonNegOrFallback(prefDoc?.weekdayRate, 1500),
+    weekendRate: validNonNegOrFallback(prefDoc?.weekendRate, 1800),
+    updatedAt: prefDoc?.updatedAt
   };
 }
 async function saveUnitPreferences(prefs, updatedAt) {
-  const col = await getUnitPreferencesCollection();
-  await col.updateOne(
+  const prefsCollection = await getUnitPreferencesCollection();
+  await prefsCollection.updateOne(
     { _id: "default" },
     { $set: { ...prefs, updatedAt } },
     { upsert: true }
@@ -57302,8 +57304,26 @@ router.patch("/unit/preferences", async (req, res, next) => {
       }
       exportPromoText = body.exportPromoText.trim();
     }
+    let weekdayRate = current.weekdayRate;
+    if (body.weekdayRate !== void 0) {
+      const parsedWeekday = Number(body.weekdayRate);
+      if (!Number.isFinite(parsedWeekday) || parsedWeekday < 0) {
+        res.status(400).json({ error: "Weekday rate must be 0 or greater." });
+        return;
+      }
+      weekdayRate = Math.round(parsedWeekday);
+    }
+    let weekendRate = current.weekendRate;
+    if (body.weekendRate !== void 0) {
+      const parsedWeekend = Number(body.weekendRate);
+      if (!Number.isFinite(parsedWeekend) || parsedWeekend < 0) {
+        res.status(400).json({ error: "Weekend / holiday rate must be 0 or greater." });
+        return;
+      }
+      weekendRate = Math.round(parsedWeekend);
+    }
     const preferences = await saveUnitPreferences(
-      { theme, font, artMode, exportPromoText },
+      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate },
       (/* @__PURE__ */ new Date()).toISOString()
     );
     res.json({ success: true, preferences });

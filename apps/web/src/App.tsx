@@ -59,8 +59,12 @@ export function App() {
   const [editingBooking, setEditingBooking] = useState<BookingRecord | null>(null);
   const [isIcalModalOpen, setIsIcalModalOpen] = useState(false);
   const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table' | 'generator'>('timeline');
+  const [hasMountedGenerator, setHasMountedGenerator] = useState(false);
   const [tableStatusFilter, setTableStatusFilter] = useState<string>('all');
   const [generatorUrl, setGeneratorUrl] = useState<string>('/generator/');
+  const generatorIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const generatorReadyRef = useRef(false);
+  const pendingGeneratorBookingRef = useRef<BookingRecord | null>(null);
   const [activePlanner, setActivePlanner] = useState<ActivePlanner>(() =>
     window.location.hash === '#taxi' ? 'taxi' : 'unit'
   );
@@ -226,12 +230,45 @@ export function App() {
     };
   }, [authStatus, userRole, loadAllBookings]);
 
+  const syncThemeToGenerator = useCallback(() => {
+    const iframeWindow = generatorIframeRef.current?.contentWindow;
+    if (!iframeWindow) return;
+    const resolvedTheme = resolveCalendarTheme(unitThemeSelection, displayMonth);
+    iframeWindow.postMessage(
+      {
+        type: 'ck-theme-sync',
+        theme: {
+          ...resolvedTheme.palette,
+          isLight: resolvedTheme.isLight,
+          id: resolvedTheme.id,
+        },
+      },
+      window.location.origin
+    );
+  }, [unitThemeSelection, displayMonth]);
+
+  useEffect(() => {
+    if (!hasMountedGenerator) return;
+    syncThemeToGenerator();
+  }, [hasMountedGenerator, syncThemeToGenerator]);
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       if (!event.data || typeof event.data !== 'object') return;
-      if (event.data.type === 'ck-booking-created') {
+      if (event.data.type === 'ck-booking-created' || event.data.type === 'ck-booking-updated') {
         loadAllBookings();
+      } else if (event.data.type === 'ck-generator-ready') {
+        generatorReadyRef.current = true;
+        syncThemeToGenerator();
+        const pendingBooking = pendingGeneratorBookingRef.current;
+        if (pendingBooking && generatorIframeRef.current?.contentWindow) {
+          generatorIframeRef.current.contentWindow.postMessage(
+            { type: 'ck-load-booking', booking: pendingBooking },
+            window.location.origin
+          );
+          pendingGeneratorBookingRef.current = null;
+        }
       } else if (
         event.data.type === 'ck-toast' &&
         typeof event.data.message === 'string' &&
@@ -243,7 +280,7 @@ export function App() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [loadAllBookings, showToast]);
+  }, [loadAllBookings, showToast, syncThemeToGenerator]);
 
   const handleLogout = async () => {
     await logoutAdmin();
@@ -263,18 +300,32 @@ export function App() {
   };
 
   const openInGenerator = (booking?: BookingRecord) => {
+    setHasMountedGenerator(true);
     if (booking) {
       const params = new URLSearchParams({
+        bookingId: booking.id,
         guest: booking.who,
         checkin: booking.when,
         checkout: booking.untilWhen,
+        platform: booking.where || 'Facebook',
+        status: booking.status || 'confirmed',
         doc: 'receipt',
       });
       if (booking.amount && booking.amount > 0) params.set('amount', String(booking.amount));
       if (booking.dp && booking.dp > 0) params.set('dp', String(booking.dp));
+      if (booking.notes) params.set('notes', booking.notes);
       setGeneratorUrl(`/generator/?${params.toString()}`);
+      if (generatorReadyRef.current && generatorIframeRef.current?.contentWindow) {
+        generatorIframeRef.current.contentWindow.postMessage(
+          { type: 'ck-load-booking', booking },
+          window.location.origin
+        );
+      } else {
+        pendingGeneratorBookingRef.current = booking;
+      }
     } else {
       setGeneratorUrl('/generator/');
+      pendingGeneratorBookingRef.current = null;
     }
     setActiveViewTab('generator');
   };
@@ -611,7 +662,10 @@ export function App() {
                 type="button"
                 role="tab"
                 aria-selected={activeViewTab === 'generator'}
-                onClick={() => setActiveViewTab('generator')}
+                onClick={() => {
+                  setHasMountedGenerator(true);
+                  setActiveViewTab('generator');
+                }}
                 className={`flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   activeViewTab === 'generator'
                     ? 'bg-[var(--unit-accent-soft)] text-[var(--unit-accent-text)]'
@@ -651,7 +705,7 @@ export function App() {
           </div>
 
           {/* Main View Area */}
-          {activeViewTab === 'timeline' ? (
+          {activeViewTab === 'timeline' && (
             <PlannerTimeline
               bookings={bookings}
               displayMonth={displayMonth}
@@ -670,7 +724,8 @@ export function App() {
               onUnauthorized={handleUnauthorized}
               isLoading={isLoadingBookings}
             />
-          ) : activeViewTab === 'table' ? (
+          )}
+          {activeViewTab === 'table' && (
             <BookingsTable
               bookings={bookings}
               isLoading={isLoadingBookings}
@@ -681,8 +736,13 @@ export function App() {
               onOpenGenerator={openInGenerator}
               onUnauthorized={handleUnauthorized}
             />
-          ) : (
-            <div className="bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-hidden">
+          )}
+          {(hasMountedGenerator || activeViewTab === 'generator') && (
+            <div
+              className={`bg-[var(--unit-surface)] border border-[var(--unit-border)] rounded-xl overflow-hidden ${
+                activeViewTab === 'generator' ? '' : 'hidden'
+              }`}
+            >
               <div className="px-4 py-2.5 border-b border-[var(--unit-border)] flex items-center justify-between gap-2 text-xs text-[var(--unit-muted)]">
                 <span>Receipt &amp; Gate Authorization Generator</span>
                 <a
@@ -696,8 +756,9 @@ export function App() {
                 </a>
               </div>
               <iframe
-                key={generatorUrl}
-                src={generatorUrl}
+                ref={generatorIframeRef}
+                src="/generator/"
+                onLoad={syncThemeToGenerator}
                 title="CK Receipt & Gate Authorization Generator"
                 className="w-full h-[78dvh] sm:h-[82vh] min-h-[580px] sm:min-h-[720px] border-0 bg-transparent"
               />
