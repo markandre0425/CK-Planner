@@ -406,6 +406,7 @@ export const IcalSyncModal: React.FC<IcalSyncModalProps> = ({
                 </select>
                 <input
                   type="text"
+                  aria-label="iCal feed label"
                   placeholder="Label (e.g., Airbnb Unit 4-224)"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
@@ -417,6 +418,7 @@ export const IcalSyncModal: React.FC<IcalSyncModalProps> = ({
                 <input
                   type="url"
                   required
+                  aria-label="iCal feed URL"
                   placeholder="https://www.airbnb.com/calendar/ical/..."
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}

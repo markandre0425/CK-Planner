@@ -171,14 +171,12 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
         onClick={() => {
           setErrorMsg(null);
           setConfirmDeleteId(null);
-          setIsOpen((prev) => {
-            const nextOpen = !prev;
-            if (nextOpen) {
-              const selectedIdx = selectableDriverIds.indexOf(selectedDriverId);
-              setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
-            }
-            return nextOpen;
-          });
+          const nextOpen = !isOpen;
+          setIsOpen(nextOpen);
+          if (nextOpen) {
+            const selectedIdx = selectableDriverIds.indexOf(selectedDriverId);
+            setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+          }
         }}
         onKeyDown={handleTriggerKeyDown}
         aria-haspopup="listbox"
@@ -247,8 +245,7 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
               return (
                 <div
                   key={driver.id}
-                  role="option"
-                  aria-selected={isSelected}
+                  role="presentation"
                   onMouseEnter={() => setHighlightedIndex(optionIndex)}
                   className={`flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${
                     isSelected
@@ -260,6 +257,8 @@ export const TaxiDriverDropdown: React.FC<TaxiDriverDropdownProps> = ({
                 >
                   <button
                     type="button"
+                    role="option"
+                    aria-selected={isSelected}
                     onClick={() => {
                       onSelectDriver(driver.id);
                       setIsOpen(false);

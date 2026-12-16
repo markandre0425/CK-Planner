@@ -56,23 +56,21 @@ export const UnitRatesPopover: React.FC<UnitRatesPopoverProps> = ({
 
   const handleToggleFlatRate = () => {
     setErrorMessage(null);
-    setIsFlatRate((prev) => {
-      const next = !prev;
-      if (next) {
-        const parsed = parseInt(weekdayInput, 10);
-        setFlatInput(String(!Number.isNaN(parsed) && parsed > 0 ? parsed : weekdayRate));
+    const next = !isFlatRate;
+    setIsFlatRate(next);
+    if (next) {
+      const parsed = parseInt(weekdayInput, 10);
+      setFlatInput(String(!Number.isNaN(parsed) && parsed > 0 ? parsed : weekdayRate));
+    } else {
+      const parsedFlat = parseInt(flatInput, 10);
+      const fallbackWeekday = !Number.isNaN(parsedFlat) && parsedFlat > 0 ? parsedFlat : weekdayRate;
+      setWeekdayInput(String(fallbackWeekday));
+      if (weekendRate !== weekdayRate) {
+        setWeekendInput(String(weekendRate));
       } else {
-        const parsedFlat = parseInt(flatInput, 10);
-        const fallbackWeekday = !Number.isNaN(parsedFlat) && parsedFlat > 0 ? parsedFlat : weekdayRate;
-        setWeekdayInput(String(fallbackWeekday));
-        if (weekendRate !== weekdayRate) {
-          setWeekendInput(String(weekendRate));
-        } else {
-          setWeekendInput(String(fallbackWeekday));
-        }
+        setWeekendInput(String(fallbackWeekday));
       }
-      return next;
-    });
+    }
   };
 
   const handleSubmit = async (event: React.FormEvent) => {

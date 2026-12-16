@@ -127,7 +127,27 @@ export function buildTaxiMonthlyCsv({
     const wedNotesText = (entry?.wednesdayNotes ?? [])
       .map((n) => `${n.driverName}: ${n.text}`)
       .join(' | ');
-    const combinedNotes = [entry?.note?.trim(), wedNotesText]
+    const checklistSummary = (() => {
+      const checklist = entry?.wednesdayChecklist;
+      if (!checklist) return '';
+      const labels: Array<[keyof typeof checklist, string]> = [
+        ['oil', 'Oil'],
+        ['coolant', 'Coolant'],
+        ['tires', 'Tires'],
+        ['brakes', 'Brakes'],
+        ['lightsAc', 'Lights/AC'],
+      ];
+      let okCount = 0;
+      const issues: string[] = [];
+      for (const [key, label] of labels) {
+        if (checklist[key] === 'ok') okCount += 1;
+        else if (checklist[key] === 'issue') issues.push(label);
+      }
+      if (okCount === 0 && issues.length === 0) return '';
+      if (issues.length === 0) return `Checklist: ${okCount}/5 OK`;
+      return `Checklist: ${okCount} OK, Issue: ${issues.join(', ')}`;
+    })();
+    const combinedNotes = [entry?.note?.trim(), checklistSummary, wedNotesText]
       .filter(Boolean)
       .join(' | ');
 

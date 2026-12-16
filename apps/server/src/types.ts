@@ -125,6 +125,18 @@ export interface TaxiWednesdayNote {
   createdAt: string;
 }
 
+export type TaxiChecklistItemStatus = 'ok' | 'issue';
+
+export interface TaxiWednesdayChecklist {
+  oil?: TaxiChecklistItemStatus;
+  coolant?: TaxiChecklistItemStatus;
+  tires?: TaxiChecklistItemStatus;
+  brakes?: TaxiChecklistItemStatus;
+  lightsAc?: TaxiChecklistItemStatus;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export interface TaxiDayEntry {
   date: string; // YYYY-MM-DD
   driverId: string | null;
@@ -135,6 +147,7 @@ export interface TaxiDayEntry {
   cashbond: number;
   note: string;
   wednesdayNotes?: TaxiWednesdayNote[];
+  wednesdayChecklist?: TaxiWednesdayChecklist | null;
   odometerReading?: number | null;
   updatedAt: string;
 }
@@ -226,3 +239,39 @@ export interface UpdateTaxiSettingsInput {
   franchiseExpiry?: string | null;
   insuranceExpiry?: string | null;
 }
+
+export interface TaxiStaffAccount {
+  id: string;
+  username: string;
+  usernameLower: string;
+  passwordHash: string;
+  driverId: string | null;
+  active: boolean;
+  tokenVersion: number;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaxiStaffAccountPublic {
+  id: string;
+  username: string;
+  driverId: string | null;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateTaxiStaffAccountInput {
+  username: string;
+  password: string;
+  driverId?: string | null;
+}
+
+export interface UpdateTaxiStaffAccountInput {
+  password?: string;
+  driverId?: string | null;
+  active?: boolean;
+}
+

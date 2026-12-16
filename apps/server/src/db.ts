@@ -9,17 +9,24 @@ import {
   TaxiDriverColor,
   TaxiExpense,
   TaxiSettings,
+  TaxiStaffAccount,
+  TaxiWednesdayChecklist,
   TaxiWednesdayNote,
   UnitArtMode,
   UnitIcalConfig,
   UnitPreferences,
 } from './types.js';
-import { DEFAULT_TAXI_BOUNDARY, DEFAULT_TAXI_CASHBOND } from './taxiUtils.js';
+import {
+  DEFAULT_TAXI_BOUNDARY,
+  DEFAULT_TAXI_CASHBOND,
+  hasWednesdayChecklistItems,
+} from './taxiUtils.js';
 
 type BookingDoc = Omit<Booking, 'id'> & { _id: string };
 type TaxiDriverDoc = Omit<TaxiDriver, 'id'> & { _id: string };
 type TaxiDayDoc = Omit<TaxiDayEntry, 'date'> & { _id: string };
 type TaxiExpenseDoc = Omit<TaxiExpense, 'id'> & { _id: string };
+type TaxiStaffAccountDoc = Omit<TaxiStaffAccount, 'id'> & { _id: string };
 type TaxiSettingsDoc = {
   _id: string;
   defaultBoundary?: number;
@@ -99,6 +106,9 @@ function toTaxiDay(doc: TaxiDayDoc): TaxiDayEntry {
     cashbond: rest.cashbond ?? 0,
     note: rest.note ?? '',
     wednesdayNotes: rest.wednesdayNotes ?? [],
+    wednesdayChecklist: hasWednesdayChecklistItems(rest.wednesdayChecklist)
+      ? rest.wednesdayChecklist ?? null
+      : null,
     odometerReading:
       typeof rest.odometerReading === 'number' && Number.isFinite(rest.odometerReading)
         ? rest.odometerReading
@@ -119,6 +129,30 @@ function toTaxiExpense(doc: TaxiExpenseDoc): TaxiExpense {
 
 function toTaxiExpenseDoc(expense: TaxiExpense): TaxiExpenseDoc {
   const { id, ...rest } = expense;
+  return { _id: id, ...rest };
+}
+
+function toTaxiStaffAccount(doc: TaxiStaffAccountDoc): TaxiStaffAccount {
+  const { _id, ...rest } = doc;
+  return {
+    id: _id,
+    username: rest.username,
+    usernameLower: rest.usernameLower ?? rest.username.toLowerCase(),
+    passwordHash: rest.passwordHash,
+    driverId: rest.driverId ?? null,
+    active: rest.active !== false,
+    tokenVersion:
+      typeof rest.tokenVersion === 'number' && Number.isFinite(rest.tokenVersion)
+        ? rest.tokenVersion
+        : 1,
+    lastLoginAt: rest.lastLoginAt ?? null,
+    createdAt: rest.createdAt,
+    updatedAt: rest.updatedAt,
+  };
+}
+
+function toTaxiStaffAccountDoc(account: TaxiStaffAccount): TaxiStaffAccountDoc {
+  const { id, ...rest } = account;
   return { _id: id, ...rest };
 }
 
@@ -163,6 +197,11 @@ async function getTaxiExpensesCollection(): Promise<Collection<TaxiExpenseDoc>> 
 async function getTaxiSettingsCollection(): Promise<Collection<TaxiSettingsDoc>> {
   const db = await getDb();
   return db.collection<TaxiSettingsDoc>('taxi_settings');
+}
+
+async function getTaxiStaffAccountsCollection(): Promise<Collection<TaxiStaffAccountDoc>> {
+  const db = await getDb();
+  return db.collection<TaxiStaffAccountDoc>('taxi_staff_accounts');
 }
 
 async function getUnitPreferencesCollection(): Promise<Collection<UnitPreferencesDoc>> {
@@ -381,6 +420,7 @@ export async function removeTaxiWednesdayNote(
   const hasNotes =
     Boolean(updated.note) ||
     (updated.wednesdayNotes?.length ?? 0) > 0 ||
+    hasWednesdayChecklistItems(updated.wednesdayChecklist) ||
     (typeof updated.odometerReading === 'number' && Number.isFinite(updated.odometerReading));
   if (!hasNotes) {
     await daysCollection.deleteOne({ _id: date });
@@ -399,7 +439,9 @@ export async function updateTaxiWednesdayOdometer(
     const existing = await daysCollection.findOne({ _id: date });
     if (!existing) return null;
     const hasOtherContent =
-      Boolean(existing.note) || (existing.wednesdayNotes?.length ?? 0) > 0;
+      Boolean(existing.note) ||
+      (existing.wednesdayNotes?.length ?? 0) > 0 ||
+      hasWednesdayChecklistItems(existing.wednesdayChecklist);
     if (!hasOtherContent) {
       await daysCollection.deleteOne({ _id: date });
       return null;
@@ -416,6 +458,51 @@ export async function updateTaxiWednesdayOdometer(
     { _id: date },
     {
       $set: { odometerReading, updatedAt },
+      $setOnInsert: {
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note: '',
+        wednesdayNotes: [],
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  return updated ? toTaxiDay(updated) : null;
+}
+
+export async function updateTaxiWednesdayChecklist(
+  date: string,
+  wednesdayChecklist: TaxiWednesdayChecklist | null,
+  updatedAt: string
+): Promise<TaxiDayEntry | null> {
+  const daysCollection = await getTaxiDaysCollection();
+  if (!hasWednesdayChecklistItems(wednesdayChecklist)) {
+    const existing = await daysCollection.findOne({ _id: date });
+    if (!existing) return null;
+    const hasOtherContent =
+      Boolean(existing.note) ||
+      (existing.wednesdayNotes?.length ?? 0) > 0 ||
+      (typeof existing.odometerReading === 'number' && Number.isFinite(existing.odometerReading));
+    if (!hasOtherContent) {
+      await daysCollection.deleteOne({ _id: date });
+      return null;
+    }
+    const updated = await daysCollection.findOneAndUpdate(
+      { _id: date },
+      { $set: { wednesdayChecklist: null, updatedAt } },
+      { returnDocument: 'after' }
+    );
+    return updated ? toTaxiDay(updated) : null;
+  }
+
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date },
+    {
+      $set: { wednesdayChecklist, updatedAt },
       $setOnInsert: {
         driverId: null,
         driverName: null,
@@ -628,4 +715,64 @@ export async function updateUnitIcalFeeds(
   const col = await getUnitIcalConfigCollection();
   await col.updateOne({ _id: 'default' }, { $set: { feeds, updatedAt } });
   return { exportToken: current.exportToken, feeds, updatedAt };
+}
+
+export async function getAllTaxiStaffAccounts(): Promise<TaxiStaffAccount[]> {
+  const col = await getTaxiStaffAccountsCollection();
+  const docs = await col.find({}).sort({ createdAt: 1 }).toArray();
+  return docs.map(toTaxiStaffAccount);
+}
+
+export async function getTaxiStaffAccountById(id: string): Promise<TaxiStaffAccount | null> {
+  const col = await getTaxiStaffAccountsCollection();
+  const doc = await col.findOne({ _id: id });
+  return doc ? toTaxiStaffAccount(doc) : null;
+}
+
+export async function getTaxiStaffAccountByUsername(
+  username: string
+): Promise<TaxiStaffAccount | null> {
+  const col = await getTaxiStaffAccountsCollection();
+  const doc = await col.findOne({ usernameLower: username.trim().toLowerCase() });
+  return doc ? toTaxiStaffAccount(doc) : null;
+}
+
+export async function insertTaxiStaffAccount(account: TaxiStaffAccount): Promise<void> {
+  const col = await getTaxiStaffAccountsCollection();
+  await col.insertOne(toTaxiStaffAccountDoc(account));
+}
+
+export async function updateTaxiStaffAccount(
+  id: string,
+  updates: Partial<Pick<TaxiStaffAccount, 'passwordHash' | 'driverId' | 'active' | 'updatedAt'>>,
+  incrementTokenVersion = false
+): Promise<TaxiStaffAccount | null> {
+  const col = await getTaxiStaffAccountsCollection();
+  const updateOp: {
+    $set: Partial<TaxiStaffAccountDoc>;
+    $inc?: { tokenVersion: number };
+  } = { $set: updates };
+  if (incrementTokenVersion) {
+    updateOp.$inc = { tokenVersion: 1 };
+  }
+  const updated = await col.findOneAndUpdate(
+    { _id: id },
+    updateOp,
+    { returnDocument: 'after' }
+  );
+  return updated ? toTaxiStaffAccount(updated) : null;
+}
+
+export async function touchTaxiStaffAccountLogin(
+  id: string,
+  lastLoginAt: string
+): Promise<void> {
+  const col = await getTaxiStaffAccountsCollection();
+  await col.updateOne({ _id: id }, { $set: { lastLoginAt } });
+}
+
+export async function deleteTaxiStaffAccount(id: string): Promise<boolean> {
+  const col = await getTaxiStaffAccountsCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
 }

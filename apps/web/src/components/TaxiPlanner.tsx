@@ -10,7 +10,7 @@ import {
   subDays,
   subMonths,
 } from 'date-fns';
-import { AlertCircle, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, Download, Gauge, Pencil, Plus, X } from 'lucide-react';
+import { AlertCircle, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, Download, Gauge, Pencil, Plus, Users, X } from 'lucide-react';
 import { TaxiDayEntry, TaxiDriver, TaxiExpense, TaxiSettings } from '../types.js';
 import {
   fetchPublicTaxiState,
@@ -29,6 +29,7 @@ import { TaxiDriverDropdown } from './TaxiDriverDropdown.js';
 import { TaxiDayModal } from './TaxiDayModal.js';
 import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
 import { TaxiStaffMaintenancePanel } from './TaxiStaffMaintenancePanel.js';
+import { TaxiStaffAccountsModal } from './TaxiStaffAccountsModal.js';
 import { TaxiQuickFillModal } from './TaxiQuickFillModal.js';
 import { getDriverColor } from '../utils/taxiDriverColors.js';
 import { downloadTaxiMonthlyCsv } from '../utils/exportTaxiCsv.js';
@@ -57,6 +58,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const [selectedDriverId, setSelectedDriverId] = useState<string | 'all'>('all');
   const [editingDateIso, setEditingDateIso] = useState<string | null>(null);
   const [isQuickFillOpen, setIsQuickFillOpen] = useState(false);
+  const [isStaffAccountsOpen, setIsStaffAccountsOpen] = useState(false);
   const [taxiSettings, setTaxiSettings] = useState<TaxiSettings>({
     defaultBoundary: 1700,
     defaultCashbond: 100,
@@ -73,14 +75,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const [isSavingDefaultSetting, setIsSavingDefaultSetting] = useState(false);
   const [defaultSettingError, setDefaultSettingError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (readOnly) {
-      setEditingDateIso((currentIso) =>
-        currentIso && isWednesdayIso(currentIso) ? currentIso : null
-      );
-      setEditingDefaultField(null);
-    }
-  }, [readOnly]);
+  const activeEditingDefaultField = readOnly ? null : editingDefaultField;
 
   const loadTaxiState = useCallback(
     async (signal?: AbortSignal) => {
@@ -405,7 +400,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              {!readOnly && (editingDefaultField ? (
+              {!readOnly && (activeEditingDefaultField ? (
                 <div className="space-y-1">
                   <form
                     onSubmit={handleSaveDefaultSetting}
@@ -502,6 +497,18 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                   </button>
                 </div>
               ))}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setIsStaffAccountsOpen(true)}
+                  title="Manage driver staff logins without Vercel redeploys"
+                  className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 hover:text-zinc-50 transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <Users className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                  <span>Staff</span>
+                </button>
+              )}
 
               {!readOnly && (
                 <button
@@ -653,6 +660,36 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                             )}
                           </div>
                         )}
+                        {(() => {
+                          const checklist = entry?.wednesdayChecklist;
+                          if (!checklist) return null;
+                          const statuses = [
+                            checklist.oil,
+                            checklist.coolant,
+                            checklist.tires,
+                            checklist.brakes,
+                            checklist.lightsAc,
+                          ];
+                          const okCount = statuses.filter((status) => status === 'ok').length;
+                          const issueCount = statuses.filter((status) => status === 'issue').length;
+                          if (okCount === 0 && issueCount === 0) return null;
+                          return (
+                            <div
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-medium tabular-nums truncate flex items-center gap-1 ${
+                                issueCount > 0
+                                  ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
+                                  : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                              }`}
+                            >
+                              <ClipboardCheck className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">
+                                {issueCount > 0
+                                  ? `${okCount}/5 · ${issueCount} issue`
+                                  : `${okCount}/5 check`}
+                              </span>
+                            </div>
+                          );
+                        })()}
                         {!readOnly && dayExpensesTotal > 0 && (
                           <div className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-medium tabular-nums truncate">
                             -{formatPhp(dayExpensesTotal)} exp
@@ -686,10 +723,11 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                         )}
                         {wednesdayNotes.length === 0 &&
                           !entry?.note &&
+                          !entry?.wednesdayChecklist &&
                           typeof entry?.odometerReading !== 'number' &&
                           (readOnly || dayExpensesTotal === 0) && (
                             <span className="text-[10px] text-rose-400/50 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                              + odo / note
+                              + odo / check
                             </span>
                           )}
                       </div>
@@ -820,6 +858,15 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
           }
           onClose={() => setIsQuickFillOpen(false)}
           onSaved={() => loadTaxiState()}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+
+      {!readOnly && isStaffAccountsOpen && (
+        <TaxiStaffAccountsModal
+          isOpen
+          drivers={drivers}
+          onClose={() => setIsStaffAccountsOpen(false)}
           onUnauthorized={onUnauthorized}
         />
       )}

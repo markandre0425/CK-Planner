@@ -159,13 +159,12 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   };
 
   const closeIosSavePreview = () => {
-    setIosSavePreview((currentPreview) => {
-      if (currentPreview?.previewUrl) {
-        URL.revokeObjectURL(currentPreview.previewUrl);
-      }
-      iosPreviewUrlRef.current = null;
-      return null;
-    });
+    const urlToRevoke = iosSavePreview?.previewUrl ?? iosPreviewUrlRef.current;
+    if (urlToRevoke) {
+      URL.revokeObjectURL(urlToRevoke);
+    }
+    iosPreviewUrlRef.current = null;
+    setIosSavePreview(null);
   };
 
   useEffect(() => {
@@ -245,24 +244,23 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
         onExportNotice?.(`Saved ${monthText} ${formatLabel} PNG.`, 'success');
       } else if (
         exportOutcome.outcome === 'ios-preview' &&
-        exportOutcome.previewUrl &&
         exportOutcome.pngFile &&
         exportOutcome.pngBlob
       ) {
-        setIosSavePreview((previousPreview) => {
-          if (previousPreview?.previewUrl) {
-            URL.revokeObjectURL(previousPreview.previewUrl);
-          }
-          return {
-            previewUrl: exportOutcome.previewUrl!,
-            filename: exportOutcome.filename,
-            pngFile: exportOutcome.pngFile!,
-            pngBlob: exportOutcome.pngBlob!,
-            shareTitle:
-              exportOutcome.shareTitle ||
-              `Unit 4-224 Availability · ${monthText}`,
-            formatLabel,
-          };
+        if (iosPreviewUrlRef.current) {
+          URL.revokeObjectURL(iosPreviewUrlRef.current);
+        }
+        const nextPreviewUrl = URL.createObjectURL(exportOutcome.pngBlob);
+        iosPreviewUrlRef.current = nextPreviewUrl;
+        setIosSavePreview({
+          previewUrl: nextPreviewUrl,
+          filename: exportOutcome.filename,
+          pngFile: exportOutcome.pngFile,
+          pngBlob: exportOutcome.pngBlob,
+          shareTitle:
+            exportOutcome.shareTitle ||
+            `Unit 4-224 Availability · ${monthText}`,
+          formatLabel,
         });
       }
     } catch (exportError) {
@@ -634,11 +632,9 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
               type="button"
               aria-pressed={isRangeMode}
               onClick={() => {
-                setIsRangeMode((prev) => {
-                  const next = !prev;
-                  if (!next) setRangeStartIso(null);
-                  return next;
-                });
+                const next = !isRangeMode;
+                setIsRangeMode(next);
+                if (!next) setRangeStartIso(null);
               }}
               className={`inline-flex lg:hidden items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-[11px] sm:text-xs whitespace-nowrap shrink-0 font-medium transition-colors focus-visible:ring-2 ${activeTheme.focusRing} ${
                 isRangeMode

@@ -341,17 +341,15 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
               aria-haspopup="listbox"
               aria-expanded={isPlatformMenuOpen}
               onClick={() => {
-                setIsPlatformMenuOpen((prevOpen) => {
-                  const nextOpen = !prevOpen;
-                  if (nextOpen) {
-                    setIsStatusMenuOpen(false);
-                    const selectedIdx = PLATFORM_FILTER_OPTIONS.findIndex(
-                      (opt) => opt.value === platformFilter
-                    );
-                    setHighlightedPlatformIndex(selectedIdx >= 0 ? selectedIdx : 0);
-                  }
-                  return nextOpen;
-                });
+                const nextOpen = !isPlatformMenuOpen;
+                setIsPlatformMenuOpen(nextOpen);
+                if (nextOpen) {
+                  setIsStatusMenuOpen(false);
+                  const selectedIdx = PLATFORM_FILTER_OPTIONS.findIndex(
+                    (opt) => opt.value === platformFilter
+                  );
+                  setHighlightedPlatformIndex(selectedIdx >= 0 ? selectedIdx : 0);
+                }
               }}
               onKeyDown={handlePlatformTriggerKeyDown}
               className={`w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-medium bg-[var(--unit-bg)] text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors ${
@@ -447,17 +445,15 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
               aria-haspopup="listbox"
               aria-expanded={isStatusMenuOpen}
               onClick={() => {
-                setIsStatusMenuOpen((prevOpen) => {
-                  const nextOpen = !prevOpen;
-                  if (nextOpen) {
-                    setIsPlatformMenuOpen(false);
-                    const selectedIdx = STATUS_FILTER_OPTIONS.findIndex(
-                      (opt) => opt.value === statusFilter
-                    );
-                    setHighlightedStatusIndex(selectedIdx >= 0 ? selectedIdx : 0);
-                  }
-                  return nextOpen;
-                });
+                const nextOpen = !isStatusMenuOpen;
+                setIsStatusMenuOpen(nextOpen);
+                if (nextOpen) {
+                  setIsPlatformMenuOpen(false);
+                  const selectedIdx = STATUS_FILTER_OPTIONS.findIndex(
+                    (opt) => opt.value === statusFilter
+                  );
+                  setHighlightedStatusIndex(selectedIdx >= 0 ? selectedIdx : 0);
+                }
               }}
               onKeyDown={handleStatusTriggerKeyDown}
               className={`w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-medium bg-[var(--unit-bg)] text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors ${

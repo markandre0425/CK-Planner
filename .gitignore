@@ -6,6 +6,6 @@ dist
 .env
 .env.local
 .port
-/README.md
+*.md
 tests/generator/test_frontend.mjs
 tests/taxi/test_taxi_upgrades.mjs

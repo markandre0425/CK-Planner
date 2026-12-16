@@ -1,9 +1,12 @@
 // shortcut: single env-var admin without brute-force rate limiting; switch to DB users + rate limiter if multiple admins are added
 import crypto from 'node:crypto';
 import { Request, Response, NextFunction } from 'express';
+import { getTaxiStaffAccountById } from './db.js';
+import { TaxiStaffAccount } from './types.js';
 
 const COOKIE_NAME = 'ck_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SCRYPT_KEYLEN = 64;
 
 export type SessionRole = 'admin' | 'viewer';
 
@@ -27,7 +30,49 @@ export interface SessionPayload {
   u: string;
   r: SessionRole;
   d?: string; // optional driver ID or name for driver-scoped staff accounts
+  sid?: string; // optional DB staff account ID for DB-backed staff accounts
+  v?: number; // optional tokenVersion for instant session revocation
   exp: number;
+}
+
+export interface AuthenticatedRequest extends Request {
+  authSession?: SessionPayload;
+}
+
+export function hashStaffPassword(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    crypto.scrypt(password, salt, SCRYPT_KEYLEN, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(`scrypt$${salt}$${derivedKey.toString('hex')}`);
+    });
+  });
+}
+
+export function verifyStaffPassword(password: string, storedHash: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3 || parts[0] !== 'scrypt' || !parts[1] || !parts[2]) {
+      resolve(false);
+      return;
+    }
+    const [, salt, expectedHex] = parts;
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (expectedBuf.length !== SCRYPT_KEYLEN) {
+      resolve(false);
+      return;
+    }
+    crypto.scrypt(password, salt, SCRYPT_KEYLEN, (err, derivedKey) => {
+      if (err || derivedKey.length !== expectedBuf.length) {
+        resolve(false);
+        return;
+      }
+      resolve(crypto.timingSafeEqual(derivedKey, expectedBuf));
+    });
+  });
 }
 
 export function parseStaffAccountsEnv(raw: string | undefined): StaffAccountConfig[] {
@@ -118,6 +163,11 @@ export interface AuthResult {
   driver?: string;
 }
 
+export function authenticateAdminCredentials(username: string, password: string): boolean {
+  const { adminUsername, adminPassword } = getAuthConfig();
+  return safeEqual(username, adminUsername) && safeEqual(password, adminPassword);
+}
+
 export function authenticateUser(
   username: string,
   password: string
@@ -165,13 +215,15 @@ export function createSessionToken(
   secret: string,
   role: SessionRole = 'admin',
   ttlMs = SESSION_TTL_MS,
-  driver?: string
+  driver?: string,
+  staffMeta?: { sid: string; v: number }
 ): string {
   const payloadObj: SessionPayload = {
     u: username,
     r: role,
     exp: Date.now() + ttlMs,
     ...(driver ? { d: driver } : {}),
+    ...(staffMeta ? { sid: staffMeta.sid, v: staffMeta.v } : {}),
   };
   const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
@@ -210,15 +262,18 @@ export function verifySessionToken(
       if (rawRole !== 'admin' && rawRole !== 'viewer') {
         return null;
       }
-      const rawDriver =
-        'd' in parsed && typeof (parsed as Record<string, unknown>).d === 'string'
-          ? ((parsed as Record<string, unknown>).d as string).trim()
-          : '';
+      const rec = parsed as Record<string, unknown>;
+      const rawDriver = typeof rec.d === 'string' ? rec.d.trim() : '';
+      const rawSid = typeof rec.sid === 'string' ? rec.sid.trim() : '';
+      const rawV =
+        typeof rec.v === 'number' && Number.isFinite(rec.v) ? rec.v : undefined;
       return {
         u: parsed.u,
         r: rawRole,
         exp: parsed.exp,
         ...(rawDriver ? { d: rawDriver } : {}),
+        ...(rawSid ? { sid: rawSid } : {}),
+        ...(rawV !== undefined ? { v: rawV } : {}),
       };
     }
     return null;
@@ -269,22 +324,60 @@ export function clearSessionCookie(res: Response): void {
 }
 
 export function getAuthenticatedSession(req: Request): SessionPayload | null {
+  const cached = (req as AuthenticatedRequest).authSession;
+  if (cached) return cached;
   const { sessionSecret } = getAuthConfig();
   const token = parseCookie(req.headers.cookie, COOKIE_NAME);
   return verifySessionToken(token, sessionSecret);
 }
 
-export function requireViewer(req: Request, res: Response, next: NextFunction): void {
-  try {
-    const session = getAuthenticatedSession(req);
-    if (!session) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    next();
-  } catch (err) {
-    next(err);
+export async function validateSessionAgainstDb(
+  session: SessionPayload | null,
+  lookupStaffById: (id: string) => Promise<TaxiStaffAccount | null> = getTaxiStaffAccountById
+): Promise<SessionPayload | null> {
+  if (!session) return null;
+  if (session.r !== 'viewer' || !session.sid) {
+    return session;
   }
+  const account = await lookupStaffById(session.sid);
+  if (!account || !account.active) {
+    return null;
+  }
+  if (account.tokenVersion !== (session.v ?? 0)) {
+    return null;
+  }
+  // Reflect latest driver scope dynamically without forcing re-login
+  return {
+    ...session,
+    u: account.username,
+    d: account.driverId ?? undefined,
+  };
+}
+
+export async function resolveActiveSession(req: Request): Promise<SessionPayload | null> {
+  const cached = (req as AuthenticatedRequest).authSession;
+  if (cached) return cached;
+  const rawSession = getAuthenticatedSession(req);
+  const validated = await validateSessionAgainstDb(rawSession);
+  if (validated) {
+    (req as AuthenticatedRequest).authSession = validated;
+  }
+  return validated;
+}
+
+export function requireViewer(req: Request, res: Response, next: NextFunction): void {
+  resolveActiveSession(req)
+    .then((session) => {
+      if (!session) {
+        if (parseCookie(req.headers.cookie, COOKIE_NAME)) {
+          clearSessionCookie(res);
+        }
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      next();
+    })
+    .catch(next);
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {

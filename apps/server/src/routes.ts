@@ -7,6 +7,7 @@ import {
   CreateTaxiDeductionInput,
   CreateTaxiDriverInput,
   CreateTaxiExpenseInput,
+  CreateTaxiStaffAccountInput,
   IcalFeed,
   TaxiDayEntry,
   TaxiDeduction,
@@ -14,11 +15,14 @@ import {
   TaxiDriver,
   TaxiExpense,
   TaxiExpenseCategory,
+  TaxiStaffAccount,
+  TaxiStaffAccountPublic,
   TaxiWednesdayNote,
   UnitArtMode,
   UpdateBookingInput,
   UpdateTaxiExpenseInput,
   UpdateTaxiSettingsInput,
+  UpdateTaxiStaffAccountInput,
   UpdateUnitPreferencesInput,
   UpsertTaxiDayInput,
 } from './types.js';
@@ -43,6 +47,7 @@ import {
   addTaxiWednesdayNote,
   removeTaxiWednesdayNote,
   updateTaxiWednesdayOdometer,
+  updateTaxiWednesdayChecklist,
   getAllTaxiExpenses,
   insertTaxiExpense,
   updateTaxiExpense,
@@ -56,27 +61,39 @@ import {
   addUnitIcalFeed,
   removeUnitIcalFeed,
   updateUnitIcalFeeds,
+  getAllTaxiStaffAccounts,
+  getTaxiStaffAccountByUsername,
+  insertTaxiStaffAccount,
+  updateTaxiStaffAccount,
+  touchTaxiStaffAccountLogin,
+  deleteTaxiStaffAccount,
 } from './db.js';
 import { generateBookingsIcs, parseIcsEvents } from './icalUtils.js';
 import { checkBookingConflict } from './conflictEngine.js';
 import {
   buildPublicTaxiState,
+  hasWednesdayChecklistItems,
   isValidIsoDate,
   isWednesdayIso,
   parseDefaultBoundary,
   parseOptionalReceiptImage,
   parseTaxiDriverColor,
+  parseWednesdayChecklist,
   resolveScopedDriver,
 } from './taxiUtils.js';
 import {
+  authenticateAdminCredentials,
   authenticateUser,
   clearSessionCookie,
   createSessionToken,
   getAuthConfig,
   getAuthenticatedSession,
+  hashStaffPassword,
   requireAdmin,
   requireViewer,
+  resolveActiveSession,
   setSessionCookie,
+  verifyStaffPassword,
 } from './auth.js';
 
 const router = Router();
@@ -99,10 +116,13 @@ function parseOptionalBookingMoney(raw: unknown): number | undefined | 'invalid'
 }
 
 // GET /api/auth/me
-router.get('/auth/me', (req: Request, res: Response, next: NextFunction): void => {
+router.get('/auth/me', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const session = getAuthenticatedSession(req);
+    const session = await resolveActiveSession(req);
     if (!session) {
+      if (req.headers.cookie?.includes('ck_session=')) {
+        clearSessionCookie(res);
+      }
       res.json({ authenticated: false });
       return;
     }
@@ -113,7 +133,7 @@ router.get('/auth/me', (req: Request, res: Response, next: NextFunction): void =
 });
 
 // POST /api/auth/login
-router.post('/auth/login', (req: Request, res: Response, next: NextFunction): void => {
+router.post('/auth/login', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { username, password } = req.body as { username?: unknown; password?: unknown };
     if (
@@ -127,13 +147,49 @@ router.post('/auth/login', (req: Request, res: Response, next: NextFunction): vo
     }
 
     const normalizedUsername = username.trim();
+    const { sessionSecret } = getAuthConfig();
+
+    // 1. Env-var Admin always takes precedence (prevents lockout)
+    if (authenticateAdminCredentials(normalizedUsername, password)) {
+      const token = createSessionToken(normalizedUsername, sessionSecret, 'admin');
+      setSessionCookie(res, token);
+      res.json({ authenticated: true, username: normalizedUsername, role: 'admin' });
+      return;
+    }
+
+    // 2. MongoDB-managed staff accounts
+    const dbStaff = await getTaxiStaffAccountByUsername(normalizedUsername);
+    if (dbStaff) {
+      if (!dbStaff.active) {
+        res.status(401).json({ error: 'This staff account is disabled. Contact admin.' });
+        return;
+      }
+      const validPassword = await verifyStaffPassword(password, dbStaff.passwordHash);
+      if (!validPassword) {
+        res.status(401).json({ error: 'Invalid username or password.' });
+        return;
+      }
+      await touchTaxiStaffAccountLogin(dbStaff.id, new Date().toISOString());
+      const token = createSessionToken(
+        dbStaff.username,
+        sessionSecret,
+        'viewer',
+        undefined,
+        dbStaff.driverId ?? undefined,
+        { sid: dbStaff.id, v: dbStaff.tokenVersion }
+      );
+      setSessionCookie(res, token);
+      res.json({ authenticated: true, username: dbStaff.username, role: 'viewer' });
+      return;
+    }
+
+    // 3. Fallback to env-var STAFF_ACCOUNTS / VIEWER_USERNAME
     const authResult = authenticateUser(normalizedUsername, password);
     if (!authResult) {
       res.status(401).json({ error: 'Invalid username or password.' });
       return;
     }
 
-    const { sessionSecret } = getAuthConfig();
     const token = createSessionToken(
       normalizedUsername,
       sessionSecret,
@@ -309,6 +365,45 @@ router.patch(
         parsedReading,
         new Date().toISOString()
       );
+      res.json({ success: true, day: updatedDay });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// PATCH /api/taxi/wednesday/:date/checklist (accessible to both admin and staff/viewer)
+router.patch(
+  '/taxi/wednesday/:date/checklist',
+  requireViewer,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const date = req.params.date as string;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: 'Inspection checklists can only be logged on Wednesday coding days.' });
+        return;
+      }
+
+      const rawChecklist = (req.body as { checklist?: unknown })?.checklist;
+      const parsed = parseWednesdayChecklist(rawChecklist);
+      if (parsed === 'invalid') {
+        res.status(400).json({ error: 'Invalid checklist values. Use "ok" or "issue".' });
+        return;
+      }
+
+      const session = getAuthenticatedSession(req);
+      let updatedBy = session?.r === 'admin' ? 'Admin' : session?.u || 'Staff';
+      if (session?.r === 'viewer' && session.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        if (scopedDriver) {
+          updatedBy = scopedDriver.name;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const checklistPayload = parsed ? { ...parsed, updatedBy, updatedAt: now } : null;
+      const updatedDay = await updateTaxiWednesdayChecklist(date, checklistPayload, now);
       res.json({ success: true, day: updatedDay });
     } catch (err) {
       next(err);
@@ -1421,7 +1516,15 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
       const existingWed = await getTaxiDayByDate(date);
       const existingWedNotes = existingWed?.wednesdayNotes ?? [];
       const existingOdometer = existingWed?.odometerReading ?? null;
-      if (!note && existingWedNotes.length === 0 && existingOdometer === null) {
+      const existingChecklist = hasWednesdayChecklistItems(existingWed?.wednesdayChecklist)
+        ? existingWed?.wednesdayChecklist ?? null
+        : null;
+      if (
+        !note &&
+        existingWedNotes.length === 0 &&
+        existingOdometer === null &&
+        existingChecklist === null
+      ) {
         await deleteTaxiDay(date);
         res.json({ success: true, day: null });
         return;
@@ -1436,6 +1539,7 @@ router.put('/taxi/days/:date', async (req: Request, res: Response, next: NextFun
         cashbond: 0,
         note,
         wednesdayNotes: existingWedNotes,
+        wednesdayChecklist: existingChecklist,
         odometerReading: existingOdometer,
         updatedAt: now,
       };
@@ -1642,6 +1746,174 @@ router.delete('/taxi/expenses/:id', async (req: Request, res: Response, next: Ne
     const deleted = await deleteTaxiExpense(id);
     if (!deleted) {
       res.status(404).json({ error: 'Expense not found.' });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const STAFF_USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,40}$/;
+
+function toPublicStaffAccount(account: TaxiStaffAccount): TaxiStaffAccountPublic {
+  return {
+    id: account.id,
+    username: account.username,
+    driverId: account.driverId,
+    active: account.active,
+    lastLoginAt: account.lastLoginAt,
+    createdAt: account.createdAt,
+    updatedAt: account.updatedAt,
+  };
+}
+
+// GET /api/taxi/staff (Admin-only list of MongoDB-managed staff logins)
+router.get('/taxi/staff', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const accounts = await getAllTaxiStaffAccounts();
+    const { staffAccounts, viewerUsername } = getAuthConfig();
+    const envFallbackCount = staffAccounts.length + (viewerUsername ? 1 : 0);
+    res.json({
+      accounts: accounts.map(toPublicStaffAccount),
+      envFallbackCount,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/taxi/staff (Admin-only create staff login)
+router.post('/taxi/staff', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const body = req.body as CreateTaxiStaffAccountInput;
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    if (!STAFF_USERNAME_REGEX.test(username)) {
+      res.status(400).json({
+        error: 'Username must be 3–40 characters (letters, numbers, dots, hyphens, or underscores).',
+      });
+      return;
+    }
+
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 4 || password.length > 128) {
+      res.status(400).json({ error: 'Password must be between 4 and 128 characters.' });
+      return;
+    }
+
+    const { adminUsername } = getAuthConfig();
+    if (username.toLowerCase() === adminUsername.trim().toLowerCase()) {
+      res.status(409).json({ error: 'Username cannot match the admin username.' });
+      return;
+    }
+
+    const existing = await getTaxiStaffAccountByUsername(username);
+    if (existing) {
+      res.status(409).json({ error: `Username "${username}" already exists.` });
+      return;
+    }
+
+    let driverId: string | null = null;
+    if (typeof body.driverId === 'string' && body.driverId.trim()) {
+      const driver = await getTaxiDriverById(body.driverId.trim());
+      if (!driver) {
+        res.status(404).json({ error: 'Selected driver not found.' });
+        return;
+      }
+      driverId = driver.id;
+    }
+
+    const now = new Date().toISOString();
+    const passwordHash = await hashStaffPassword(password);
+    const account: TaxiStaffAccount = {
+      id: `staff-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      username,
+      usernameLower: username.toLowerCase(),
+      passwordHash,
+      driverId,
+      active: true,
+      tokenVersion: 1,
+      lastLoginAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await insertTaxiStaffAccount(account);
+    res.status(201).json({ success: true, account: toPublicStaffAccount(account) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/taxi/staff/:id (Admin-only reset password, re-scope driver, or enable/disable)
+router.patch('/taxi/staff/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const body = req.body as UpdateTaxiStaffAccountInput;
+    const updates: Partial<Pick<TaxiStaffAccount, 'passwordHash' | 'driverId' | 'active' | 'updatedAt'>> = {};
+    let shouldRevokeSessions = false;
+
+    if (body.password !== undefined) {
+      if (typeof body.password !== 'string' || body.password.length < 4 || body.password.length > 128) {
+        res.status(400).json({ error: 'Password must be between 4 and 128 characters.' });
+        return;
+      }
+      updates.passwordHash = await hashStaffPassword(body.password);
+      shouldRevokeSessions = true;
+    }
+
+    if (body.driverId !== undefined) {
+      if (body.driverId === null || body.driverId === '') {
+        updates.driverId = null;
+      } else if (typeof body.driverId === 'string') {
+        const driver = await getTaxiDriverById(body.driverId.trim());
+        if (!driver) {
+          res.status(404).json({ error: 'Selected driver not found.' });
+          return;
+        }
+        updates.driverId = driver.id;
+      } else {
+        res.status(400).json({ error: 'Invalid driver selection.' });
+        return;
+      }
+    }
+
+    if (body.active !== undefined) {
+      if (typeof body.active !== 'boolean') {
+        res.status(400).json({ error: 'Active status must be true or false.' });
+        return;
+      }
+      updates.active = body.active;
+      if (!body.active) {
+        shouldRevokeSessions = true;
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: 'Provide password, driverId, or active status to update.' });
+      return;
+    }
+
+    updates.updatedAt = new Date().toISOString();
+    const updated = await updateTaxiStaffAccount(id, updates, shouldRevokeSessions);
+    if (!updated) {
+      res.status(404).json({ error: 'Staff account not found.' });
+      return;
+    }
+
+    res.json({ success: true, account: toPublicStaffAccount(updated) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/taxi/staff/:id (Admin-only delete staff login)
+router.delete('/taxi/staff/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const deleted = await deleteTaxiStaffAccount(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Staff account not found.' });
       return;
     }
     res.json({ success: true });

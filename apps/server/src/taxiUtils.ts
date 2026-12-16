@@ -1,4 +1,12 @@
-import { TaxiDayEntry, TaxiDriver, TaxiDriverColor, TaxiExpense, TaxiSettings } from './types.js';
+import {
+  TaxiChecklistItemStatus,
+  TaxiDayEntry,
+  TaxiDriver,
+  TaxiDriverColor,
+  TaxiExpense,
+  TaxiSettings,
+  TaxiWednesdayChecklist,
+} from './types.js';
 
 export const DEFAULT_TAXI_BOUNDARY = 1700;
 export const DEFAULT_TAXI_CASHBOND = 100;
@@ -190,6 +198,43 @@ export function parseOptionalReceiptImage(raw: unknown): string | null | 'invali
   return trimmed;
 }
 
+export const WEDNESDAY_CHECKLIST_KEYS = [
+  'oil',
+  'coolant',
+  'tires',
+  'brakes',
+  'lightsAc',
+] as const;
+
+export type WednesdayChecklistKey = (typeof WEDNESDAY_CHECKLIST_KEYS)[number];
+
+export function hasWednesdayChecklistItems(
+  checklist: TaxiWednesdayChecklist | null | undefined
+): boolean {
+  if (!checklist) return false;
+  return WEDNESDAY_CHECKLIST_KEYS.some(
+    (key) => checklist[key] === 'ok' || checklist[key] === 'issue'
+  );
+}
+
+export function parseWednesdayChecklist(
+  raw: unknown
+): Omit<TaxiWednesdayChecklist, 'updatedBy' | 'updatedAt'> | null | 'invalid' {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return 'invalid';
+  const rec = raw as Record<string, unknown>;
+  const normalized: Omit<TaxiWednesdayChecklist, 'updatedBy' | 'updatedAt'> = {};
+  let count = 0;
+  for (const key of WEDNESDAY_CHECKLIST_KEYS) {
+    const val = rec[key];
+    if (val === undefined || val === null || val === '') continue;
+    if (val !== 'ok' && val !== 'issue') return 'invalid';
+    normalized[key] = val as TaxiChecklistItemStatus;
+    count += 1;
+  }
+  return count > 0 ? normalized : null;
+}
+
 export function isApprovedTaxiExpense(expense: TaxiExpense): boolean {
   return expense.status !== 'pending' && expense.status !== 'rejected';
 }
@@ -263,11 +308,19 @@ export function buildPublicTaxiState(
   for (const entry of days) {
     if (isWednesdayIso(entry.date)) {
       const wednesdayNotes = entry.wednesdayNotes ?? [];
+      const wednesdayChecklist = hasWednesdayChecklistItems(entry.wednesdayChecklist)
+        ? entry.wednesdayChecklist ?? null
+        : null;
       const odometerReading =
         typeof entry.odometerReading === 'number' && Number.isFinite(entry.odometerReading)
           ? entry.odometerReading
           : null;
-      if (wednesdayNotes.length > 0 || Boolean(entry.note) || odometerReading !== null) {
+      if (
+        wednesdayNotes.length > 0 ||
+        Boolean(entry.note) ||
+        odometerReading !== null ||
+        wednesdayChecklist !== null
+      ) {
         publicDays.push({
           date: entry.date,
           driverId: null,
@@ -278,6 +331,7 @@ export function buildPublicTaxiState(
           cashbond: 0,
           note: entry.note || '',
           wednesdayNotes,
+          wednesdayChecklist,
           odometerReading,
           updatedAt: entry.updatedAt,
         });

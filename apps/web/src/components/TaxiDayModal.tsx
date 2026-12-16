@@ -7,18 +7,27 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Gauge,
   Plus,
   Trash2,
   Wrench,
   X,
 } from 'lucide-react';
-import { TaxiDayEntry, TaxiDriver, TaxiExpense, TaxiExpenseCategory } from '../types.js';
+import {
+  TaxiChecklistItemStatus,
+  TaxiDayEntry,
+  TaxiDriver,
+  TaxiExpense,
+  TaxiExpenseCategory,
+  TaxiWednesdayChecklist,
+} from '../types.js';
 import {
   addTaxiWednesdayNote,
   createTaxiExpense,
   deleteTaxiWednesdayNote,
   saveTaxiDay,
+  saveTaxiWednesdayChecklist,
   saveTaxiWednesdayOdometer,
   UnauthorizedError,
   updateTaxiSettings,
@@ -126,14 +135,12 @@ const DriverSelectDropdown: React.FC<DriverSelectDropdownProps> = ({
         aria-invalid={isInvalid ? 'true' : 'false'}
         aria-describedby={describedBy}
         onClick={() => {
-          setIsOpen((prevOpen) => {
-            const nextOpen = !prevOpen;
-            if (nextOpen) {
-              const selectedIdx = options.findIndex((opt) => opt.value === value);
-              setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
-            }
-            return nextOpen;
-          });
+          const nextOpen = !isOpen;
+          setIsOpen(nextOpen);
+          if (nextOpen) {
+            const selectedIdx = options.findIndex((opt) => opt.value === value);
+            setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+          }
         }}
         onKeyDown={handleTriggerKeyDown}
         className={`w-full px-3 py-2 rounded-lg bg-zinc-950 border text-sm text-left flex items-center justify-between gap-2 transition-colors focus:outline-none ${
@@ -295,6 +302,17 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   );
   const [isSavingOdometer, setIsSavingOdometer] = useState(false);
   const [odometerSavedNotice, setOdometerSavedNotice] = useState(false);
+  const [checklist, setChecklist] = useState<
+    Omit<TaxiWednesdayChecklist, 'updatedBy' | 'updatedAt'>
+  >(() => ({
+    ...(existingEntry?.wednesdayChecklist?.oil ? { oil: existingEntry.wednesdayChecklist.oil } : {}),
+    ...(existingEntry?.wednesdayChecklist?.coolant ? { coolant: existingEntry.wednesdayChecklist.coolant } : {}),
+    ...(existingEntry?.wednesdayChecklist?.tires ? { tires: existingEntry.wednesdayChecklist.tires } : {}),
+    ...(existingEntry?.wednesdayChecklist?.brakes ? { brakes: existingEntry.wednesdayChecklist.brakes } : {}),
+    ...(existingEntry?.wednesdayChecklist?.lightsAc ? { lightsAc: existingEntry.wednesdayChecklist.lightsAc } : {}),
+  }));
+  const [isSavingChecklist, setIsSavingChecklist] = useState(false);
+  const [checklistSavedNotice, setChecklistSavedNotice] = useState(false);
   const [isAddingExpense, setIsAddingExpense] = useState(false);
   const [expenseCategory, setExpenseCategory] = useState<TaxiExpenseCategory>('Maintenance');
   const [expenseAmountInput, setExpenseAmountInput] = useState('');
@@ -313,59 +331,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     !existingEntry?.driverId ||
     drivers.some((driver) => driver.id === existingEntry.driverId);
 
-  useEffect(() => {
-    if (!isOpen || !dateIso) return;
-    setWedNoteAuthorId(
-      readOnly ? (drivers.length === 1 ? drivers[0].id : '') : '__admin__'
-    );
-    setWedNoteText('');
-    setWedDriverTouched(false);
-    setWedTextTouched(false);
-    setOdometerInput(
-      existingEntry?.odometerReading !== undefined && existingEntry?.odometerReading !== null
-        ? String(existingEntry.odometerReading)
-        : ''
-    );
-    setOdometerSavedNotice(false);
-    setIsAddingExpense(false);
-    setExpenseCategory('Maintenance');
-    setExpenseAmountInput('');
-    setExpenseDescription('');
-    setSyncPmsOnOilChange(true);
-    setExpenseErrorMsg(null);
-  }, [isOpen, dateIso, readOnly, drivers, existingEntry?.odometerReading]);
 
-  useEffect(() => {
-    if (!isOpen || !dateIso) return;
-    setErrorMsg(null);
-
-    const activeDriverId =
-      existingEntry?.driverId &&
-      drivers.some((driver) => driver.id === existingEntry.driverId)
-        ? existingEntry.driverId
-        : '';
-
-    setDriverId(activeDriverId);
-    setBoundaryInput(
-      existingEntry && existingEntry.boundary > 0 ? String(existingEntry.boundary) : ''
-    );
-    setExpectedBoundaryInput(
-      existingEntry && existingEntry.expectedBoundary && existingEntry.expectedBoundary > 0
-        ? String(existingEntry.expectedBoundary)
-        : activeDriverId
-        ? String(defaultBoundary)
-        : ''
-    );
-    setShortSettled(Boolean(existingEntry?.shortSettled));
-    setCashbondInput(
-      activeDriverId && existingEntry && existingEntry.cashbond > 0
-        ? String(existingEntry.cashbond)
-        : activeDriverId
-        ? '0'
-        : ''
-    );
-    setNote(existingEntry?.note ?? '');
-  }, [isOpen, dateIso, existingEntry, drivers, defaultBoundary]);
 
   useEffect(() => {
     const dialogElement = dialogRef.current;
@@ -594,6 +560,78 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     } finally {
       setIsSavingOdometer(false);
     }
+  };
+
+  const CHECKLIST_ITEMS: Array<{
+    key: 'oil' | 'coolant' | 'tires' | 'brakes' | 'lightsAc';
+    label: string;
+  }> = [
+    { key: 'oil', label: 'Oil level' },
+    { key: 'coolant', label: 'Coolant' },
+    { key: 'tires', label: 'Tires' },
+    { key: 'brakes', label: 'Brakes' },
+    { key: 'lightsAc', label: 'Lights / AC' },
+  ];
+
+  const persistChecklist = async (
+    nextChecklist: Omit<TaxiWednesdayChecklist, 'updatedBy' | 'updatedAt'>
+  ) => {
+    setErrorMsg(null);
+    setChecklistSavedNotice(false);
+    setChecklist(nextChecklist);
+    const hasAny = CHECKLIST_ITEMS.some(
+      ({ key }) => nextChecklist[key] === 'ok' || nextChecklist[key] === 'issue'
+    );
+    try {
+      setIsSavingChecklist(true);
+      await saveTaxiWednesdayChecklist(dateIso, hasAny ? nextChecklist : null);
+      await onSaved();
+      setChecklistSavedNotice(true);
+      window.setTimeout(() => setChecklistSavedNotice(false), 1800);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save inspection checklist.');
+    } finally {
+      setIsSavingChecklist(false);
+    }
+  };
+
+  const handleToggleChecklistItem = (
+    key: 'oil' | 'coolant' | 'tires' | 'brakes' | 'lightsAc'
+  ) => {
+    if (isSavingChecklist) return;
+    const current: TaxiChecklistItemStatus | undefined = checklist[key];
+    const next: Omit<TaxiWednesdayChecklist, 'updatedBy' | 'updatedAt'> = { ...checklist };
+    if (!current) {
+      next[key] = 'ok';
+    } else if (current === 'ok') {
+      next[key] = 'issue';
+    } else {
+      delete next[key];
+    }
+    void persistChecklist(next);
+  };
+
+  const allChecklistOk = CHECKLIST_ITEMS.every(({ key }) => checklist[key] === 'ok');
+  const checklistOkCount = CHECKLIST_ITEMS.filter(({ key }) => checklist[key] === 'ok').length;
+  const checklistIssueCount = CHECKLIST_ITEMS.filter(({ key }) => checklist[key] === 'issue').length;
+
+  const handleMarkAllChecklistOk = () => {
+    if (isSavingChecklist) return;
+    if (allChecklistOk) {
+      void persistChecklist({});
+      return;
+    }
+    void persistChecklist({
+      oil: 'ok',
+      coolant: 'ok',
+      tires: 'ok',
+      brakes: 'ok',
+      lightsAc: 'ok',
+    });
   };
 
   const effectivePmsTargetKm = (() => {
@@ -917,7 +955,7 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
     })),
   ];
 
-  const isAnySaving = isSaving || isSavingOdometer || isSavingExpense;
+  const isAnySaving = isSaving || isSavingOdometer || isSavingChecklist || isSavingExpense;
   const navStepDays = readOnly ? 7 : 1;
 
   const handleStepDate = (direction: -1 | 1) => {
@@ -1085,6 +1123,81 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
               </button>
             </div>
           </form>
+
+          {/* Weekly Wednesday Inspection Checklist */}
+          <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <ClipboardCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="text-xs font-medium text-zinc-200">Weekly Inspection</span>
+                {(checklistOkCount > 0 || checklistIssueCount > 0) && (
+                  <span className="text-[10px] font-medium tabular-nums text-zinc-400">
+                    {checklistOkCount}/5 OK
+                    {checklistIssueCount > 0 ? ` · ${checklistIssueCount} issue` : ''}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {checklistSavedNotice && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-400">
+                    <Check className="w-3 h-3" aria-hidden="true" />
+                    <span>Saved</span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={isSavingChecklist}
+                  onClick={handleMarkAllChecklistOk}
+                  className={`px-2 py-1 rounded-md border text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                    allChecklistOk
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                      : 'bg-[#111113] border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-zinc-100'
+                  }`}
+                >
+                  {allChecklistOk ? 'Clear All' : 'All OK'}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {CHECKLIST_ITEMS.map(({ key, label }) => {
+                const status = checklist[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={isSavingChecklist}
+                    onClick={() => handleToggleChecklistItem(key)}
+                    aria-pressed={Boolean(status)}
+                    aria-label={`${label}: ${status === 'ok' ? 'OK' : status === 'issue' ? 'Needs check' : 'Not checked'}`}
+                    className={`px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors flex items-center justify-between gap-1.5 disabled:opacity-50 ${
+                      status === 'ok'
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                        : status === 'issue'
+                        ? 'bg-amber-500/15 border-amber-500/45 text-amber-200'
+                        : 'bg-[#111113] border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                    }`}
+                  >
+                    <span className="truncate">{label}</span>
+                    {status === 'ok' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                    ) : status === 'issue' ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <span className="w-3 h-3 rounded-full border border-zinc-600 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+              <span>Tap once for OK, twice to flag an issue.</span>
+              {existingEntry?.wednesdayChecklist?.updatedBy && (
+                <span className="truncate">by {existingEntry.wednesdayChecklist.updatedBy}</span>
+              )}
+            </div>
+          </div>
 
           {(wednesdayNotes.length > 0 || Boolean(existingEntry?.note)) && (
             <div className="space-y-2 max-h-52 overflow-y-auto">

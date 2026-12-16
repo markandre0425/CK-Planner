@@ -1078,7 +1078,6 @@ export async function exportUnitCalendarPng(
   return {
     filename,
     outcome: 'ios-preview',
-    previewUrl: URL.createObjectURL(pngBlob),
     pngFile,
     pngBlob,
     shareTitle,

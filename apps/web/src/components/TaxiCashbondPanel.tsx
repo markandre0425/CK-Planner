@@ -746,7 +746,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                     </div>
                     <div className="h-[3px] w-full rounded-full bg-zinc-800 overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all ${
+                        className={`h-full rounded-full transition-[width] ${
                           summary.capReached ? 'bg-emerald-500' : 'bg-amber-400'
                         }`}
                         style={{ width: `${capPct}%` }}

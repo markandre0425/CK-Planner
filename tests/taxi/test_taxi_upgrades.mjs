@@ -203,6 +203,7 @@ test('Zero native <select> elements remain in #taxi components or BookingsTable'
     'apps/web/src/components/TaxiPlanner.tsx',
     'apps/web/src/components/TaxiQuickFillModal.tsx',
     'apps/web/src/components/TaxiStaffMaintenancePanel.tsx',
+    'apps/web/src/components/TaxiStaffAccountsModal.tsx',
   ];
 
   for (const relPath of checkedFiles) {
@@ -1218,4 +1219,246 @@ test('Staff upgrades: Recent Decisions, PMS/Renewal badges, Driver-scoped logins
   );
   assert.match(staffCashbondHtml, /Copy Statement/);
   assert.doesNotMatch(staffCashbondHtml, /Net Profit/);
+});
+
+test('Weekly Wednesday Inspection Checklist: validation, public state preservation, CSV export, and modal rendering', async () => {
+  const taxiUtilsPath = path.join(REPO_ROOT, 'apps/server/dist/taxiUtils.js');
+  const {
+    buildPublicTaxiState,
+    parseWednesdayChecklist,
+  } = await import(pathToFileURL(taxiUtilsPath).href);
+
+  assert.equal(parseWednesdayChecklist(null), null);
+  assert.equal(parseWednesdayChecklist({}), null);
+  assert.equal(parseWednesdayChecklist({ oil: 'bad' }), 'invalid');
+  assert.deepEqual(
+    parseWednesdayChecklist({
+      oil: 'ok',
+      coolant: 'ok',
+      tires: 'ok',
+      brakes: 'issue',
+      lightsAc: 'ok',
+    }),
+    { oil: 'ok', coolant: 'ok', tires: 'ok', brakes: 'issue', lightsAc: 'ok' }
+  );
+
+  const wedEntry = {
+    date: '2026-12-09',
+    driverId: null,
+    driverName: null,
+    boundary: 0,
+    cashbond: 0,
+    note: '',
+    wednesdayNotes: [],
+    wednesdayChecklist: {
+      oil: 'ok',
+      coolant: 'ok',
+      tires: 'ok',
+      brakes: 'issue',
+      lightsAc: 'ok',
+      updatedBy: 'Juan Dela Cruz',
+      updatedAt: '2026-12-09T09:00:00Z',
+    },
+    odometerReading: 124600,
+    updatedAt: '2026-12-09T09:00:00Z',
+  };
+
+  const publicState = buildPublicTaxiState([], [wedEntry]);
+  assert.equal(publicState.days.length, 1);
+  assert.equal(publicState.days[0].wednesdayChecklist?.brakes, 'issue');
+  assert.equal(publicState.days[0].wednesdayChecklist?.updatedBy, 'Juan Dela Cruz');
+
+  const { buildTaxiMonthlyCsv } = await importBundledWebModule(
+    'apps/web/src/utils/exportTaxiCsv.ts'
+  );
+  const csv = buildTaxiMonthlyCsv({
+    displayMonth: new Date(2026, 11, 1),
+    days: [wedEntry],
+    expenses: [],
+  });
+  assert.match(csv, /Checklist: 4 OK, Issue: Brakes/);
+
+  const routesSrc = readRepoFile('apps/server/src/routes.ts');
+  assert.match(routesSrc, /\/taxi\/wednesday\/:date\/checklist/);
+
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+  const tmpFile = path.join(REPO_ROOT, 'apps/web', `.tmp-test-TaxiDayModal-${Date.now()}.cjs`);
+  execFileSync(
+    esbuildBin,
+    [
+      path.join(REPO_ROOT, 'apps/web/src/components/TaxiDayModal.tsx'),
+      '--bundle',
+      '--format=cjs',
+      '--platform=node',
+      '--jsx=automatic',
+      '--external:react',
+      '--external:react/jsx-runtime',
+      '--external:react-dom',
+      `--outfile=${tmpFile}`,
+    ],
+    { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+  );
+  try {
+    const { TaxiDayModal } = webRequire(tmpFile);
+    const modalHtml = renderToStaticMarkup(
+      React.createElement(TaxiDayModal, {
+        isOpen: true,
+        readOnly: true,
+        dateIso: '2026-12-09',
+        existingEntry: wedEntry,
+        drivers: [],
+        driverBalances: new Map(),
+        dayExpenses: [],
+        defaultBoundary: 1700,
+        defaultCashbond: 100,
+        onClose: () => {},
+        onSaved: () => {},
+      })
+    );
+    assert.match(modalHtml, /Weekly Inspection/);
+    assert.match(modalHtml, /4\/5 OK/);
+    assert.match(modalHtml, /1 issue/);
+    assert.match(modalHtml, /Oil level/);
+    assert.match(modalHtml, /Coolant/);
+    assert.match(modalHtml, /Tires/);
+    assert.match(modalHtml, /Brakes/);
+    assert.match(modalHtml, /Lights \/ AC/);
+    assert.match(modalHtml, /by Juan Dela Cruz/);
+    assert.match(modalHtml, /All OK/);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
+});
+
+test('In-App Staff Account Manager: scrypt hashing, instant session revocation, dynamic driver scope, routes, and modal render', async () => {
+  const authPath = path.join(REPO_ROOT, 'apps/server/dist/auth.js');
+  const {
+    hashStaffPassword,
+    verifyStaffPassword,
+    createSessionToken,
+    verifySessionToken,
+    validateSessionAgainstDb,
+  } = await import(pathToFileURL(authPath).href);
+
+  const hash = await hashStaffPassword('driverPass123');
+  assert.match(hash, /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+  assert.equal(await verifyStaffPassword('driverPass123', hash), true);
+  assert.equal(await verifyStaffPassword('wrongPass', hash), false);
+
+  const secret = 'test-session-secret-key';
+  const token = createSessionToken('driver_juan', secret, 'viewer', 60_000, 'drv-1', {
+    sid: 'staff-1',
+    v: 1,
+  });
+  const parsed = verifySessionToken(token, secret);
+  assert.ok(parsed);
+  assert.equal(parsed.u, 'driver_juan');
+  assert.equal(parsed.r, 'viewer');
+  assert.equal(parsed.sid, 'staff-1');
+  assert.equal(parsed.v, 1);
+
+  // Active account with matching tokenVersion passes and reflects latest driverId
+  const activeResult = await validateSessionAgainstDb(parsed, async () => ({
+    id: 'staff-1',
+    username: 'driver_juan',
+    usernameLower: 'driver_juan',
+    passwordHash: hash,
+    driverId: 'drv-2',
+    active: true,
+    tokenVersion: 1,
+    lastLoginAt: null,
+    createdAt: '2026-12-16T00:00:00Z',
+    updatedAt: '2026-12-16T00:00:00Z',
+  }));
+  assert.ok(activeResult);
+  assert.equal(activeResult.d, 'drv-2');
+
+  // Disabled account is immediately revoked
+  const disabledResult = await validateSessionAgainstDb(parsed, async () => ({
+    id: 'staff-1',
+    username: 'driver_juan',
+    usernameLower: 'driver_juan',
+    passwordHash: hash,
+    driverId: 'drv-1',
+    active: false,
+    tokenVersion: 1,
+    lastLoginAt: null,
+    createdAt: '2026-12-16T00:00:00Z',
+    updatedAt: '2026-12-16T00:00:00Z',
+  }));
+  assert.equal(disabledResult, null);
+
+  // Password reset (incremented tokenVersion) immediately revokes old cookie
+  const resetResult = await validateSessionAgainstDb(parsed, async () => ({
+    id: 'staff-1',
+    username: 'driver_juan',
+    usernameLower: 'driver_juan',
+    passwordHash: hash,
+    driverId: 'drv-1',
+    active: true,
+    tokenVersion: 2,
+    lastLoginAt: null,
+    createdAt: '2026-12-16T00:00:00Z',
+    updatedAt: '2026-12-16T00:00:00Z',
+  }));
+  assert.equal(resetResult, null);
+
+  // Deleted account immediately revokes old cookie
+  const deletedResult = await validateSessionAgainstDb(parsed, async () => null);
+  assert.equal(deletedResult, null);
+
+  const routesSrc = readRepoFile('apps/server/src/routes.ts');
+  assert.match(routesSrc, /router\.get\('\/taxi\/staff'/);
+  assert.match(routesSrc, /router\.post\('\/taxi\/staff'/);
+  assert.match(routesSrc, /router\.patch\('\/taxi\/staff\/:id'/);
+  assert.match(routesSrc, /router\.delete\('\/taxi\/staff\/:id'/);
+
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+  const tmpFile = path.join(REPO_ROOT, 'apps/web', `.tmp-test-TaxiStaffAccountsModal-${Date.now()}.cjs`);
+  execFileSync(
+    esbuildBin,
+    [
+      path.join(REPO_ROOT, 'apps/web/src/components/TaxiStaffAccountsModal.tsx'),
+      '--bundle',
+      '--format=cjs',
+      '--platform=node',
+      '--jsx=automatic',
+      '--external:react',
+      '--external:react/jsx-runtime',
+      '--external:react-dom',
+      `--outfile=${tmpFile}`,
+    ],
+    { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+  );
+  try {
+    const { TaxiStaffAccountsModal } = webRequire(tmpFile);
+    const html = renderToStaticMarkup(
+      React.createElement(TaxiStaffAccountsModal, {
+        isOpen: true,
+        drivers: [
+          {
+            id: 'drv-1',
+            name: 'Juan Dela Cruz',
+            initialCashbond: 0,
+            cashbondCap: null,
+            deductions: [],
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        onClose: () => {},
+      })
+    );
+    assert.match(html, /Staff Accounts/);
+    assert.match(html, /Add Staff Login/);
+    assert.match(html, /Admin login stays in Vercel env vars for lockout safety/);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
 });

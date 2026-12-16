@@ -6,7 +6,9 @@ import {
   UpdateBookingPayload,
   AvailabilityCheckResponse,
   CreateTaxiExpensePayload,
+  CreateTaxiStaffPayload,
   UpdateTaxiExpensePayload,
+  UpdateTaxiStaffPayload,
   SaveTaxiDayPayload,
   TaxiDayEntry,
   TaxiDeductionType,
@@ -14,7 +16,10 @@ import {
   TaxiDriverColor,
   TaxiExpense,
   TaxiSettings,
+  TaxiStaffAccount,
+  TaxiStaffListResponse,
   TaxiStateResponse,
+  TaxiWednesdayChecklist,
   UpdateTaxiSettingsPayload,
   UnitPreferences,
   UpdateUnitPreferencesPayload,
@@ -623,4 +628,67 @@ export async function saveTaxiWednesdayOdometer(
     'Failed to save odometer reading'
   );
   return odoResponse.day ?? null;
+}
+
+export async function saveTaxiWednesdayChecklist(
+  date: string,
+  checklist: Omit<TaxiWednesdayChecklist, 'updatedBy' | 'updatedAt'> | null
+): Promise<TaxiDayEntry | null> {
+  const checklistResponse = await requestTaxiJson<{ day: TaxiDayEntry | null }>(
+    `/taxi/wednesday/${encodeURIComponent(date)}/checklist`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ checklist }),
+    },
+    'Failed to save inspection checklist'
+  );
+  return checklistResponse.day ?? null;
+}
+
+export async function fetchTaxiStaffAccounts(): Promise<TaxiStaffListResponse> {
+  const response = await requestTaxiJson<{
+    accounts?: TaxiStaffAccount[];
+    envFallbackCount?: number;
+  }>('/taxi/staff', undefined, 'Failed to load staff accounts');
+  return {
+    accounts: response.accounts || [],
+    envFallbackCount: response.envFallbackCount ?? 0,
+  };
+}
+
+export async function createTaxiStaffAccount(
+  payload: CreateTaxiStaffPayload
+): Promise<TaxiStaffAccount> {
+  const response = await requestTaxiJson<{ account: TaxiStaffAccount }>(
+    '/taxi/staff',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to create staff login'
+  );
+  return response.account;
+}
+
+export async function updateTaxiStaffAccount(
+  accountId: string,
+  payload: UpdateTaxiStaffPayload
+): Promise<TaxiStaffAccount> {
+  const response = await requestTaxiJson<{ account: TaxiStaffAccount }>(
+    `/taxi/staff/${encodeURIComponent(accountId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    'Failed to update staff login'
+  );
+  return response.account;
+}
+
+export async function deleteTaxiStaffAccount(accountId: string): Promise<void> {
+  await requestTaxiJson<Record<string, unknown>>(
+    `/taxi/staff/${encodeURIComponent(accountId)}`,
+    { method: 'DELETE' },
+    'Failed to delete staff login'
+  );
 }
