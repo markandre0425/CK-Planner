@@ -19,10 +19,16 @@ import {
   SlidersHorizontal,
   Tag,
   Trash2,
+  Wallet,
   Wrench,
   X,
 } from 'lucide-react';
-import { TaxiExpense, TaxiExpenseCategory, TaxiSettings } from '../types.js';
+import {
+  TaxiExpense,
+  TaxiExpenseCategory,
+  TaxiExpensePaymentSource,
+  TaxiSettings,
+} from '../types.js';
 import {
   createTaxiExpense,
   deleteTaxiExpense,
@@ -226,6 +232,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   onUnauthorized,
 }) => {
   const [scope, setScope] = useState<'month' | 'all'>('month');
+  const [sourceFilter, setSourceFilter] = useState<'all' | TaxiExpensePaymentSource>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | TaxiExpenseCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'date-desc' | 'amount-desc'>('date-desc');
@@ -245,6 +252,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   const [category, setCategory] = useState<TaxiExpenseCategory>('Maintenance');
   const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
+  const [paymentSource, setPaymentSource] = useState<TaxiExpensePaymentSource>('owner');
   const [syncPmsOnOilChange, setSyncPmsOnOilChange] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -254,12 +262,14 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   const [editCategory, setEditCategory] = useState<TaxiExpenseCategory>('Maintenance');
   const [editAmountInput, setEditAmountInput] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editPaymentSource, setEditPaymentSource] = useState<TaxiExpensePaymentSource>('owner');
   const [isUpdatingExpense, setIsUpdatingExpense] = useState(false);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [reviewAmounts, setReviewAmounts] = useState<Record<string, string>>({});
+  const [reviewSources, setReviewSources] = useState<Record<string, TaxiExpensePaymentSource>>({});
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [reviewSyncPms, setReviewSyncPms] = useState<Record<string, boolean>>({});
   const [reviewingId, setReviewingId] = useState<string | null>(null);
@@ -299,6 +309,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredExpenses = scopedExpenses.filter((item) => {
+    if (sourceFilter !== 'all' && (item.paymentSource ?? 'owner') !== sourceFilter) return false;
     if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
     if (!normalizedQuery) return true;
     return (
@@ -434,6 +445,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
         category,
         amount: parsedAmount,
         description: description.trim(),
+        paymentSource,
       });
       if (category === 'Oil & Fluids' && syncPmsOnOilChange && latestOdometer) {
         await updateTaxiSettings({ lastPmsOdometer: latestOdometer.reading });
@@ -441,6 +453,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
       await onStateChanged();
       setAmountInput('');
       setDescription('');
+      setPaymentSource('owner');
       setSyncPmsOnOilChange(true);
       setIsAdding(false);
     } catch (err) {
@@ -462,6 +475,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
     setEditCategory(expenseItem.category);
     setEditAmountInput(String(expenseItem.amount));
     setEditDescription(expenseItem.description);
+    setEditPaymentSource(expenseItem.paymentSource === 'petty_cash' ? 'petty_cash' : 'owner');
   };
 
   const handleSaveEditedExpense = async (formEvent: React.FormEvent, expenseId: string) => {
@@ -489,6 +503,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
         category: editCategory,
         amount: parsedAmount,
         description: editDescription.trim(),
+        paymentSource: editPaymentSource,
       });
       await onStateChanged();
       setEditingExpenseId(null);
@@ -539,12 +554,14 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
       Boolean(reviewSyncPms[pendingItem.id]);
 
     const noteVal = (reviewNotes[pendingItem.id] ?? '').trim();
+    const chosenSource: TaxiExpensePaymentSource = reviewSources[pendingItem.id] ?? 'owner';
 
     try {
       setReviewingId(pendingItem.id);
       await updateTaxiExpense(pendingItem.id, {
         status: 'approved',
         amount: parsedAmount,
+        paymentSource: chosenSource,
         reviewNote: noteVal,
       });
       if (shouldSyncPms && latestOdometer) {
@@ -679,6 +696,31 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
             <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Service &amp; Renewals</span>
           </button>
+
+          <div className="flex items-center p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
+            {(
+              [
+                ['all', 'All'],
+                ['petty_cash', 'Petty Cash'],
+                ['owner', 'Owner'],
+              ] as const
+            ).map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setSourceFilter(val)}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+                  sourceFilter === val
+                    ? val === 'petty_cash'
+                      ? 'bg-teal-500/20 text-teal-300'
+                      : 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
 
           <div className="flex items-center p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
             <button
@@ -923,6 +965,41 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                     </div>
 
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0">
+                      <div className="inline-flex items-center p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReviewSources((prev) => ({
+                              ...prev,
+                              [pendingItem.id]: 'owner',
+                            }))
+                          }
+                          className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                            (reviewSources[pendingItem.id] ?? 'owner') === 'owner'
+                              ? 'bg-zinc-800 text-zinc-100'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          Owner
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReviewSources((prev) => ({
+                              ...prev,
+                              [pendingItem.id]: 'petty_cash',
+                            }))
+                          }
+                          className={`px-2 py-1 rounded text-[11px] font-medium transition-colors inline-flex items-center gap-1 ${
+                            reviewSources[pendingItem.id] === 'petty_cash'
+                              ? 'bg-teal-500/20 text-teal-300'
+                              : 'text-zinc-400 hover:text-teal-300'
+                          }`}
+                        >
+                          <Wallet className="w-3 h-3" aria-hidden="true" />
+                          <span>Petty Cash</span>
+                        </button>
+                      </div>
                       <div className="relative w-28">
                         <span
                           className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-zinc-500 pointer-events-none"
@@ -1125,7 +1202,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
             />
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <input
               type="text"
               required
@@ -1136,6 +1213,34 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
               onChange={(event) => setDescription(event.target.value)}
               className="min-w-0 flex-1 px-2.5 py-1.5 rounded-md bg-[#111113] border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-500"
             />
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[11px] text-zinc-400">Paid from:</span>
+              <div className="inline-flex items-center p-0.5 rounded-md bg-[#111113] border border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setPaymentSource('owner')}
+                  className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                    paymentSource === 'owner'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Owner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentSource('petty_cash')}
+                  className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors inline-flex items-center gap-1 ${
+                    paymentSource === 'petty_cash'
+                      ? 'bg-teal-500/20 text-teal-300'
+                      : 'text-zinc-400 hover:text-teal-300'
+                  }`}
+                >
+                  <Wallet className="w-3 h-3" aria-hidden="true" />
+                  <span>Petty Cash</span>
+                </button>
+              </div>
+            </div>
             <button
               type="submit"
               disabled={isSaving}
@@ -1222,7 +1327,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                       className="min-w-0 w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-rose-500 tabular-nums"
                     />
                   </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="text"
                       required
@@ -1232,6 +1337,31 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                       onChange={(event) => setEditDescription(event.target.value)}
                       className="min-w-0 flex-1 px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-rose-500"
                     />
+                    <div className="inline-flex items-center p-0.5 rounded-md bg-zinc-950 border border-zinc-800 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setEditPaymentSource('owner')}
+                        className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                          editPaymentSource === 'owner'
+                            ? 'bg-zinc-800 text-zinc-100'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        Owner
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditPaymentSource('petty_cash')}
+                        className={`px-2 py-1 rounded text-[11px] font-medium transition-colors inline-flex items-center gap-1 ${
+                          editPaymentSource === 'petty_cash'
+                            ? 'bg-teal-500/20 text-teal-300'
+                            : 'text-zinc-400 hover:text-teal-300'
+                        }`}
+                      >
+                        <Wallet className="w-3 h-3" aria-hidden="true" />
+                        <span>Petty Cash</span>
+                      </button>
+                    </div>
                     <div className="flex items-center justify-end gap-1.5 shrink-0">
                       <button
                         type="button"
@@ -1260,10 +1390,18 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                 className="py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-                  <span className="w-fit inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 shrink-0">
-                    <ExpenseCategoryIcon category={expense.category} className="w-3 h-3 shrink-0" />
-                    <span>{expense.category}</span>
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <span className="w-fit inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 shrink-0">
+                      <ExpenseCategoryIcon category={expense.category} className="w-3 h-3 shrink-0" />
+                      <span>{expense.category}</span>
+                    </span>
+                    {expense.paymentSource === 'petty_cash' && (
+                      <span className="w-fit inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 text-[10px] font-medium text-teal-300 shrink-0">
+                        <Wallet className="w-2.5 h-2.5" aria-hidden="true" />
+                        <span>Petty Cash</span>
+                      </span>
+                    )}
+                  </div>
                   <div className="min-w-0">
                     <div className="text-zinc-200 truncate">{expense.description}</div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500">

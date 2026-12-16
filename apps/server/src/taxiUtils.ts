@@ -4,12 +4,15 @@ import {
   TaxiDriver,
   TaxiDriverColor,
   TaxiExpense,
+  TaxiExpensePaymentSource,
+  TaxiPettyCashEntry,
   TaxiSettings,
   TaxiWednesdayChecklist,
 } from './types.js';
 
 export const DEFAULT_TAXI_BOUNDARY = 1700;
 export const DEFAULT_TAXI_CASHBOND = 100;
+export const DEFAULT_TAXI_PETTY_CASH_LOW_THRESHOLD = 500;
 
 export const VALID_TAXI_DRIVER_COLORS: readonly TaxiDriverColor[] = [
   'sky',
@@ -237,6 +240,68 @@ export function parseWednesdayChecklist(
 
 export function isApprovedTaxiExpense(expense: TaxiExpense): boolean {
   return expense.status !== 'pending' && expense.status !== 'rejected';
+}
+
+export function parseTaxiExpensePaymentSource(
+  raw: unknown
+): TaxiExpensePaymentSource | 'invalid' {
+  if (raw === undefined || raw === null || raw === '') return 'owner';
+  if (raw === 'owner' || raw === 'petty_cash') return raw;
+  return 'invalid';
+}
+
+export interface PettyCashSummary {
+  balance: number;
+  totalTopups: number;
+  totalWithdrawals: number;
+  totalAdjustments: number;
+  totalSpent: number;
+  lowBalance: boolean;
+  negative: boolean;
+}
+
+export function calculatePettyCashSummary(
+  entries: TaxiPettyCashEntry[],
+  expenses: TaxiExpense[],
+  lowThreshold = DEFAULT_TAXI_PETTY_CASH_LOW_THRESHOLD
+): PettyCashSummary {
+  let totalTopups = 0;
+  let totalWithdrawals = 0;
+  let totalAdjustments = 0;
+
+  for (const entry of entries) {
+    const amt = Number(entry.amount) || 0;
+    if (entry.type === 'topup') {
+      totalTopups = roundCurrency(totalTopups + Math.max(0, amt));
+    } else if (entry.type === 'withdrawal') {
+      totalWithdrawals = roundCurrency(totalWithdrawals + Math.max(0, amt));
+    } else if (entry.type === 'adjustment') {
+      totalAdjustments = roundCurrency(totalAdjustments + amt);
+    }
+  }
+
+  let totalSpent = 0;
+  for (const expense of expenses) {
+    if (!isApprovedTaxiExpense(expense)) continue;
+    if (expense.paymentSource !== 'petty_cash') continue;
+    totalSpent = roundCurrency(totalSpent + Math.max(0, expense.amount || 0));
+  }
+
+  const balance = roundCurrency(
+    totalTopups - totalWithdrawals + totalAdjustments - totalSpent
+  );
+  const negative = balance < 0;
+  const lowBalance = !negative && balance <= lowThreshold;
+
+  return {
+    balance,
+    totalTopups,
+    totalWithdrawals,
+    totalAdjustments,
+    totalSpent,
+    lowBalance,
+    negative,
+  };
 }
 
 export function resolveScopedDriver(

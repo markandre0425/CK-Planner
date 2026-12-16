@@ -6,6 +6,7 @@ import {
   UpdateBookingPayload,
   AvailabilityCheckResponse,
   CreateTaxiExpensePayload,
+  CreateTaxiPettyCashPayload,
   CreateTaxiStaffPayload,
   UpdateTaxiExpensePayload,
   UpdateTaxiStaffPayload,
@@ -15,6 +16,7 @@ import {
   TaxiDriver,
   TaxiDriverColor,
   TaxiExpense,
+  TaxiPettyCashEntry,
   TaxiSettings,
   TaxiStaffAccount,
   TaxiStaffListResponse,
@@ -363,6 +365,7 @@ export async function fetchTaxiState(signal?: AbortSignal): Promise<TaxiStateRes
     drivers?: TaxiDriver[];
     days?: TaxiDayEntry[];
     expenses?: TaxiExpense[];
+    pettyCash?: TaxiPettyCashEntry[];
     settings?: TaxiSettings;
   }>(
     '/taxi/state',
@@ -373,9 +376,11 @@ export async function fetchTaxiState(signal?: AbortSignal): Promise<TaxiStateRes
     drivers: statePayload.drivers || [],
     days: statePayload.days || [],
     expenses: statePayload.expenses || [],
+    pettyCash: statePayload.pettyCash || [],
     settings: {
       defaultBoundary: statePayload.settings?.defaultBoundary ?? 1700,
       defaultCashbond: statePayload.settings?.defaultCashbond ?? 100,
+      pettyCashLowThreshold: statePayload.settings?.pettyCashLowThreshold ?? 500,
       pmsIntervalKm: statePayload.settings?.pmsIntervalKm ?? 5000,
       lastPmsOdometer: statePayload.settings?.lastPmsOdometer ?? null,
       ltoExpiry: statePayload.settings?.ltoExpiry ?? null,
@@ -407,9 +412,11 @@ export async function fetchPublicTaxiState(signal?: AbortSignal): Promise<TaxiSt
     drivers: publicPayload.drivers || [],
     days: publicPayload.days || [],
     expenses: publicPayload.expenses || [],
+    pettyCash: [],
     settings: {
       defaultBoundary: 0,
       defaultCashbond: 0,
+      pettyCashLowThreshold: 500,
       pmsIntervalKm: publicPayload.reminders?.pmsIntervalKm ?? 5000,
       lastPmsOdometer: publicPayload.reminders?.lastPmsOdometer ?? null,
       ltoExpiry: publicPayload.reminders?.ltoExpiry ?? null,
@@ -563,6 +570,28 @@ export async function deleteTaxiExpense(expenseId: string): Promise<void> {
     `/taxi/expenses/${encodeURIComponent(expenseId)}`,
     { method: 'DELETE' },
     'Failed to delete expense'
+  );
+}
+
+export async function createTaxiPettyCashEntry(
+  payload: CreateTaxiPettyCashPayload
+): Promise<TaxiPettyCashEntry> {
+  const data = await requestTaxiJson<{ entry: TaxiPettyCashEntry }>(
+    '/taxi/petty-cash',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to save petty cash entry'
+  );
+  return data.entry;
+}
+
+export async function deleteTaxiPettyCashEntry(entryId: string): Promise<void> {
+  await requestTaxiJson<Record<string, unknown>>(
+    `/taxi/petty-cash/${encodeURIComponent(entryId)}`,
+    { method: 'DELETE' },
+    'Failed to delete petty cash entry'
   );
 }
 

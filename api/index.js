@@ -56112,6 +56112,7 @@ var import_mongodb = __toESM(require_lib6());
 // src/taxiUtils.ts
 var DEFAULT_TAXI_BOUNDARY = 1700;
 var DEFAULT_TAXI_CASHBOND = 100;
+var DEFAULT_TAXI_PETTY_CASH_LOW_THRESHOLD = 500;
 var VALID_TAXI_DRIVER_COLORS = [
   "sky",
   "emerald",
@@ -56197,6 +56198,11 @@ function parseWednesdayChecklist(raw) {
     count += 1;
   }
   return count > 0 ? normalized : null;
+}
+function parseTaxiExpensePaymentSource(raw) {
+  if (raw === void 0 || raw === null || raw === "") return "owner";
+  if (raw === "owner" || raw === "petty_cash") return raw;
+  return "invalid";
 }
 function resolveScopedDriver(drivers, driverRef) {
   if (!driverRef || !driverRef.trim()) return null;
@@ -56328,10 +56334,22 @@ function toTaxiDayDoc(entry) {
 }
 function toTaxiExpense(doc) {
   const { _id, ...rest } = doc;
-  return { id: _id, ...rest };
+  return {
+    id: _id,
+    ...rest,
+    paymentSource: rest.paymentSource === "petty_cash" ? "petty_cash" : "owner"
+  };
 }
 function toTaxiExpenseDoc(expense) {
   const { id, ...rest } = expense;
+  return { _id: id, ...rest };
+}
+function toTaxiPettyCashEntry(doc) {
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest };
+}
+function toTaxiPettyCashDoc(entry) {
+  const { id, ...rest } = entry;
   return { _id: id, ...rest };
 }
 function toTaxiStaffAccount(doc) {
@@ -56383,6 +56401,10 @@ async function getTaxiDaysCollection() {
 async function getTaxiExpensesCollection() {
   const db = await getDb();
   return db.collection("taxi_expenses");
+}
+async function getTaxiPettyCashCollection() {
+  const db = await getDb();
+  return db.collection("taxi_petty_cash");
 }
 async function getTaxiSettingsCollection() {
   const db = await getDb();
@@ -56676,6 +56698,20 @@ async function deletePendingTaxiExpenseBySubmitter(id, submittedBy) {
   const existing = await col.findOne({ _id: id });
   return existing ? "forbidden" : "not_found";
 }
+async function getAllTaxiPettyCashEntries() {
+  const col = await getTaxiPettyCashCollection();
+  const docs = await col.find({}).sort({ date: -1, createdAt: -1 }).toArray();
+  return docs.map(toTaxiPettyCashEntry);
+}
+async function insertTaxiPettyCashEntry(entry) {
+  const col = await getTaxiPettyCashCollection();
+  await col.insertOne(toTaxiPettyCashDoc(entry));
+}
+async function deleteTaxiPettyCashEntry(id) {
+  const col = await getTaxiPettyCashCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
 function validNonNegOrFallback(val, fallback) {
   return typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : fallback;
 }
@@ -56689,6 +56725,10 @@ async function getTaxiSettings() {
   return {
     defaultBoundary: validNonNegOrFallback(doc?.defaultBoundary, DEFAULT_TAXI_BOUNDARY),
     defaultCashbond: validNonNegOrFallback(doc?.defaultCashbond, DEFAULT_TAXI_CASHBOND),
+    pettyCashLowThreshold: validNonNegOrFallback(
+      doc?.pettyCashLowThreshold,
+      DEFAULT_TAXI_PETTY_CASH_LOW_THRESHOLD
+    ),
     pmsIntervalKm: typeof doc?.pmsIntervalKm === "number" && Number.isFinite(doc.pmsIntervalKm) && doc.pmsIntervalKm >= 100 ? Math.round(doc.pmsIntervalKm) : DEFAULT_PMS_INTERVAL_KM,
     lastPmsOdometer: typeof doc?.lastPmsOdometer === "number" && Number.isFinite(doc.lastPmsOdometer) && doc.lastPmsOdometer >= 0 ? Math.round(doc.lastPmsOdometer) : null,
     ltoExpiry: validOptionalDateOrNull(doc?.ltoExpiry),
@@ -58148,13 +58188,14 @@ function parseOptionalCashbondCap(raw) {
 }
 router.get("/taxi/state", async (_req, res, next) => {
   try {
-    const [drivers, days, expenses, settings] = await Promise.all([
+    const [drivers, days, expenses, pettyCash, settings] = await Promise.all([
       getAllTaxiDrivers(),
       getAllTaxiDays(),
       getAllTaxiExpenses(),
+      getAllTaxiPettyCashEntries(),
       getTaxiSettings()
     ]);
-    res.json({ drivers, days, expenses, settings });
+    res.json({ drivers, days, expenses, pettyCash, settings });
   } catch (err) {
     next(err);
   }
@@ -58169,12 +58210,13 @@ router.patch("/taxi/settings", async (req, res, next) => {
     const body = req.body;
     const hasBoundary = body?.defaultBoundary !== void 0;
     const hasCashbond = body?.defaultCashbond !== void 0;
+    const hasPettyCashLowThreshold = body?.pettyCashLowThreshold !== void 0;
     const hasPmsInterval = body?.pmsIntervalKm !== void 0;
     const hasLastPmsOdo = body?.lastPmsOdometer !== void 0;
     const hasLtoExpiry = body?.ltoExpiry !== void 0;
     const hasFranchiseExpiry = body?.franchiseExpiry !== void 0;
     const hasInsuranceExpiry = body?.insuranceExpiry !== void 0;
-    if (!hasBoundary && !hasCashbond && !hasPmsInterval && !hasLastPmsOdo && !hasLtoExpiry && !hasFranchiseExpiry && !hasInsuranceExpiry) {
+    if (!hasBoundary && !hasCashbond && !hasPettyCashLowThreshold && !hasPmsInterval && !hasLastPmsOdo && !hasLtoExpiry && !hasFranchiseExpiry && !hasInsuranceExpiry) {
       res.status(400).json({ error: "Provide at least one taxi setting to update." });
       return;
     }
@@ -58186,6 +58228,11 @@ router.patch("/taxi/settings", async (req, res, next) => {
     const parsedCashbond = hasCashbond ? parseDefaultBoundary(body.defaultCashbond) : void 0;
     if (parsedCashbond === "invalid") {
       res.status(400).json({ error: "Default cashbond must be 0 or greater." });
+      return;
+    }
+    const parsedPettyCashThreshold = hasPettyCashLowThreshold ? parseDefaultBoundary(body.pettyCashLowThreshold) : void 0;
+    if (parsedPettyCashThreshold === "invalid") {
+      res.status(400).json({ error: "Petty cash low alert threshold must be 0 or greater." });
       return;
     }
     let parsedPmsInterval;
@@ -58230,6 +58277,7 @@ router.patch("/taxi/settings", async (req, res, next) => {
       {
         defaultBoundary: parsedBoundary ?? currentSettings.defaultBoundary,
         defaultCashbond: parsedCashbond ?? currentSettings.defaultCashbond,
+        pettyCashLowThreshold: parsedPettyCashThreshold ?? currentSettings.pettyCashLowThreshold,
         pmsIntervalKm: parsedPmsInterval ?? currentSettings.pmsIntervalKm,
         lastPmsOdometer: parsedLastPmsOdo !== void 0 ? parsedLastPmsOdo : currentSettings.lastPmsOdometer,
         ltoExpiry: parsedLtoExpiry !== void 0 ? parsedLtoExpiry : currentSettings.ltoExpiry,
@@ -58525,6 +58573,11 @@ router.post("/taxi/expenses", async (req, res, next) => {
       res.status(400).json({ error: "Description is required (max 200 characters)." });
       return;
     }
+    const parsedSource = parseTaxiExpensePaymentSource(body.paymentSource);
+    if (parsedSource === "invalid") {
+      res.status(400).json({ error: 'Payment source must be "owner" or "petty_cash".' });
+      return;
+    }
     const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
     if (parsedReceipt === "invalid") {
       res.status(400).json({ error: "Receipt image must be a JPEG, PNG, or WebP under 500 KB." });
@@ -58537,6 +58590,7 @@ router.post("/taxi/expenses", async (req, res, next) => {
       category: body.category,
       amount: roundCurrency2(amount),
       description,
+      paymentSource: parsedSource,
       status: "approved",
       approvedAt: now,
       receiptImage: parsedReceipt,
@@ -58582,6 +58636,14 @@ router.patch("/taxi/expenses/:id", async (req, res, next) => {
         return;
       }
       updates.description = trimmedDescription;
+    }
+    if (body.paymentSource !== void 0) {
+      const parsedSource = parseTaxiExpensePaymentSource(body.paymentSource);
+      if (parsedSource === "invalid") {
+        res.status(400).json({ error: 'Payment source must be "owner" or "petty_cash".' });
+        return;
+      }
+      updates.paymentSource = parsedSource;
     }
     if (body.status !== void 0) {
       if (body.status !== "approved" && body.status !== "pending" && body.status !== "rejected") {
@@ -58636,6 +58698,57 @@ router.delete("/taxi/expenses/:id", async (req, res, next) => {
     const deleted = await deleteTaxiExpense(id);
     if (!deleted) {
       res.status(404).json({ error: "Expense not found." });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+var VALID_PETTY_CASH_TYPES = ["topup", "withdrawal", "adjustment"];
+router.post("/taxi/petty-cash", async (req, res, next) => {
+  try {
+    const body = req.body;
+    if (typeof body.date !== "string" || !isValidIsoDate(body.date)) {
+      res.status(400).json({ error: "Valid date (YYYY-MM-DD) is required." });
+      return;
+    }
+    if (!VALID_PETTY_CASH_TYPES.includes(body.type)) {
+      res.status(400).json({ error: 'Type must be "topup", "withdrawal", or "adjustment".' });
+      return;
+    }
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount === 0 || body.type !== "adjustment" && amount <= 0) {
+      res.status(400).json({
+        error: body.type === "adjustment" ? "Adjustment amount must be a non-zero number." : "Amount must be greater than 0."
+      });
+      return;
+    }
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    if (!note || note.length > 200) {
+      res.status(400).json({ error: "Note is required (max 200 characters)." });
+      return;
+    }
+    const entry = {
+      id: `pc-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      date: body.date,
+      type: body.type,
+      amount: roundCurrency2(amount),
+      note,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await insertTaxiPettyCashEntry(entry);
+    res.status(201).json({ success: true, entry });
+  } catch (err) {
+    next(err);
+  }
+});
+router.delete("/taxi/petty-cash/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const deleted = await deleteTaxiPettyCashEntry(id);
+    if (!deleted) {
+      res.status(404).json({ error: "Petty cash entry not found." });
       return;
     }
     res.json({ success: true });

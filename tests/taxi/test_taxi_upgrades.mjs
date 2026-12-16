@@ -204,6 +204,7 @@ test('Zero native <select> elements remain in #taxi components or BookingsTable'
     'apps/web/src/components/TaxiQuickFillModal.tsx',
     'apps/web/src/components/TaxiStaffMaintenancePanel.tsx',
     'apps/web/src/components/TaxiStaffAccountsModal.tsx',
+    'apps/web/src/components/TaxiPettyCashPanel.tsx',
   ];
 
   for (const relPath of checkedFiles) {
@@ -1458,6 +1459,172 @@ test('In-App Staff Account Manager: scrypt hashing, instant session revocation, 
     assert.match(html, /Staff Accounts/);
     assert.match(html, /Add Staff Login/);
     assert.match(html, /Admin login stays in Vercel env vars for lockout safety/);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
+});
+
+test('Taxi Petty Cash: balance math, paymentSource validation, CSV export, routes wiring, and panel render', async () => {
+  const taxiUtilsPath = path.join(REPO_ROOT, 'apps/server/dist/taxiUtils.js');
+  const {
+    calculatePettyCashSummary,
+    parseTaxiExpensePaymentSource,
+  } = await import(pathToFileURL(taxiUtilsPath).href);
+
+  assert.equal(parseTaxiExpensePaymentSource(undefined), 'owner');
+  assert.equal(parseTaxiExpensePaymentSource('owner'), 'owner');
+  assert.equal(parseTaxiExpensePaymentSource('petty_cash'), 'petty_cash');
+  assert.equal(parseTaxiExpensePaymentSource('cash'), 'invalid');
+
+  const entries = [
+    {
+      id: 'pc-1',
+      date: '2026-12-01',
+      type: 'topup',
+      amount: 2000,
+      note: 'Opening float',
+      createdAt: '2026-12-01T08:00:00Z',
+    },
+    {
+      id: 'pc-2',
+      date: '2026-12-05',
+      type: 'withdrawal',
+      amount: 300,
+      note: 'Returned spare cash',
+      createdAt: '2026-12-05T08:00:00Z',
+    },
+    {
+      id: 'pc-3',
+      date: '2026-12-06',
+      type: 'adjustment',
+      amount: -50,
+      note: 'Count variance',
+      createdAt: '2026-12-06T08:00:00Z',
+    },
+  ];
+
+  const expenses = [
+    {
+      id: 'exp-pc-approved',
+      date: '2026-12-07',
+      category: 'Tires & Brakes',
+      amount: 1200,
+      description: 'Tire vulcanize + valve',
+      status: 'approved',
+      paymentSource: 'petty_cash',
+      createdAt: '2026-12-07T09:00:00Z',
+    },
+    {
+      id: 'exp-pc-pending',
+      date: '2026-12-08',
+      category: 'Maintenance',
+      amount: 500,
+      description: 'Pending wiper blades',
+      status: 'pending',
+      paymentSource: 'petty_cash',
+      createdAt: '2026-12-08T09:00:00Z',
+    },
+    {
+      id: 'exp-owner',
+      date: '2026-12-09',
+      category: 'Oil & Fluids',
+      amount: 2200,
+      description: 'Synthetic oil change',
+      status: 'approved',
+      paymentSource: 'owner',
+      createdAt: '2026-12-09T09:00:00Z',
+    },
+  ];
+
+  // 2000 - 300 - 50 - 1200 = 450 (pending 500 and owner 2200 excluded) => lowBalance at threshold 500
+  const summary = calculatePettyCashSummary(entries, expenses, 500);
+  assert.equal(summary.totalTopups, 2000);
+  assert.equal(summary.totalWithdrawals, 300);
+  assert.equal(summary.totalAdjustments, -50);
+  assert.equal(summary.totalSpent, 1200);
+  assert.equal(summary.balance, 450);
+  assert.equal(summary.lowBalance, true);
+  assert.equal(summary.negative, false);
+
+  // Negative balance state
+  const negSummary = calculatePettyCashSummary(entries, [
+    ...expenses,
+    {
+      id: 'exp-pc-over',
+      date: '2026-12-10',
+      category: 'Maintenance',
+      amount: 600,
+      description: 'Battery terminal',
+      status: 'approved',
+      paymentSource: 'petty_cash',
+      createdAt: '2026-12-10T09:00:00Z',
+    },
+  ], 500);
+  assert.equal(negSummary.balance, -150);
+  assert.equal(negSummary.negative, true);
+  assert.equal(negSummary.lowBalance, false);
+
+  // CSV export includes Payment Source column and Petty Cash Balance summary row
+  const { buildTaxiMonthlyCsv } = await importBundledWebModule(
+    'apps/web/src/utils/exportTaxiCsv.ts'
+  );
+  const csv = buildTaxiMonthlyCsv({
+    displayMonth: new Date(2026, 11, 1),
+    days: [],
+    expenses,
+    pettyCash: entries,
+  });
+  assert.match(csv, /Date,Category,Payment Source,Description,Amount \(PHP\)/);
+  assert.match(csv, /2026-12-07,Tires & Brakes,Petty Cash,Tire vulcanize \+ valve,1200/);
+  assert.match(csv, /2026-12-09,Oil & Fluids,Owner,Synthetic oil change,2200/);
+  assert.match(csv, /Petty Cash Balance \(PHP\),450/);
+
+  // Server routes wiring
+  const routesSrc = readRepoFile('apps/server/src/routes.ts');
+  assert.match(routesSrc, /router\.post\('\/taxi\/petty-cash'/);
+  assert.match(routesSrc, /router\.delete\('\/taxi\/petty-cash\/:id'/);
+  assert.match(routesSrc, /pettyCashLowThreshold/);
+  assert.match(routesSrc, /parseTaxiExpensePaymentSource/);
+
+  // Functional React SSR render of TaxiPettyCashPanel
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+  const tmpFile = path.join(REPO_ROOT, 'apps/web', `.tmp-test-TaxiPettyCashPanel-${Date.now()}.cjs`);
+  execFileSync(
+    esbuildBin,
+    [
+      path.join(REPO_ROOT, 'apps/web/src/components/TaxiPettyCashPanel.tsx'),
+      '--bundle',
+      '--format=cjs',
+      '--platform=node',
+      '--jsx=automatic',
+      '--external:react',
+      '--external:react/jsx-runtime',
+      '--external:react-dom',
+      `--outfile=${tmpFile}`,
+    ],
+    { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+  );
+  try {
+    const { TaxiPettyCashPanel } = webRequire(tmpFile);
+    const html = renderToStaticMarkup(
+      React.createElement(TaxiPettyCashPanel, {
+        entries,
+        expenses,
+        lowThreshold: 500,
+        onStateChanged: () => {},
+      })
+    );
+    assert.match(html, /Petty Cash/);
+    assert.match(html, /₱450/);
+    assert.match(html, /Low alert/);
+    assert.match(html, /Top Up/);
+    assert.match(html, /Withdraw/);
+    assert.match(html, /Adjust/);
+    assert.match(html, /Tire vulcanize \+ valve/);
+    assert.match(html, /Linked/);
   } finally {
     fs.rmSync(tmpFile, { force: true });
   }

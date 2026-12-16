@@ -8,6 +8,7 @@ import {
   TaxiDriver,
   TaxiDriverColor,
   TaxiExpense,
+  TaxiPettyCashEntry,
   TaxiSettings,
   TaxiStaffAccount,
   TaxiWednesdayChecklist,
@@ -19,6 +20,7 @@ import {
 import {
   DEFAULT_TAXI_BOUNDARY,
   DEFAULT_TAXI_CASHBOND,
+  DEFAULT_TAXI_PETTY_CASH_LOW_THRESHOLD,
   hasWednesdayChecklistItems,
 } from './taxiUtils.js';
 
@@ -26,11 +28,13 @@ type BookingDoc = Omit<Booking, 'id'> & { _id: string };
 type TaxiDriverDoc = Omit<TaxiDriver, 'id'> & { _id: string };
 type TaxiDayDoc = Omit<TaxiDayEntry, 'date'> & { _id: string };
 type TaxiExpenseDoc = Omit<TaxiExpense, 'id'> & { _id: string };
+type TaxiPettyCashDoc = Omit<TaxiPettyCashEntry, 'id'> & { _id: string };
 type TaxiStaffAccountDoc = Omit<TaxiStaffAccount, 'id'> & { _id: string };
 type TaxiSettingsDoc = {
   _id: string;
   defaultBoundary?: number;
   defaultCashbond?: number;
+  pettyCashLowThreshold?: number;
   pmsIntervalKm?: number;
   lastPmsOdometer?: number | null;
   ltoExpiry?: string | null;
@@ -124,11 +128,25 @@ function toTaxiDayDoc(entry: TaxiDayEntry): TaxiDayDoc {
 
 function toTaxiExpense(doc: TaxiExpenseDoc): TaxiExpense {
   const { _id, ...rest } = doc;
-  return { id: _id, ...rest };
+  return {
+    id: _id,
+    ...rest,
+    paymentSource: rest.paymentSource === 'petty_cash' ? 'petty_cash' : 'owner',
+  };
 }
 
 function toTaxiExpenseDoc(expense: TaxiExpense): TaxiExpenseDoc {
   const { id, ...rest } = expense;
+  return { _id: id, ...rest };
+}
+
+function toTaxiPettyCashEntry(doc: TaxiPettyCashDoc): TaxiPettyCashEntry {
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest };
+}
+
+function toTaxiPettyCashDoc(entry: TaxiPettyCashEntry): TaxiPettyCashDoc {
+  const { id, ...rest } = entry;
   return { _id: id, ...rest };
 }
 
@@ -192,6 +210,11 @@ async function getTaxiDaysCollection(): Promise<Collection<TaxiDayDoc>> {
 async function getTaxiExpensesCollection(): Promise<Collection<TaxiExpenseDoc>> {
   const db = await getDb();
   return db.collection<TaxiExpenseDoc>('taxi_expenses');
+}
+
+async function getTaxiPettyCashCollection(): Promise<Collection<TaxiPettyCashDoc>> {
+  const db = await getDb();
+  return db.collection<TaxiPettyCashDoc>('taxi_petty_cash');
 }
 
 async function getTaxiSettingsCollection(): Promise<Collection<TaxiSettingsDoc>> {
@@ -578,6 +601,23 @@ export async function deletePendingTaxiExpenseBySubmitter(
   return existing ? 'forbidden' : 'not_found';
 }
 
+export async function getAllTaxiPettyCashEntries(): Promise<TaxiPettyCashEntry[]> {
+  const col = await getTaxiPettyCashCollection();
+  const docs = await col.find({}).sort({ date: -1, createdAt: -1 }).toArray();
+  return docs.map(toTaxiPettyCashEntry);
+}
+
+export async function insertTaxiPettyCashEntry(entry: TaxiPettyCashEntry): Promise<void> {
+  const col = await getTaxiPettyCashCollection();
+  await col.insertOne(toTaxiPettyCashDoc(entry));
+}
+
+export async function deleteTaxiPettyCashEntry(id: string): Promise<boolean> {
+  const col = await getTaxiPettyCashCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+
 function validNonNegOrFallback(val: unknown, fallback: number): number {
   return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : fallback;
 }
@@ -594,6 +634,10 @@ export async function getTaxiSettings(): Promise<TaxiSettings> {
   return {
     defaultBoundary: validNonNegOrFallback(doc?.defaultBoundary, DEFAULT_TAXI_BOUNDARY),
     defaultCashbond: validNonNegOrFallback(doc?.defaultCashbond, DEFAULT_TAXI_CASHBOND),
+    pettyCashLowThreshold: validNonNegOrFallback(
+      doc?.pettyCashLowThreshold,
+      DEFAULT_TAXI_PETTY_CASH_LOW_THRESHOLD
+    ),
     pmsIntervalKm:
       typeof doc?.pmsIntervalKm === 'number' && Number.isFinite(doc.pmsIntervalKm) && doc.pmsIntervalKm >= 100
         ? Math.round(doc.pmsIntervalKm)

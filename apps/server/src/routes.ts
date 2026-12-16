@@ -7,6 +7,7 @@ import {
   CreateTaxiDeductionInput,
   CreateTaxiDriverInput,
   CreateTaxiExpenseInput,
+  CreateTaxiPettyCashInput,
   CreateTaxiStaffAccountInput,
   IcalFeed,
   TaxiDayEntry,
@@ -15,6 +16,8 @@ import {
   TaxiDriver,
   TaxiExpense,
   TaxiExpenseCategory,
+  TaxiPettyCashEntry,
+  TaxiPettyCashEntryType,
   TaxiStaffAccount,
   TaxiStaffAccountPublic,
   TaxiWednesdayNote,
@@ -53,6 +56,9 @@ import {
   updateTaxiExpense,
   deleteTaxiExpense,
   deletePendingTaxiExpenseBySubmitter,
+  getAllTaxiPettyCashEntries,
+  insertTaxiPettyCashEntry,
+  deleteTaxiPettyCashEntry,
   getTaxiSettings,
   saveTaxiSettings,
   getUnitPreferences,
@@ -78,6 +84,7 @@ import {
   parseDefaultBoundary,
   parseOptionalReceiptImage,
   parseTaxiDriverColor,
+  parseTaxiExpensePaymentSource,
   parseWednesdayChecklist,
   resolveScopedDriver,
 } from './taxiUtils.js';
@@ -1111,13 +1118,14 @@ function parseOptionalCashbondCap(raw: unknown): number | null | 'invalid' {
 // GET /api/taxi/state
 router.get('/taxi/state', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const [drivers, days, expenses, settings] = await Promise.all([
+    const [drivers, days, expenses, pettyCash, settings] = await Promise.all([
       getAllTaxiDrivers(),
       getAllTaxiDays(),
       getAllTaxiExpenses(),
+      getAllTaxiPettyCashEntries(),
       getTaxiSettings(),
     ]);
-    res.json({ drivers, days, expenses, settings });
+    res.json({ drivers, days, expenses, pettyCash, settings });
   } catch (err) {
     next(err);
   }
@@ -1135,6 +1143,7 @@ router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFun
     const body = req.body as UpdateTaxiSettingsInput;
     const hasBoundary = body?.defaultBoundary !== undefined;
     const hasCashbond = body?.defaultCashbond !== undefined;
+    const hasPettyCashLowThreshold = body?.pettyCashLowThreshold !== undefined;
     const hasPmsInterval = body?.pmsIntervalKm !== undefined;
     const hasLastPmsOdo = body?.lastPmsOdometer !== undefined;
     const hasLtoExpiry = body?.ltoExpiry !== undefined;
@@ -1144,6 +1153,7 @@ router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFun
     if (
       !hasBoundary &&
       !hasCashbond &&
+      !hasPettyCashLowThreshold &&
       !hasPmsInterval &&
       !hasLastPmsOdo &&
       !hasLtoExpiry &&
@@ -1163,6 +1173,14 @@ router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFun
     const parsedCashbond = hasCashbond ? parseDefaultBoundary(body.defaultCashbond) : undefined;
     if (parsedCashbond === 'invalid') {
       res.status(400).json({ error: 'Default cashbond must be 0 or greater.' });
+      return;
+    }
+
+    const parsedPettyCashThreshold = hasPettyCashLowThreshold
+      ? parseDefaultBoundary(body.pettyCashLowThreshold)
+      : undefined;
+    if (parsedPettyCashThreshold === 'invalid') {
+      res.status(400).json({ error: 'Petty cash low alert threshold must be 0 or greater.' });
       return;
     }
 
@@ -1217,6 +1235,8 @@ router.patch('/taxi/settings', async (req: Request, res: Response, next: NextFun
       {
         defaultBoundary: parsedBoundary ?? currentSettings.defaultBoundary,
         defaultCashbond: parsedCashbond ?? currentSettings.defaultCashbond,
+        pettyCashLowThreshold:
+          parsedPettyCashThreshold ?? currentSettings.pettyCashLowThreshold,
         pmsIntervalKm: parsedPmsInterval ?? currentSettings.pmsIntervalKm,
         lastPmsOdometer:
           parsedLastPmsOdo !== undefined ? parsedLastPmsOdo : currentSettings.lastPmsOdometer,
@@ -1615,6 +1635,12 @@ router.post('/taxi/expenses', async (req: Request, res: Response, next: NextFunc
       return;
     }
 
+    const parsedSource = parseTaxiExpensePaymentSource(body.paymentSource);
+    if (parsedSource === 'invalid') {
+      res.status(400).json({ error: 'Payment source must be "owner" or "petty_cash".' });
+      return;
+    }
+
     const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
     if (parsedReceipt === 'invalid') {
       res.status(400).json({ error: 'Receipt image must be a JPEG, PNG, or WebP under 500 KB.' });
@@ -1628,6 +1654,7 @@ router.post('/taxi/expenses', async (req: Request, res: Response, next: NextFunc
       category: body.category,
       amount: roundCurrency(amount),
       description,
+      paymentSource: parsedSource,
       status: 'approved',
       approvedAt: now,
       receiptImage: parsedReceipt,
@@ -1680,6 +1707,15 @@ router.patch('/taxi/expenses/:id', async (req: Request, res: Response, next: Nex
         return;
       }
       updates.description = trimmedDescription;
+    }
+
+    if (body.paymentSource !== undefined) {
+      const parsedSource = parseTaxiExpensePaymentSource(body.paymentSource);
+      if (parsedSource === 'invalid') {
+        res.status(400).json({ error: 'Payment source must be "owner" or "petty_cash".' });
+        return;
+      }
+      updates.paymentSource = parsedSource;
     }
 
     if (body.status !== undefined) {
@@ -1746,6 +1782,71 @@ router.delete('/taxi/expenses/:id', async (req: Request, res: Response, next: Ne
     const deleted = await deleteTaxiExpense(id);
     if (!deleted) {
       res.status(404).json({ error: 'Expense not found.' });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const VALID_PETTY_CASH_TYPES: TaxiPettyCashEntryType[] = ['topup', 'withdrawal', 'adjustment'];
+
+// POST /api/taxi/petty-cash
+router.post('/taxi/petty-cash', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const body = req.body as CreateTaxiPettyCashInput;
+
+    if (typeof body.date !== 'string' || !isValidIsoDate(body.date)) {
+      res.status(400).json({ error: 'Valid date (YYYY-MM-DD) is required.' });
+      return;
+    }
+
+    if (!VALID_PETTY_CASH_TYPES.includes(body.type)) {
+      res.status(400).json({ error: 'Type must be "topup", "withdrawal", or "adjustment".' });
+      return;
+    }
+
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount === 0 || (body.type !== 'adjustment' && amount <= 0)) {
+      res.status(400).json({
+        error:
+          body.type === 'adjustment'
+            ? 'Adjustment amount must be a non-zero number.'
+            : 'Amount must be greater than 0.',
+      });
+      return;
+    }
+
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    if (!note || note.length > 200) {
+      res.status(400).json({ error: 'Note is required (max 200 characters).' });
+      return;
+    }
+
+    const entry: TaxiPettyCashEntry = {
+      id: `pc-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      date: body.date,
+      type: body.type,
+      amount: roundCurrency(amount),
+      note,
+      createdAt: new Date().toISOString(),
+    };
+
+    await insertTaxiPettyCashEntry(entry);
+    res.status(201).json({ success: true, entry });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/taxi/petty-cash/:id
+router.delete('/taxi/petty-cash/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const deleted = await deleteTaxiPettyCashEntry(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Petty cash entry not found.' });
       return;
     }
     res.json({ success: true });

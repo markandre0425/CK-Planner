@@ -178,6 +178,8 @@ export type TaxiExpenseCategory =
 
 export type TaxiExpenseStatus = 'pending' | 'approved' | 'rejected';
 
+export type TaxiExpensePaymentSource = 'owner' | 'petty_cash';
+
 export interface TaxiExpense {
   id: string;
   date: string; // YYYY-MM-DD
@@ -185,6 +187,7 @@ export interface TaxiExpense {
   amount: number;
   submittedAmount?: number | null;
   description: string;
+  paymentSource?: TaxiExpensePaymentSource;
   status?: TaxiExpenseStatus;
   submittedBy?: string | null;
   submittedByLabel?: string | null;
@@ -195,11 +198,30 @@ export interface TaxiExpense {
   createdAt: string;
 }
 
+export type TaxiPettyCashEntryType = 'topup' | 'withdrawal' | 'adjustment';
+
+export interface TaxiPettyCashEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: TaxiPettyCashEntryType;
+  amount: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface CreateTaxiPettyCashPayload {
+  date: string;
+  type: TaxiPettyCashEntryType;
+  amount: number;
+  note: string;
+}
+
 export interface CreateTaxiExpensePayload {
   date: string;
   category: TaxiExpenseCategory;
   amount: number;
   description: string;
+  paymentSource?: TaxiExpensePaymentSource;
   receiptImage?: string | null;
 }
 
@@ -208,6 +230,7 @@ export interface UpdateTaxiExpensePayload {
   category?: TaxiExpenseCategory;
   amount?: number;
   description?: string;
+  paymentSource?: TaxiExpensePaymentSource;
   status?: TaxiExpenseStatus;
   reviewNote?: string | null;
   receiptImage?: string | null;
@@ -216,6 +239,7 @@ export interface UpdateTaxiExpensePayload {
 export interface TaxiSettings {
   defaultBoundary: number;
   defaultCashbond: number;
+  pettyCashLowThreshold: number;
   pmsIntervalKm: number;
   lastPmsOdometer: number | null;
   ltoExpiry: string | null;
@@ -227,6 +251,7 @@ export interface TaxiSettings {
 export interface UpdateTaxiSettingsPayload {
   defaultBoundary?: number;
   defaultCashbond?: number;
+  pettyCashLowThreshold?: number;
   pmsIntervalKm?: number;
   lastPmsOdometer?: number | null;
   ltoExpiry?: string | null;
@@ -238,6 +263,7 @@ export interface TaxiStateResponse {
   drivers: TaxiDriver[];
   days: TaxiDayEntry[];
   expenses: TaxiExpense[];
+  pettyCash: TaxiPettyCashEntry[];
   settings: TaxiSettings;
 }
 

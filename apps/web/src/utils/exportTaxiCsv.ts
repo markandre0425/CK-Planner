@@ -1,10 +1,11 @@
 import { eachDayOfInterval, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
-import { TaxiDayEntry, TaxiDriver, TaxiExpense } from '../types.js';
+import { TaxiDayEntry, TaxiDriver, TaxiExpense, TaxiPettyCashEntry } from '../types.js';
 import {
   computeDriverCashbond,
   getDayBoundaryShort,
   isWednesdayIso,
 } from '../components/TaxiCashbondPanel.js';
+import { computePettyCashSummary } from '../components/TaxiPettyCashPanel.js';
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? '' : String(value);
@@ -22,12 +23,14 @@ export interface TaxiCsvExportOptions {
   displayMonth: Date;
   days: TaxiDayEntry[];
   expenses: TaxiExpense[];
+  pettyCash?: TaxiPettyCashEntry[];
 }
 
 export function buildTaxiMonthlyCsv({
   displayMonth,
   days,
   expenses,
+  pettyCash,
 }: TaxiCsvExportOptions): string {
   const monthStart = startOfMonth(displayMonth);
   const monthEnd = endOfMonth(displayMonth);
@@ -180,6 +183,10 @@ export function buildTaxiMonthlyCsv({
   lines.push(toCsvRow(['Total Cashbond Collected (PHP)', totalCashbond]));
   lines.push(toCsvRow(['Total Expenses (PHP)', totalDailyExpenses]));
   lines.push(toCsvRow(['Net Profit (Boundary - Expenses) (PHP)', netProfit]));
+  if (pettyCash) {
+    const pcSummary = computePettyCashSummary(pettyCash, expenses);
+    lines.push(toCsvRow(['Petty Cash Balance (PHP)', pcSummary.balance]));
+  }
   if (latestMonthOdometer !== null) {
     lines.push(toCsvRow(['Latest Odometer Reading (km)', latestMonthOdometer]));
   }
@@ -187,9 +194,17 @@ export function buildTaxiMonthlyCsv({
   if (monthExpenses.length > 0) {
     lines.push('');
     lines.push(toCsvRow(['Itemized Expenses']));
-    lines.push(toCsvRow(['Date', 'Category', 'Description', 'Amount (PHP)']));
+    lines.push(toCsvRow(['Date', 'Category', 'Payment Source', 'Description', 'Amount (PHP)']));
     for (const exp of monthExpenses) {
-      lines.push(toCsvRow([exp.date, exp.category, exp.description, exp.amount]));
+      lines.push(
+        toCsvRow([
+          exp.date,
+          exp.category,
+          exp.paymentSource === 'petty_cash' ? 'Petty Cash' : 'Owner',
+          exp.description,
+          exp.amount,
+        ])
+      );
     }
   }
 

@@ -12,9 +12,10 @@ import {
   Palette,
   Pencil,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
-import { TaxiDayEntry, TaxiDeductionType, TaxiDriver, TaxiExpense } from '../types.js';
+import { TaxiDayEntry, TaxiDeductionType, TaxiDriver, TaxiExpense, TaxiPettyCashEntry } from '../types.js';
 import {
   addTaxiDeduction,
   deleteTaxiDeduction,
@@ -25,6 +26,7 @@ import {
 import { getDriverColor } from '../utils/taxiDriverColors.js';
 import { downloadDriverMonthlyCsv } from '../utils/exportTaxiCsv.js';
 import { TaxiDriverColorModal } from './TaxiDriverColorModal.js';
+import { computePettyCashSummary } from './TaxiPettyCashPanel.js';
 
 export function formatPhp(amount: number): string {
   const formatted = Math.abs(amount).toLocaleString('en-PH', {
@@ -103,6 +105,8 @@ interface TaxiCashbondPanelProps {
   drivers: TaxiDriver[];
   days: TaxiDayEntry[];
   expenses: TaxiExpense[];
+  pettyCash?: TaxiPettyCashEntry[];
+  pettyCashLowThreshold?: number;
   displayMonth: Date;
   selectedDriverId: string | 'all';
   isLoading: boolean;
@@ -115,6 +119,8 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
   drivers,
   days,
   expenses,
+  pettyCash = [],
+  pettyCashLowThreshold = 500,
   displayMonth,
   selectedDriverId,
   isLoading,
@@ -180,6 +186,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
   }
 
   let monthExpenses = 0;
+  let monthPettyCashExpenses = 0;
   let monthExpenseCount = 0;
   let prevMonthExpenses = 0;
   let totalExpenses = 0;
@@ -190,10 +197,18 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
     if (exp.date.startsWith(monthPrefix)) {
       monthExpenses += amount;
       monthExpenseCount += 1;
+      if (exp.paymentSource === 'petty_cash') {
+        monthPettyCashExpenses += amount;
+      }
     } else if (exp.date.startsWith(prevMonthPrefix)) {
       prevMonthExpenses += amount;
     }
   }
+  const pettyCashSummary = computePettyCashSummary(
+    pettyCash,
+    expenses,
+    pettyCashLowThreshold
+  );
 
   const monthNetProfit = monthIncome - monthExpenses;
   const prevMonthNetProfit = prevMonthIncome - prevMonthExpenses;
@@ -264,6 +279,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
       `Maintenance & Expenses (${monthExpenseCount}): -${formatPhp(monthExpenses)}`,
       `Net Profit: ${formatPhp(monthNetProfit)}`,
       `Cashbond Held: ${formatPhp(totalBalance)}`,
+      `Petty Cash Balance: ${formatPhp(pettyCashSummary.balance)}`,
     ];
     if (totalUnsettledShort > 0) {
       lines.push(`Unsettled Shorts: ${formatPhp(totalUnsettledShort)}`);
@@ -525,9 +541,9 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* P&L & Cashbond KPI Cards */}
+      {/* P&L, Cashbond & Petty Cash KPI Cards */}
       {!readOnly && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-400">
@@ -586,7 +602,11 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
             <span className="block text-[11px] text-zinc-500 tabular-nums truncate">
               {monthExpenseCount} {monthExpenseCount === 1 ? 'item' : 'items'} · All {formatPhp(totalExpenses)}
             </span>
-            {hasPrevMonthData && (
+            {monthPettyCashExpenses > 0 ? (
+              <span className="block text-[10px] font-medium text-teal-400/90 tabular-nums truncate">
+                {formatPhp(monthPettyCashExpenses)} via Petty Cash
+              </span>
+            ) : hasPrevMonthData ? (
               <span
                 className={`block text-[10px] font-medium tabular-nums truncate ${
                   expensesDelta <= 0 ? 'text-emerald-400/85' : 'text-rose-400/85'
@@ -594,7 +614,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
               >
                 {expensesDelta > 0 ? `+${formatPhp(expensesDelta)}` : formatPhp(expensesDelta)} vs {prevMonthLabel}
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -638,6 +658,58 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
               {totalUnsettledShort > 0 && (
                 <span className="text-amber-300"> · {formatPhp(totalUnsettledShort)} short</span>
               )}
+            </span>
+          </div>
+        </div>
+
+        <div
+          className={`col-span-2 md:col-span-1 bg-[#111113] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between border transition-colors ${
+            pettyCashSummary.negative
+              ? 'border-rose-500/45'
+              : pettyCashSummary.lowBalance
+              ? 'border-amber-500/45'
+              : 'border-teal-500/35'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-300 inline-flex items-center gap-1.5">
+              <Wallet className="w-3.5 h-3.5 text-teal-400" aria-hidden="true" />
+              <span>Petty Cash</span>
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                pettyCashSummary.negative
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                  : pettyCashSummary.lowBalance
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                  : 'bg-teal-500/15 text-teal-300 border-teal-500/30'
+              }`}
+            >
+              {pettyCashSummary.negative
+                ? 'Negative'
+                : pettyCashSummary.lowBalance
+                ? 'Low Fund'
+                : 'Healthy'}
+            </span>
+          </div>
+          <div className="mt-2 space-y-0.5">
+            <span
+              className={`block text-xl sm:text-2xl font-semibold tracking-tight tabular-nums ${
+                pettyCashSummary.negative
+                  ? 'text-rose-400'
+                  : pettyCashSummary.lowBalance
+                  ? 'text-amber-300'
+                  : 'text-teal-300'
+              }`}
+            >
+              {formatPhp(pettyCashSummary.balance)}
+            </span>
+            <span className="block text-[11px] text-zinc-500 tabular-nums truncate">
+              In {formatPhp(pettyCashSummary.totalTopups)} · Out{' '}
+              {formatPhp(pettyCashSummary.totalSpent + pettyCashSummary.totalWithdrawals)}
+            </span>
+            <span className="block text-[10px] font-medium text-zinc-500 tabular-nums truncate">
+              Low alert ≤ {formatPhp(pettyCashLowThreshold)}
             </span>
           </div>
         </div>

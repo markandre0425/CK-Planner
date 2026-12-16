@@ -162,6 +162,8 @@ export type TaxiExpenseCategory =
 
 export type TaxiExpenseStatus = 'pending' | 'approved' | 'rejected';
 
+export type TaxiExpensePaymentSource = 'owner' | 'petty_cash';
+
 export interface TaxiExpense {
   id: string;
   date: string; // YYYY-MM-DD
@@ -169,6 +171,7 @@ export interface TaxiExpense {
   amount: number;
   submittedAmount?: number | null;
   description: string;
+  paymentSource?: TaxiExpensePaymentSource;
   status?: TaxiExpenseStatus;
   submittedBy?: string | null;
   submittedByLabel?: string | null;
@@ -177,6 +180,24 @@ export interface TaxiExpense {
   reviewNote?: string | null;
   receiptImage?: string | null;
   createdAt: string;
+}
+
+export type TaxiPettyCashEntryType = 'topup' | 'withdrawal' | 'adjustment';
+
+export interface TaxiPettyCashEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: TaxiPettyCashEntryType;
+  amount: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface CreateTaxiPettyCashInput {
+  date: string;
+  type: TaxiPettyCashEntryType;
+  amount: number;
+  note: string;
 }
 
 export interface CreateTaxiDriverInput {
@@ -206,6 +227,7 @@ export interface CreateTaxiExpenseInput {
   category: TaxiExpenseCategory;
   amount: number;
   description: string;
+  paymentSource?: TaxiExpensePaymentSource;
   receiptImage?: string | null;
 }
 
@@ -214,6 +236,7 @@ export interface UpdateTaxiExpenseInput {
   category?: TaxiExpenseCategory;
   amount?: number;
   description?: string;
+  paymentSource?: TaxiExpensePaymentSource;
   status?: TaxiExpenseStatus;
   reviewNote?: string | null;
   receiptImage?: string | null;
@@ -222,6 +245,7 @@ export interface UpdateTaxiExpenseInput {
 export interface TaxiSettings {
   defaultBoundary: number;
   defaultCashbond: number;
+  pettyCashLowThreshold: number;
   pmsIntervalKm: number;
   lastPmsOdometer: number | null;
   ltoExpiry: string | null;
@@ -233,6 +257,7 @@ export interface TaxiSettings {
 export interface UpdateTaxiSettingsInput {
   defaultBoundary?: number;
   defaultCashbond?: number;
+  pettyCashLowThreshold?: number;
   pmsIntervalKm?: number;
   lastPmsOdometer?: number | null;
   ltoExpiry?: string | null;

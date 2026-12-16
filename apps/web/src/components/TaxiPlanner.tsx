@@ -11,7 +11,7 @@ import {
   subMonths,
 } from 'date-fns';
 import { AlertCircle, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, Download, Gauge, Pencil, Plus, Users, X } from 'lucide-react';
-import { TaxiDayEntry, TaxiDriver, TaxiExpense, TaxiSettings } from '../types.js';
+import { TaxiDayEntry, TaxiDriver, TaxiExpense, TaxiPettyCashEntry, TaxiSettings } from '../types.js';
 import {
   fetchPublicTaxiState,
   fetchTaxiState,
@@ -28,6 +28,7 @@ import {
 import { TaxiDriverDropdown } from './TaxiDriverDropdown.js';
 import { TaxiDayModal } from './TaxiDayModal.js';
 import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
+import { TaxiPettyCashPanel } from './TaxiPettyCashPanel.js';
 import { TaxiStaffMaintenancePanel } from './TaxiStaffMaintenancePanel.js';
 import { TaxiStaffAccountsModal } from './TaxiStaffAccountsModal.js';
 import { TaxiQuickFillModal } from './TaxiQuickFillModal.js';
@@ -52,6 +53,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const [drivers, setDrivers] = useState<TaxiDriver[]>([]);
   const [days, setDays] = useState<TaxiDayEntry[]>([]);
   const [expenses, setExpenses] = useState<TaxiExpense[]>([]);
+  const [pettyCash, setPettyCash] = useState<TaxiPettyCashEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [displayMonth, setDisplayMonth] = useState<Date>(() => startOfMonth(new Date()));
@@ -62,6 +64,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const [taxiSettings, setTaxiSettings] = useState<TaxiSettings>({
     defaultBoundary: 1700,
     defaultCashbond: 100,
+    pettyCashLowThreshold: 500,
     pmsIntervalKm: 5000,
     lastPmsOdometer: null,
     ltoExpiry: null,
@@ -90,6 +93,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         setDrivers(state.drivers);
         setDays(state.days);
         setExpenses(state.expenses);
+        setPettyCash(state.pettyCash || []);
         setTaxiSettings(state.settings);
       } catch (err) {
         if (
@@ -282,12 +286,24 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         drivers={drivers}
         days={days}
         expenses={expenses}
+        pettyCash={pettyCash}
+        pettyCashLowThreshold={taxiSettings.pettyCashLowThreshold}
         displayMonth={displayMonth}
         selectedDriverId={selectedDriverId}
         isLoading={isLoading}
         onStateChanged={() => loadTaxiState()}
         onUnauthorized={onUnauthorized}
       />
+
+      {!readOnly && (
+        <TaxiPettyCashPanel
+          entries={pettyCash}
+          expenses={expenses}
+          lowThreshold={taxiSettings.pettyCashLowThreshold}
+          onStateChanged={() => loadTaxiState()}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
 
       {readOnly ? (
         <TaxiStaffMaintenancePanel
@@ -514,7 +530,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTaxiMonthlyCsv({ displayMonth, days, expenses })
+                    downloadTaxiMonthlyCsv({ displayMonth, days, expenses, pettyCash })
                   }
                   title={`Export ${format(displayMonth, 'MMMM yyyy')} taxi report as CSV`}
                   className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 hover:text-zinc-50 transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
