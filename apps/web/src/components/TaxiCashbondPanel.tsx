@@ -184,6 +184,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
   let prevMonthExpenses = 0;
   let totalExpenses = 0;
   for (const exp of expenses) {
+    if (exp.status === 'pending' || exp.status === 'rejected') continue;
     const amount = Math.max(0, exp.amount || 0);
     totalExpenses += amount;
     if (exp.date.startsWith(monthPrefix)) {
@@ -300,6 +301,34 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
     if (summary.unsettledShort > 0) {
       lines.push(`Unsettled Boundary Short: ${formatPhp(summary.unsettledShort)}`);
     }
+    markCopied(`stmt:${driver.id}`, lines.join('\n'));
+  };
+
+  const handleCopyStaffCashbondStatement = (
+    driver: TaxiDriver,
+    summary: ReturnType<typeof computeDriverCashbond>,
+    monthDaysDriven: number
+  ) => {
+    const lines = [
+      `CK Taxi — Cashbond Statement`,
+      `Driver: ${driver.name}`,
+      `As of: ${format(new Date(), 'MMM d, yyyy')}`,
+      `${monthYearLabel}: ${monthDaysDriven}d driven`,
+      `All-Time Days Driven: ${summary.daysDriven}d`,
+      `Starting Bond: ${formatPhp(driver.initialCashbond)}`,
+      `Cashbond Earned: +${formatPhp(summary.earned)}`,
+    ];
+    if (summary.deducted > 0) {
+      lines.push(`Deductions: -${formatPhp(summary.deducted)}`);
+    }
+    if (summary.refunded > 0) {
+      lines.push(`Refunds Released: -${formatPhp(summary.refunded)}`);
+    }
+    lines.push(
+      `Current Balance: ${formatPhp(summary.balance)}${
+        driver.cashbondCap ? ` / ${formatPhp(driver.cashbondCap)} cap` : ''
+      }`
+    );
     markCopied(`stmt:${driver.id}`, lines.join('\n'));
   };
 
@@ -752,8 +781,7 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                   </div>
                 )}
 
-                {(!readOnly || hasPublicHistory || canPickColor || showLockedColorChip) && (
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-zinc-800/60">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-zinc-800/60">
                     {!readOnly ? (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
@@ -824,6 +852,32 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                     )}
 
                     <div className="flex items-center gap-1">
+                      {readOnly && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyStaffCashbondStatement(
+                              driver,
+                              summary,
+                              monthDaysDriven
+                            )
+                          }
+                          className="px-2 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors inline-flex items-center gap-1"
+                          title="Copy cashbond statement"
+                        >
+                          {copiedKey === `stmt:${driver.id}` ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                              <span className="text-emerald-400">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" aria-hidden="true" />
+                              <span>Copy Statement</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                       {!readOnly && (
                         <>
                           <button
@@ -884,7 +938,6 @@ export const TaxiCashbondPanel: React.FC<TaxiCashbondPanelProps> = ({
                       )}
                     </div>
                   </div>
-                )}
 
                 {!readOnly && isEditingBond && (
                   <form

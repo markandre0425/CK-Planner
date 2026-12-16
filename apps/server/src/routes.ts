@@ -47,6 +47,7 @@ import {
   insertTaxiExpense,
   updateTaxiExpense,
   deleteTaxiExpense,
+  deletePendingTaxiExpenseBySubmitter,
   getTaxiSettings,
   saveTaxiSettings,
   getUnitPreferences,
@@ -63,10 +64,12 @@ import {
   isValidIsoDate,
   isWednesdayIso,
   parseDefaultBoundary,
+  parseOptionalReceiptImage,
   parseTaxiDriverColor,
+  resolveScopedDriver,
 } from './taxiUtils.js';
 import {
-  authenticateCredentials,
+  authenticateUser,
   clearSessionCookie,
   createSessionToken,
   getAuthConfig,
@@ -124,16 +127,26 @@ router.post('/auth/login', (req: Request, res: Response, next: NextFunction): vo
     }
 
     const normalizedUsername = username.trim();
-    const role = authenticateCredentials(normalizedUsername, password);
-    if (!role) {
+    const authResult = authenticateUser(normalizedUsername, password);
+    if (!authResult) {
       res.status(401).json({ error: 'Invalid username or password.' });
       return;
     }
 
     const { sessionSecret } = getAuthConfig();
-    const token = createSessionToken(normalizedUsername, sessionSecret, role);
+    const token = createSessionToken(
+      normalizedUsername,
+      sessionSecret,
+      authResult.role,
+      undefined,
+      authResult.driver
+    );
     setSessionCookie(res, token);
-    res.json({ authenticated: true, username: normalizedUsername, role });
+    res.json({
+      authenticated: true,
+      username: normalizedUsername,
+      role: authResult.role,
+    });
   } catch (err) {
     next(err);
   }
@@ -145,14 +158,27 @@ router.post('/auth/logout', (_req: Request, res: Response): void => {
   res.json({ authenticated: false });
 });
 
-// GET /api/taxi/public (viewer/staff read-only: driver names, cashbond balances, deduction/refund history, dates driven, Wednesday notes)
-router.get('/taxi/public', requireViewer, async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+// GET /api/taxi/public (viewer/staff: scoped driver cashbond, dates driven, Wednesday notes, own submissions & recent decisions, read-only PMS/renewal reminders)
+router.get('/taxi/public', requireViewer, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const [drivers, days] = await Promise.all([
+    const session = getAuthenticatedSession(req);
+    const [drivers, days, expenses, settings] = await Promise.all([
       getAllTaxiDrivers(),
       getAllTaxiDays(),
+      getAllTaxiExpenses(),
+      getTaxiSettings(),
     ]);
-    res.json(buildPublicTaxiState(drivers, days));
+    const scopedDriverRef = session?.r === 'viewer' ? session.d ?? null : null;
+    res.json(
+      buildPublicTaxiState(
+        drivers,
+        days,
+        expenses,
+        session?.u ?? null,
+        settings,
+        scopedDriverRef
+      )
+    );
   } catch (err) {
     next(err);
   }
@@ -178,28 +204,39 @@ router.post(
       }
 
       const session = getAuthenticatedSession(req);
-      const rawDriverId =
+      let effectiveDriverId =
         typeof body?.driverId === 'string' && body.driverId.trim()
           ? body.driverId.trim()
           : null;
 
       let authorDriverName = 'Admin';
-      if (rawDriverId) {
-        const driver = await getTaxiDriverById(rawDriverId);
-        if (!driver) {
-          res.status(404).json({ error: 'Selected driver not found.' });
+      if (session?.r === 'viewer' && session.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        if (scopedDriver) {
+          effectiveDriverId = scopedDriver.id;
+          authorDriverName = scopedDriver.name;
+        }
+      }
+
+      if (authorDriverName === 'Admin') {
+        if (effectiveDriverId) {
+          const driver = await getTaxiDriverById(effectiveDriverId);
+          if (!driver) {
+            res.status(404).json({ error: 'Selected driver not found.' });
+            return;
+          }
+          authorDriverName = driver.name;
+        } else if (session?.r !== 'admin') {
+          res.status(400).json({ error: 'Select your driver name.' });
           return;
         }
-        authorDriverName = driver.name;
-      } else if (session?.r !== 'admin') {
-        res.status(400).json({ error: 'Select your driver name.' });
-        return;
       }
 
       const now = new Date().toISOString();
       const wednesdayNote: TaxiWednesdayNote = {
         id: `wnote-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-        driverId: rawDriverId,
+        driverId: effectiveDriverId,
         driverName: authorDriverName,
         text: noteText,
         createdAt: now,
@@ -294,6 +331,14 @@ router.patch(
 
       const session = getAuthenticatedSession(req);
       const isAdminSession = session?.r === 'admin';
+      if (!isAdminSession && session?.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        if (scopedDriver && scopedDriver.id !== driverId) {
+          res.status(403).json({ error: 'You can only choose a color for your own driver profile.' });
+          return;
+        }
+      }
       const colorOutcome = await updateTaxiDriverColor(
         driverId,
         parsedColor,
@@ -313,6 +358,114 @@ router.patch(
       }
 
       res.json({ success: true, driver: colorOutcome.driver });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/taxi/expenses/submit (staff/viewer submits a pending maintenance or expense request)
+router.post(
+  '/taxi/expenses/submit',
+  requireViewer,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const session = getAuthenticatedSession(req);
+      if (!session) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+
+      const body = req.body as CreateTaxiExpenseInput;
+      if (typeof body.date !== 'string' || !isValidIsoDate(body.date)) {
+        res.status(400).json({ error: 'Valid date (YYYY-MM-DD) is required.' });
+        return;
+      }
+
+      if (!VALID_EXPENSE_CATEGORIES.includes(body.category)) {
+        res.status(400).json({ error: 'Select a valid category.' });
+        return;
+      }
+
+      const rawAmount =
+        body.amount === undefined || body.amount === null || (body.amount as unknown) === ''
+          ? 0
+          : Number(body.amount);
+      if (!Number.isFinite(rawAmount) || rawAmount < 0) {
+        res.status(400).json({ error: 'Amount must be 0 or greater.' });
+        return;
+      }
+
+      const description = typeof body.description === 'string' ? body.description.trim() : '';
+      if (!description || description.length > 200) {
+        res.status(400).json({ error: 'Description is required (max 200 characters).' });
+        return;
+      }
+
+      const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
+      if (parsedReceipt === 'invalid') {
+        res.status(400).json({ error: 'Receipt image must be a JPEG, PNG, or WebP under 500 KB.' });
+        return;
+      }
+
+      let submittedByLabel: string | null = null;
+      if (session.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        submittedByLabel = scopedDriver?.name ?? session.d;
+      }
+
+      const roundedAmount = roundCurrency(rawAmount);
+      const expense: TaxiExpense = {
+        id: `exp-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        date: body.date,
+        category: body.category,
+        amount: roundedAmount,
+        submittedAmount: roundedAmount,
+        description,
+        status: 'pending',
+        submittedBy: session.u,
+        submittedByLabel,
+        approvedAt: null,
+        reviewedAt: null,
+        reviewNote: null,
+        receiptImage: parsedReceipt,
+        createdAt: new Date().toISOString(),
+      };
+
+      await insertTaxiExpense(expense);
+      res.status(201).json({ success: true, expense });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /api/taxi/expenses/pending/:id (staff/viewer can only cancel their own still-pending submission)
+router.delete(
+  '/taxi/expenses/pending/:id',
+  requireViewer,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const session = getAuthenticatedSession(req);
+      if (!session) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+
+      const id = req.params.id as string;
+      const outcome = await deletePendingTaxiExpenseBySubmitter(id, session.u);
+      if (outcome === 'not_found') {
+        res.status(404).json({ error: 'Submission not found.' });
+        return;
+      }
+      if (outcome === 'forbidden') {
+        res.status(403).json({
+          error: 'Only your own still-pending submissions can be cancelled.',
+        });
+        return;
+      }
+      res.json({ success: true });
     } catch (err) {
       next(err);
     }
@@ -1358,13 +1511,23 @@ router.post('/taxi/expenses', async (req: Request, res: Response, next: NextFunc
       return;
     }
 
+    const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
+    if (parsedReceipt === 'invalid') {
+      res.status(400).json({ error: 'Receipt image must be a JPEG, PNG, or WebP under 500 KB.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
     const expense: TaxiExpense = {
       id: `exp-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
       date: body.date,
       category: body.category,
       amount: roundCurrency(amount),
       description,
-      createdAt: new Date().toISOString(),
+      status: 'approved',
+      approvedAt: now,
+      receiptImage: parsedReceipt,
+      createdAt: now,
     };
 
     await insertTaxiExpense(expense);
@@ -1399,8 +1562,8 @@ router.patch('/taxi/expenses/:id', async (req: Request, res: Response, next: Nex
 
     if (body.amount !== undefined) {
       const parsedAmount = Number(body.amount);
-      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-        res.status(400).json({ error: 'Expense amount must be greater than 0.' });
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+        res.status(400).json({ error: 'Expense amount must be 0 or greater.' });
         return;
       }
       updates.amount = roundCurrency(parsedAmount);
@@ -1413,6 +1576,46 @@ router.patch('/taxi/expenses/:id', async (req: Request, res: Response, next: Nex
         return;
       }
       updates.description = trimmedDescription;
+    }
+
+    if (body.status !== undefined) {
+      if (
+        body.status !== 'approved' &&
+        body.status !== 'pending' &&
+        body.status !== 'rejected'
+      ) {
+        res.status(400).json({ error: 'Status must be "approved", "pending", or "rejected".' });
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      updates.status = body.status;
+      updates.approvedAt = body.status === 'approved' ? nowIso : null;
+      updates.reviewedAt = body.status === 'pending' ? null : nowIso;
+    }
+
+    if (body.reviewNote !== undefined) {
+      if (body.reviewNote === null || body.reviewNote === '') {
+        updates.reviewNote = null;
+      } else if (typeof body.reviewNote === 'string') {
+        const trimmedNote = body.reviewNote.trim();
+        if (trimmedNote.length > 200) {
+          res.status(400).json({ error: 'Review note must be 200 characters or fewer.' });
+          return;
+        }
+        updates.reviewNote = trimmedNote || null;
+      } else {
+        res.status(400).json({ error: 'Invalid review note.' });
+        return;
+      }
+    }
+
+    if (body.receiptImage !== undefined) {
+      const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
+      if (parsedReceipt === 'invalid') {
+        res.status(400).json({ error: 'Receipt image must be a JPEG, PNG, or WebP under 500 KB.' });
+        return;
+      }
+      updates.receiptImage = parsedReceipt;
     }
 
     if (Object.keys(updates).length === 0) {

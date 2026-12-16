@@ -28,6 +28,7 @@ import {
 import { TaxiDriverDropdown } from './TaxiDriverDropdown.js';
 import { TaxiDayModal } from './TaxiDayModal.js';
 import { TaxiExpensesPanel } from './TaxiExpensesPanel.js';
+import { TaxiStaffMaintenancePanel } from './TaxiStaffMaintenancePanel.js';
 import { TaxiQuickFillModal } from './TaxiQuickFillModal.js';
 import { getDriverColor } from '../utils/taxiDriverColors.js';
 import { downloadTaxiMonthlyCsv } from '../utils/exportTaxiCsv.js';
@@ -137,6 +138,7 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
   const expensesByDate = useMemo(() => {
     const map = new Map<string, TaxiExpense[]>();
     for (const exp of expenses) {
+      if (exp.status === 'pending' || exp.status === 'rejected') continue;
       const list = map.get(exp.date);
       if (list) {
         list.push(exp);
@@ -292,7 +294,15 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
         onUnauthorized={onUnauthorized}
       />
 
-      {!readOnly && (
+      {readOnly ? (
+        <TaxiStaffMaintenancePanel
+          expenses={expenses}
+          latestOdometer={latestOdometer}
+          settings={taxiSettings}
+          onStateChanged={() => loadTaxiState()}
+          onUnauthorized={onUnauthorized}
+        />
+      ) : (
         <TaxiExpensesPanel
           expenses={expenses}
           displayMonth={displayMonth}
@@ -507,15 +517,17 @@ export const TaxiPlanner: React.FC<TaxiPlannerProps> = ({
                 </button>
               )}
 
-              <TaxiDriverDropdown
-                readOnly={readOnly}
-                drivers={drivers}
-                driverBalances={driverBalances}
-                selectedDriverId={selectedDriverId}
-                onSelectDriver={setSelectedDriverId}
-                onDriversChanged={() => loadTaxiState()}
-                onUnauthorized={onUnauthorized}
-              />
+              {(!readOnly || drivers.length > 1) && (
+                <TaxiDriverDropdown
+                  readOnly={readOnly}
+                  drivers={drivers}
+                  driverBalances={driverBalances}
+                  selectedDriverId={selectedDriverId}
+                  onSelectDriver={setSelectedDriverId}
+                  onDriversChanged={() => loadTaxiState()}
+                  onUnauthorized={onUnauthorized}
+                />
+              )}
             </div>
           </div>
         </div>

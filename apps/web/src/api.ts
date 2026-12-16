@@ -385,6 +385,14 @@ export async function fetchPublicTaxiState(signal?: AbortSignal): Promise<TaxiSt
   const publicPayload = await requestTaxiJson<{
     drivers?: TaxiDriver[];
     days?: TaxiDayEntry[];
+    expenses?: TaxiExpense[];
+    reminders?: {
+      pmsIntervalKm?: number;
+      lastPmsOdometer?: number | null;
+      ltoExpiry?: string | null;
+      franchiseExpiry?: string | null;
+      insuranceExpiry?: string | null;
+    };
   }>(
     '/taxi/public',
     signal ? { signal } : undefined,
@@ -393,15 +401,15 @@ export async function fetchPublicTaxiState(signal?: AbortSignal): Promise<TaxiSt
   return {
     drivers: publicPayload.drivers || [],
     days: publicPayload.days || [],
-    expenses: [],
+    expenses: publicPayload.expenses || [],
     settings: {
-      defaultBoundary: 1700,
-      defaultCashbond: 100,
-      pmsIntervalKm: 5000,
-      lastPmsOdometer: null,
-      ltoExpiry: null,
-      franchiseExpiry: null,
-      insuranceExpiry: null,
+      defaultBoundary: 0,
+      defaultCashbond: 0,
+      pmsIntervalKm: publicPayload.reminders?.pmsIntervalKm ?? 5000,
+      lastPmsOdometer: publicPayload.reminders?.lastPmsOdometer ?? null,
+      ltoExpiry: publicPayload.reminders?.ltoExpiry ?? null,
+      franchiseExpiry: publicPayload.reminders?.franchiseExpiry ?? null,
+      insuranceExpiry: publicPayload.reminders?.insuranceExpiry ?? null,
     },
   };
 }
@@ -550,6 +558,28 @@ export async function deleteTaxiExpense(expenseId: string): Promise<void> {
     `/taxi/expenses/${encodeURIComponent(expenseId)}`,
     { method: 'DELETE' },
     'Failed to delete expense'
+  );
+}
+
+export async function submitStaffTaxiExpense(
+  payload: CreateTaxiExpensePayload
+): Promise<TaxiExpense> {
+  const data = await requestTaxiJson<{ expense: TaxiExpense }>(
+    '/taxi/expenses/submit',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to submit maintenance request'
+  );
+  return data.expense;
+}
+
+export async function cancelStaffPendingExpense(expenseId: string): Promise<void> {
+  await requestTaxiJson<Record<string, unknown>>(
+    `/taxi/expenses/pending/${encodeURIComponent(expenseId)}`,
+    { method: 'DELETE' },
+    'Failed to cancel pending submission'
   );
 }
 

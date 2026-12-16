@@ -50,7 +50,7 @@ if (corsOrigins.length > 0) {
   app.use(cors({ origin: corsOrigins, credentials: true }));
 }
 
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 
 // Routes
 app.get(['/health', '/api/health'], (_req, res) => {

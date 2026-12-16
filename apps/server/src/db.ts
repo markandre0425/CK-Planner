@@ -444,6 +444,12 @@ export async function getAllTaxiExpenses(): Promise<TaxiExpense[]> {
   return docs.map(toTaxiExpense);
 }
 
+export async function getTaxiExpenseById(id: string): Promise<TaxiExpense | null> {
+  const col = await getTaxiExpensesCollection();
+  const doc = await col.findOne({ _id: id });
+  return doc ? toTaxiExpense(doc) : null;
+}
+
 export async function insertTaxiExpense(expense: TaxiExpense): Promise<void> {
   const col = await getTaxiExpensesCollection();
   await col.insertOne(toTaxiExpenseDoc(expense));
@@ -466,6 +472,23 @@ export async function deleteTaxiExpense(id: string): Promise<boolean> {
   const col = await getTaxiExpensesCollection();
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
+}
+
+export async function deletePendingTaxiExpenseBySubmitter(
+  id: string,
+  submittedBy: string
+): Promise<'deleted' | 'not_found' | 'forbidden'> {
+  const col = await getTaxiExpensesCollection();
+  const res = await col.deleteOne({
+    _id: id,
+    status: 'pending',
+    submittedBy,
+  });
+  if (res.deletedCount > 0) {
+    return 'deleted';
+  }
+  const existing = await col.findOne({ _id: id });
+  return existing ? 'forbidden' : 'not_found';
 }
 
 function validNonNegOrFallback(val: unknown, fallback: number): number {

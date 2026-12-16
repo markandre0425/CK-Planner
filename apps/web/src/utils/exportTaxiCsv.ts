@@ -43,7 +43,12 @@ export function buildTaxiMonthlyCsv({
   }
 
   const monthExpenses = expenses
-    .filter((exp) => exp.date.startsWith(monthPrefix))
+    .filter(
+      (exp) =>
+        exp.status !== 'pending' &&
+        exp.status !== 'rejected' &&
+        exp.date.startsWith(monthPrefix)
+    )
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const expensesByDate = new Map<string, TaxiExpense[]>();

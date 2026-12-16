@@ -1,4 +1,4 @@
-import { TaxiDayEntry, TaxiDriver, TaxiDriverColor, TaxiExpense } from './types.js';
+import { TaxiDayEntry, TaxiDriver, TaxiDriverColor, TaxiExpense, TaxiSettings } from './types.js';
 
 export const DEFAULT_TAXI_BOUNDARY = 1700;
 export const DEFAULT_TAXI_CASHBOND = 100;
@@ -177,6 +177,36 @@ export interface ExpenseSummary {
   totalCount: number;
 }
 
+const RECEIPT_IMAGE_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_RECEIPT_IMAGE_LENGTH = 700_000;
+
+export function parseOptionalReceiptImage(raw: unknown): string | null | 'invalid' {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return 'invalid';
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_RECEIPT_IMAGE_LENGTH) return 'invalid';
+  if (!RECEIPT_IMAGE_DATA_URL_RE.test(trimmed)) return 'invalid';
+  return trimmed;
+}
+
+export function isApprovedTaxiExpense(expense: TaxiExpense): boolean {
+  return expense.status !== 'pending' && expense.status !== 'rejected';
+}
+
+export function resolveScopedDriver(
+  drivers: TaxiDriver[],
+  driverRef?: string | null
+): TaxiDriver | null {
+  if (!driverRef || !driverRef.trim()) return null;
+  const needle = driverRef.trim().toLowerCase();
+  return (
+    drivers.find((d) => d.id.toLowerCase() === needle) ??
+    drivers.find((d) => d.name.trim().toLowerCase() === needle) ??
+    null
+  );
+}
+
 export function calculateExpenseSummary(
   expenses: TaxiExpense[],
   monthPrefix: string
@@ -187,6 +217,7 @@ export function calculateExpenseSummary(
   let totalCount = 0;
 
   for (const expense of expenses) {
+    if (!isApprovedTaxiExpense(expense)) continue;
     const amount = Math.max(0, expense.amount || 0);
     totalExpenses = roundCurrency(totalExpenses + amount);
     totalCount += 1;
@@ -199,15 +230,34 @@ export function calculateExpenseSummary(
   return { monthExpenses, monthCount, totalExpenses, totalCount };
 }
 
+export interface PublicTaxiServiceReminders {
+  pmsIntervalKm: number;
+  lastPmsOdometer: number | null;
+  ltoExpiry: string | null;
+  franchiseExpiry: string | null;
+  insuranceExpiry: string | null;
+}
+
 export interface PublicTaxiState {
   drivers: TaxiDriver[];
   days: TaxiDayEntry[];
+  expenses: TaxiExpense[];
+  reminders?: PublicTaxiServiceReminders;
+  scopedDriverId?: string | null;
 }
 
 export function buildPublicTaxiState(
   drivers: TaxiDriver[],
-  days: TaxiDayEntry[]
+  days: TaxiDayEntry[],
+  allExpenses: TaxiExpense[] = [],
+  viewerUsername: string | null = null,
+  settings: TaxiSettings | null = null,
+  scopedDriverRef: string | null = null
 ): PublicTaxiState {
+  const scopedDriver = resolveScopedDriver(drivers, scopedDriverRef);
+  const scopedDriverId = scopedDriver?.id ?? null;
+  const visibleDrivers = scopedDriver ? [scopedDriver] : drivers;
+
   const publicDays: TaxiDayEntry[] = [];
 
   for (const entry of days) {
@@ -235,7 +285,7 @@ export function buildPublicTaxiState(
       continue;
     }
 
-    if (entry.driverId) {
+    if (entry.driverId && (!scopedDriverId || entry.driverId === scopedDriverId)) {
       publicDays.push({
         date: entry.date,
         driverId: entry.driverId,
@@ -251,5 +301,36 @@ export function buildPublicTaxiState(
     }
   }
 
-  return { drivers, days: publicDays };
+  let viewerExpenses: TaxiExpense[] = [];
+  if (viewerUsername) {
+    const owned = allExpenses.filter((expense) => expense.submittedBy === viewerUsername);
+    const pending = owned.filter((expense) => expense.status === 'pending');
+    const recentDecisions = owned
+      .filter((expense) => expense.status === 'approved' || expense.status === 'rejected')
+      .sort((a, b) =>
+        (b.reviewedAt || b.approvedAt || b.createdAt).localeCompare(
+          a.reviewedAt || a.approvedAt || a.createdAt
+        )
+      )
+      .slice(0, 10);
+    viewerExpenses = [...pending, ...recentDecisions];
+  }
+
+  const reminders: PublicTaxiServiceReminders | undefined = settings
+    ? {
+        pmsIntervalKm: settings.pmsIntervalKm,
+        lastPmsOdometer: settings.lastPmsOdometer,
+        ltoExpiry: settings.ltoExpiry,
+        franchiseExpiry: settings.franchiseExpiry,
+        insuranceExpiry: settings.insuranceExpiry,
+      }
+    : undefined;
+
+  return {
+    drivers: visibleDrivers,
+    days: publicDays,
+    expenses: viewerExpenses,
+    ...(reminders ? { reminders } : {}),
+    ...(scopedDriverId ? { scopedDriverId } : {}),
+  };
 }

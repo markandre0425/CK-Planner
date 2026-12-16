@@ -5,11 +5,13 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
+  Clock,
   Disc,
   Droplets,
   FileCheck2,
   Fuel,
   Gauge,
+  Image as ImageIcon,
   Pencil,
   Plus,
   Search,
@@ -258,6 +260,12 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  const [reviewAmounts, setReviewAmounts] = useState<Record<string, string>>({});
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [reviewSyncPms, setReviewSyncPms] = useState<Record<string, boolean>>({});
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null);
+
   useEffect(() => {
     if (isEditingService) return;
     setLastPmsInput(settings.lastPmsOdometer !== null ? String(settings.lastPmsOdometer) : '');
@@ -267,13 +275,18 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
     setInsuranceExpiryInput(settings.insuranceExpiry ?? '');
   }, [settings, isEditingService]);
 
+  const pendingExpenses = expenses.filter((item) => item.status === 'pending');
+  const approvedExpenses = expenses.filter(
+    (item) => item.status !== 'pending' && item.status !== 'rejected'
+  );
+
   const monthPrefix = format(displayMonth, 'yyyy-MM');
   const monthLabel = format(displayMonth, 'MMM');
 
   const scopedExpenses =
     scope === 'month'
-      ? expenses.filter((item) => item.date.startsWith(monthPrefix))
-      : expenses;
+      ? approvedExpenses.filter((item) => item.date.startsWith(monthPrefix))
+      : approvedExpenses;
 
   const categoryTotals = new Map<TaxiExpenseCategory, { total: number; count: number }>();
   for (const expenseItem of scopedExpenses) {
@@ -457,8 +470,8 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
     setErrorMsg(null);
 
     const parsedAmount = Number(editAmountInput);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setErrorMsg('Enter an expense amount greater than 0.');
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+      setErrorMsg('Enter an expense amount of 0 or greater.');
       return;
     }
     if (!editDate) {
@@ -512,6 +525,65 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
     }
   };
 
+  const handleApprovePending = async (pendingItem: TaxiExpense) => {
+    setErrorMsg(null);
+    const rawAmount = reviewAmounts[pendingItem.id] ?? String(pendingItem.amount);
+    const parsedAmount = rawAmount.trim() === '' ? 0 : Number(rawAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+      setErrorMsg('Enter an approved amount of 0 or greater.');
+      return;
+    }
+
+    const shouldSyncPms =
+      pendingItem.category === 'Oil & Fluids' &&
+      Boolean(latestOdometer) &&
+      Boolean(reviewSyncPms[pendingItem.id]);
+
+    const noteVal = (reviewNotes[pendingItem.id] ?? '').trim();
+
+    try {
+      setReviewingId(pendingItem.id);
+      await updateTaxiExpense(pendingItem.id, {
+        status: 'approved',
+        amount: parsedAmount,
+        reviewNote: noteVal,
+      });
+      if (shouldSyncPms && latestOdometer) {
+        await updateTaxiSettings({ lastPmsOdometer: latestOdometer.reading });
+      }
+      await onStateChanged();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to approve submission.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleRejectPending = async (expenseId: string) => {
+    setErrorMsg(null);
+    const noteVal = (reviewNotes[expenseId] ?? '').trim();
+    try {
+      setReviewingId(expenseId);
+      await updateTaxiExpense(expenseId, {
+        status: 'rejected',
+        reviewNote: noteVal,
+      });
+      await onStateChanged();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to reject submission.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
   return (
     <div className="bg-[#111113] border border-zinc-800/80 rounded-xl p-4 sm:p-5 space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -522,6 +594,12 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
               <h3 className="text-sm font-semibold text-zinc-100 mr-0.5">
                 Maintenance &amp; Expenses
               </h3>
+              {pendingExpenses.length > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-[11px] font-semibold text-amber-300 tabular-nums">
+                  <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>Pending Review ({pendingExpenses.length})</span>
+                </span>
+              )}
               {latestOdometer && (
                 <span
                   title={`Latest Wednesday coding-day odometer reading (${latestOdometer.date})`}
@@ -782,8 +860,158 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
         </form>
       )}
 
+      {/* Pending Staff Submissions Review Queue */}
+      {pendingExpenses.length > 0 && (
+        <div className="p-3 rounded-lg bg-amber-500/[0.06] border border-amber-500/35 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Pending Review ({pendingExpenses.length})</span>
+            </div>
+            <span className="text-[11px] text-amber-200/70">
+              Excluded from Net Profit &amp; CSV until approved
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {pendingExpenses.map((pendingItem) => {
+              const amountVal = reviewAmounts[pendingItem.id] ?? String(pendingItem.amount);
+              const isBusy = reviewingId === pendingItem.id;
+              const isOilChange = pendingItem.category === 'Oil & Fluids' && Boolean(latestOdometer);
+              return (
+                <div
+                  key={pendingItem.id}
+                  className="p-2.5 rounded-lg bg-[#111113] border border-zinc-800 space-y-2"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300">
+                          <ExpenseCategoryIcon category={pendingItem.category} className="w-3 h-3 shrink-0" />
+                          <span>{pendingItem.category}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-400">
+                          {pendingItem.date}
+                        </span>
+                        {(pendingItem.submittedByLabel || pendingItem.submittedBy) && (
+                          <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-400">
+                            by {pendingItem.submittedByLabel || pendingItem.submittedBy}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-zinc-100 break-words">
+                        {pendingItem.description}
+                      </div>
+                      {pendingItem.receiptImage && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxImage({
+                              src: pendingItem.receiptImage!,
+                              title: `${pendingItem.date} — ${pendingItem.description}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-sky-300 hover:text-sky-200 transition-colors"
+                        >
+                          <img
+                            src={pendingItem.receiptImage}
+                            alt="Submitted receipt"
+                            className="w-5 h-5 rounded object-cover border border-zinc-700"
+                          />
+                          <span>View Receipt Photo</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0">
+                      <div className="relative w-28">
+                        <span
+                          className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-zinc-500 pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          ₱
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label={`Approved amount for ${pendingItem.description}`}
+                          value={amountVal}
+                          onChange={(event) =>
+                            setReviewAmounts((prev) => ({
+                              ...prev,
+                              [pendingItem.id]: event.target.value,
+                            }))
+                          }
+                          className="w-full pl-5 pr-2 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500 tabular-nums"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleApprovePending(pendingItem)}
+                        className="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium disabled:opacity-50 inline-flex items-center gap-1"
+                      >
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{isBusy ? '...' : 'Approve'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleRejectPending(pendingItem.id)}
+                        className="px-2.5 py-1.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-medium disabled:opacity-50 inline-flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    maxLength={200}
+                    aria-label={`Admin note for ${pendingItem.description}`}
+                    placeholder="Admin note (optional, visible to staff)"
+                    value={reviewNotes[pendingItem.id] ?? ''}
+                    onChange={(event) =>
+                      setReviewNotes((prev) => ({
+                        ...prev,
+                        [pendingItem.id]: event.target.value,
+                      }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+                  />
+
+                  {isOilChange && latestOdometer && (
+                    <label className="flex items-center gap-2 pt-0.5 text-[11px] text-sky-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(reviewSyncPms[pendingItem.id])}
+                        onChange={(event) =>
+                          setReviewSyncPms((prev) => ({
+                            ...prev,
+                            [pendingItem.id]: event.target.checked,
+                          }))
+                        }
+                        className="accent-sky-500 rounded"
+                      />
+                      <span>
+                        Also update Last Oil Change / PMS to{' '}
+                        <span className="font-semibold tabular-nums">
+                          {latestOdometer.reading.toLocaleString('en-PH')} km
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Category Breakdown, Search & Sort Toolbar */}
-      {(expenses.length > 0 || searchQuery.length > 0) && (
+      {(approvedExpenses.length > 0 || searchQuery.length > 0) && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -986,7 +1214,7 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                     />
                     <input
                       type="number"
-                      min="0.01"
+                      min="0"
                       step="any"
                       required
                       aria-label="Edit expense amount"
@@ -1039,13 +1267,33 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
                   </span>
                   <div className="min-w-0">
                     <div className="text-zinc-200 truncate">{expense.description}</div>
-                    <div className="text-[10px] text-zinc-500 font-mono">{expense.date}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500">
+                      <span className="font-mono">{expense.date}</span>
+                      {(expense.submittedByLabel || expense.submittedBy) && (
+                        <span>· by {expense.submittedByLabel || expense.submittedBy}</span>
+                      )}
+                      {expense.receiptImage && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxImage({
+                              src: expense.receiptImage!,
+                              title: `${expense.date} — ${expense.description}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 font-medium"
+                        >
+                          <ImageIcon className="w-3 h-3" aria-hidden="true" />
+                          <span>Receipt</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="font-medium text-rose-400 tabular-nums mr-1">
-                    -{formatPhp(expense.amount)}
+                    {expense.amount > 0 ? `-${formatPhp(expense.amount)}` : '₱0'}
                   </span>
                   {isConfirming ? (
                     <div className="flex items-center gap-1">
@@ -1092,6 +1340,42 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Receipt photo preview"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="bg-[#111113] border border-zinc-800 rounded-xl max-w-lg w-full overflow-hidden shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-zinc-800">
+              <span className="text-xs font-medium text-zinc-200 truncate">
+                {lightboxImage.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Close receipt preview"
+                className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="p-3 bg-zinc-950 flex items-center justify-center">
+              <img
+                src={lightboxImage.src}
+                alt={lightboxImage.title}
+                className="max-h-[75vh] w-auto rounded-lg object-contain"
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

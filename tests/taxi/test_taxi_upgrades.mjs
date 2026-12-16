@@ -202,6 +202,7 @@ test('Zero native <select> elements remain in #taxi components or BookingsTable'
     'apps/web/src/components/TaxiCashbondPanel.tsx',
     'apps/web/src/components/TaxiPlanner.tsx',
     'apps/web/src/components/TaxiQuickFillModal.tsx',
+    'apps/web/src/components/TaxiStaffMaintenancePanel.tsx',
   ];
 
   for (const relPath of checkedFiles) {
@@ -776,4 +777,445 @@ test('formatMonthlyOpenDatesReply groups open dates into ranges, skips past days
   } finally {
     fs.rmSync(tmpFile, { force: true });
   }
+});
+
+test('Submit-for-Approval maintenance & expenses: strict staff boundary, pending exclusion, receipt validation, and admin review UI', async () => {
+  const taxiUtilsPath = path.join(REPO_ROOT, 'apps/server/dist/taxiUtils.js');
+  const {
+    buildPublicTaxiState,
+    calculateExpenseSummary,
+    parseOptionalReceiptImage,
+  } = await import(pathToFileURL(taxiUtilsPath).href);
+
+  const sampleExpenses = [
+    {
+      id: 'exp-approved',
+      date: '2026-12-10',
+      category: 'Oil & Fluids',
+      amount: 2000,
+      description: 'Approved oil change',
+      status: 'approved',
+      createdAt: '2026-12-10T08:00:00Z',
+    },
+    {
+      id: 'exp-pending-staff1',
+      date: '2026-12-11',
+      category: 'Tires & Brakes',
+      amount: 850,
+      description: 'Front brake pads',
+      status: 'pending',
+      submittedBy: 'staff_driver',
+      receiptImage: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      createdAt: '2026-12-11T09:00:00Z',
+    },
+    {
+      id: 'exp-pending-staff2',
+      date: '2026-12-12',
+      category: 'Maintenance',
+      amount: 500,
+      description: 'Other staff submission',
+      status: 'pending',
+      submittedBy: 'other_staff',
+      createdAt: '2026-12-12T09:00:00Z',
+    },
+  ];
+
+  const staffView = buildPublicTaxiState([], [], sampleExpenses, 'staff_driver');
+  assert.equal(staffView.expenses.length, 1);
+  assert.equal(staffView.expenses[0].id, 'exp-pending-staff1');
+
+  const summary = calculateExpenseSummary(sampleExpenses, '2026-12');
+  assert.equal(summary.monthExpenses, 2000);
+  assert.equal(summary.monthCount, 1);
+  assert.equal(summary.totalExpenses, 2000);
+
+  assert.equal(parseOptionalReceiptImage(null), null);
+  assert.equal(
+    parseOptionalReceiptImage('data:image/jpeg;base64,/9j/4AAQSkZJRg=='),
+    'data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+  );
+  assert.equal(parseOptionalReceiptImage('data:text/html;base64,PHNjcmlwdD4='), 'invalid');
+
+  const { buildTaxiMonthlyCsv } = await importBundledWebModule(
+    'apps/web/src/utils/exportTaxiCsv.ts'
+  );
+  const csv = buildTaxiMonthlyCsv({
+    displayMonth: new Date(2026, 11, 1),
+    days: [],
+    expenses: sampleExpenses,
+  });
+  assert.match(csv, /Total Expenses \(PHP\),2000/);
+  assert.doesNotMatch(csv, /Front brake pads/);
+
+  const routesSrc = readRepoFile('apps/server/src/routes.ts');
+  assert.match(routesSrc, /\/taxi\/expenses\/submit/);
+  assert.match(routesSrc, /\/taxi\/expenses\/pending\/:id/);
+  const appSrc = readRepoFile('apps/server/src/app.ts');
+  assert.match(appSrc, /express\.json\(\{ limit: '2mb' \}\)/);
+
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+
+  function loadComp(relPath) {
+    const tmpFile = path.join(
+      REPO_ROOT,
+      'apps/web',
+      `.tmp-test-${path.basename(relPath, '.tsx')}-${Date.now()}.cjs`
+    );
+    execFileSync(
+      esbuildBin,
+      [
+        path.join(REPO_ROOT, relPath),
+        '--bundle',
+        '--format=cjs',
+        '--platform=node',
+        '--jsx=automatic',
+        '--external:react',
+        '--external:react/jsx-runtime',
+        '--external:react-dom',
+        `--outfile=${tmpFile}`,
+      ],
+      { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+    );
+    try {
+      return webRequire(tmpFile);
+    } finally {
+      fs.rmSync(tmpFile, { force: true });
+    }
+  }
+
+  const { TaxiCashbondPanel } = loadComp('apps/web/src/components/TaxiCashbondPanel.tsx');
+  const cashbondHtml = renderToStaticMarkup(
+    React.createElement(TaxiCashbondPanel, {
+      readOnly: false,
+      drivers: [],
+      days: [
+        {
+          date: '2026-12-10',
+          driverId: 'drv-1',
+          driverName: 'Juan',
+          boundary: 3000,
+          expectedBoundary: 3000,
+          shortSettled: false,
+          cashbond: 100,
+          note: '',
+          updatedAt: '2026-12-10T18:00:00Z',
+        },
+      ],
+      expenses: sampleExpenses,
+      displayMonth: new Date(2026, 11, 1),
+      selectedDriverId: 'all',
+      isLoading: false,
+      onStateChanged: () => {},
+    })
+  );
+  assert.match(cashbondHtml, /In ₱3,000 · Exp ₱2,000/, 'Cashbond KPI should exclude pending expenses');
+
+  const { TaxiStaffMaintenancePanel } = loadComp(
+    'apps/web/src/components/TaxiStaffMaintenancePanel.tsx'
+  );
+  const staffHtml = renderToStaticMarkup(
+    React.createElement(TaxiStaffMaintenancePanel, {
+      expenses: [sampleExpenses[1]],
+      onStateChanged: () => {},
+    })
+  );
+  assert.match(staffHtml, /Report Maintenance \/ Expense/);
+  assert.match(staffHtml, /1 Pending/);
+  assert.match(staffHtml, /Your Pending Submissions \(1\)/);
+  assert.match(staffHtml, /Front brake pads/);
+  assert.match(staffHtml, /Receipt/);
+
+  const { TaxiExpensesPanel } = loadComp('apps/web/src/components/TaxiExpensesPanel.tsx');
+  const adminExpensesHtml = renderToStaticMarkup(
+    React.createElement(TaxiExpensesPanel, {
+      expenses: [
+        sampleExpenses[0],
+        {
+          ...sampleExpenses[1],
+          category: 'Oil & Fluids',
+          description: 'Pending synthetic oil change',
+          submittedByLabel: 'Juan',
+        },
+        {
+          id: 'exp-rejected',
+          date: '2026-12-13',
+          category: 'Other',
+          amount: 400,
+          description: 'Rejected duplicate receipt',
+          status: 'rejected',
+          submittedBy: 'staff_driver',
+          reviewNote: 'Already logged under Dec 10',
+          createdAt: '2026-12-13T09:00:00Z',
+        },
+      ],
+      displayMonth: new Date(2026, 11, 1),
+      latestOdometer: { date: '2026-12-09', reading: 125000, deltaKm: 400 },
+      settings: {
+        defaultBoundary: 1700,
+        defaultCashbond: 100,
+        pmsIntervalKm: 5000,
+        lastPmsOdometer: 120000,
+        ltoExpiry: null,
+        franchiseExpiry: null,
+        insuranceExpiry: null,
+      },
+      onStateChanged: () => {},
+    })
+  );
+  assert.match(adminExpensesHtml, /Pending Review \(1\)/);
+  assert.match(adminExpensesHtml, /by Juan/);
+  assert.match(adminExpensesHtml, /View Receipt Photo/);
+  assert.match(adminExpensesHtml, /Also update Last Oil Change \/ PMS to/);
+  assert.match(adminExpensesHtml, /Admin note \(optional, visible to staff\)/);
+  assert.match(adminExpensesHtml, /Approve/);
+  assert.match(adminExpensesHtml, /Reject/);
+  assert.doesNotMatch(adminExpensesHtml, /Rejected duplicate receipt/);
+});
+
+test('Staff upgrades: Recent Decisions, PMS/Renewal badges, Driver-scoped logins, Quick Issue chips, and Cashbond Statement Copy', async () => {
+  const authPath = path.join(REPO_ROOT, 'apps/server/dist/auth.js');
+  const { parseStaffAccountsEnv } = await import(pathToFileURL(authPath).href);
+
+  const jsonParsed = parseStaffAccountsEnv(
+    JSON.stringify([
+      { username: 'driver_juan', password: 'secret', driver: 'Juan Dela Cruz' },
+      { username: 'driver_pedro', password: 'pw2', driver: 'drv-2' },
+    ])
+  );
+  assert.equal(jsonParsed.length, 2);
+  assert.equal(jsonParsed[0].username, 'driver_juan');
+  assert.equal(jsonParsed[0].driver, 'Juan Dela Cruz');
+
+  const csvParsed = parseStaffAccountsEnv('juan:pass1:Juan Dela Cruz, pedro:pass2:drv-2');
+  assert.equal(csvParsed.length, 2);
+  assert.equal(csvParsed[1].username, 'pedro');
+  assert.equal(csvParsed[1].driver, 'drv-2');
+
+  const taxiUtilsPath = path.join(REPO_ROOT, 'apps/server/dist/taxiUtils.js');
+  const {
+    buildPublicTaxiState,
+    calculateExpenseSummary,
+    resolveScopedDriver,
+  } = await import(pathToFileURL(taxiUtilsPath).href);
+
+  const drivers = [
+    {
+      id: 'drv-1',
+      name: 'Juan Dela Cruz',
+      initialCashbond: 1000,
+      cashbondCap: 5000,
+      color: 'amber',
+      deductions: [],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 'drv-2',
+      name: 'Pedro Santos',
+      initialCashbond: 500,
+      cashbondCap: 5000,
+      color: 'sky',
+      deductions: [{ id: 'd-1', date: '2026-12-05', amount: 200, reason: 'Private', type: 'deduction' }],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+  ];
+  assert.equal(resolveScopedDriver(drivers, 'juan dela cruz')?.id, 'drv-1');
+  assert.equal(resolveScopedDriver(drivers, 'drv-2')?.id, 'drv-2');
+
+  const days = [
+    {
+      date: '2026-12-09', // Wednesday
+      driverId: null,
+      driverName: null,
+      boundary: 0,
+      cashbond: 0,
+      note: '',
+      odometerReading: 124600,
+      wednesdayNotes: [],
+      updatedAt: '2026-12-09T08:00:00Z',
+    },
+    {
+      date: '2026-12-10', // Thursday - Juan
+      driverId: 'drv-1',
+      driverName: 'Juan Dela Cruz',
+      boundary: 1700,
+      cashbond: 100,
+      note: 'Admin note',
+      updatedAt: '2026-12-10T18:00:00Z',
+    },
+    {
+      date: '2026-12-11', // Friday - Pedro
+      driverId: 'drv-2',
+      driverName: 'Pedro Santos',
+      boundary: 1700,
+      cashbond: 100,
+      note: '',
+      updatedAt: '2026-12-11T18:00:00Z',
+    },
+  ];
+
+  const expenses = [
+    {
+      id: 'exp-admin-only',
+      date: '2026-12-08',
+      category: 'Maintenance',
+      amount: 1500,
+      description: 'Admin private repair',
+      status: 'approved',
+      createdAt: '2026-12-08T10:00:00Z',
+    },
+    {
+      id: 'exp-juan-approved-adj',
+      date: '2026-12-10',
+      category: 'Tires & Brakes',
+      amount: 850,
+      submittedAmount: 1000,
+      description: 'Brake pads',
+      status: 'approved',
+      submittedBy: 'driver_juan',
+      submittedByLabel: 'Juan Dela Cruz',
+      reviewedAt: '2026-12-10T12:00:00Z',
+      reviewNote: 'Matched shop receipt',
+      createdAt: '2026-12-10T09:00:00Z',
+    },
+    {
+      id: 'exp-juan-rejected',
+      date: '2026-12-11',
+      category: 'Other',
+      amount: 300,
+      submittedAmount: 300,
+      description: 'Car wash',
+      status: 'rejected',
+      submittedBy: 'driver_juan',
+      reviewedAt: '2026-12-11T12:00:00Z',
+      reviewNote: 'Personal expense',
+      createdAt: '2026-12-11T09:00:00Z',
+    },
+  ];
+
+  const settings = {
+    defaultBoundary: 1700,
+    defaultCashbond: 100,
+    pmsIntervalKm: 5000,
+    lastPmsOdometer: 120000,
+    ltoExpiry: '2026-12-30',
+    franchiseExpiry: null,
+    insuranceExpiry: null,
+  };
+
+  const scopedPublic = buildPublicTaxiState(
+    drivers,
+    days,
+    expenses,
+    'driver_juan',
+    settings,
+    'Juan Dela Cruz'
+  );
+  assert.equal(scopedPublic.drivers.length, 1);
+  assert.equal(scopedPublic.drivers[0].id, 'drv-1');
+  assert.equal(scopedPublic.scopedDriverId, 'drv-1');
+  assert.ok(!scopedPublic.days.some((d) => d.driverId === 'drv-2'), 'Should hide other driver shifts');
+  assert.ok(scopedPublic.days.some((d) => d.date === '2026-12-09'), 'Should keep Wednesday coding day');
+  assert.equal(scopedPublic.reminders?.pmsIntervalKm, 5000);
+  assert.equal(scopedPublic.reminders?.lastPmsOdometer, 120000);
+  assert.equal(scopedPublic.reminders?.ltoExpiry, '2026-12-30');
+  assert.equal(scopedPublic.expenses.length, 2, 'Should return staff recent decisions only');
+  assert.ok(!scopedPublic.expenses.some((e) => e.id === 'exp-admin-only'));
+
+  const summary = calculateExpenseSummary(expenses, '2026-12');
+  assert.equal(summary.monthExpenses, 2350, 'Should include approved only and exclude rejected');
+
+  const { buildTaxiMonthlyCsv } = await importBundledWebModule(
+    'apps/web/src/utils/exportTaxiCsv.ts'
+  );
+  const csv = buildTaxiMonthlyCsv({
+    displayMonth: new Date(2026, 11, 1),
+    days: [],
+    expenses,
+  });
+  assert.match(csv, /Total Expenses \(PHP\),2350/);
+  assert.doesNotMatch(csv, /Car wash/);
+
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+
+  function loadComp(relPath) {
+    const tmpFile = path.join(
+      REPO_ROOT,
+      'apps/web',
+      `.tmp-test-${path.basename(relPath, '.tsx')}-${Date.now()}.cjs`
+    );
+    execFileSync(
+      esbuildBin,
+      [
+        path.join(REPO_ROOT, relPath),
+        '--bundle',
+        '--format=cjs',
+        '--platform=node',
+        '--jsx=automatic',
+        '--external:react',
+        '--external:react/jsx-runtime',
+        '--external:react-dom',
+        `--outfile=${tmpFile}`,
+      ],
+      { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+    );
+    try {
+      return webRequire(tmpFile);
+    } finally {
+      fs.rmSync(tmpFile, { force: true });
+    }
+  }
+
+  const { TaxiStaffMaintenancePanel } = loadComp(
+    'apps/web/src/components/TaxiStaffMaintenancePanel.tsx'
+  );
+  const staffPanelHtml = renderToStaticMarkup(
+    React.createElement(TaxiStaffMaintenancePanel, {
+      expenses: scopedPublic.expenses,
+      latestOdometer: { date: '2026-12-09', reading: 124600, deltaKm: 500 },
+      settings,
+      onStateChanged: () => {},
+    })
+  );
+  assert.match(staffPanelHtml, /124,600 km/);
+  assert.match(staffPanelHtml, /PMS due in 400 km/);
+  assert.match(staffPanelHtml, /Recent Decisions \(2\)/);
+  assert.match(staffPanelHtml, /Approved \(adjusted from ₱1,000\)/);
+  assert.match(staffPanelHtml, /Matched shop receipt/);
+  assert.match(staffPanelHtml, /Rejected/);
+  assert.match(staffPanelHtml, /Personal expense/);
+
+  const staffSrc = readRepoFile('apps/web/src/components/TaxiStaffMaintenancePanel.tsx');
+  for (const chipLabel of [
+    'Brake noise',
+    'Tire / vulcanize',
+    'AC / electrical',
+    'Oil change',
+    'Body / lights',
+  ]) {
+    assert.ok(staffSrc.includes(chipLabel), `Missing quick issue chip: ${chipLabel}`);
+  }
+
+  const { TaxiCashbondPanel } = loadComp('apps/web/src/components/TaxiCashbondPanel.tsx');
+  const staffCashbondHtml = renderToStaticMarkup(
+    React.createElement(TaxiCashbondPanel, {
+      readOnly: true,
+      drivers: [drivers[0]],
+      days: [days[1]],
+      expenses: [],
+      displayMonth: new Date(2026, 11, 1),
+      selectedDriverId: 'all',
+      isLoading: false,
+      onStateChanged: () => {},
+    })
+  );
+  assert.match(staffCashbondHtml, /Copy Statement/);
+  assert.doesNotMatch(staffCashbondHtml, /Net Profit/);
 });

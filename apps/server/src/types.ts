@@ -147,12 +147,22 @@ export type TaxiExpenseCategory =
   | 'Fuel'
   | 'Other';
 
+export type TaxiExpenseStatus = 'pending' | 'approved' | 'rejected';
+
 export interface TaxiExpense {
   id: string;
   date: string; // YYYY-MM-DD
   category: TaxiExpenseCategory;
   amount: number;
+  submittedAmount?: number | null;
   description: string;
+  status?: TaxiExpenseStatus;
+  submittedBy?: string | null;
+  submittedByLabel?: string | null;
+  approvedAt?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+  receiptImage?: string | null;
   createdAt: string;
 }
 
@@ -183,6 +193,7 @@ export interface CreateTaxiExpenseInput {
   category: TaxiExpenseCategory;
   amount: number;
   description: string;
+  receiptImage?: string | null;
 }
 
 export interface UpdateTaxiExpenseInput {
@@ -190,6 +201,9 @@ export interface UpdateTaxiExpenseInput {
   category?: TaxiExpenseCategory;
   amount?: number;
   description?: string;
+  status?: TaxiExpenseStatus;
+  reviewNote?: string | null;
+  receiptImage?: string | null;
 }
 
 export interface TaxiSettings {
