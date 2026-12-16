@@ -56103,146 +56103,10 @@ var import_express2 = __toESM(require_express2());
 var import_cors = __toESM(require_lib3());
 
 // src/auth.ts
-var import_node_crypto = __toESM(require("node:crypto"));
-var COOKIE_NAME = "ck_session";
-var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
-function getAuthConfig() {
-  const adminUsername = process.env.ADMIN_USERNAME;
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  const viewerUsername = process.env.VIEWER_USERNAME?.trim() || void 0;
-  const viewerPassword = process.env.VIEWER_PASSWORD || void 0;
-  const sessionSecret = process.env.SESSION_SECRET;
-  if (!adminUsername || !adminPassword || !sessionSecret) {
-    throw new Error(
-      "Missing required auth environment variables: ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET"
-    );
-  }
-  return {
-    adminUsername,
-    adminPassword,
-    viewerUsername: viewerUsername && viewerPassword ? viewerUsername : void 0,
-    viewerPassword: viewerUsername && viewerPassword ? viewerPassword : void 0,
-    sessionSecret
-  };
-}
-function safeEqual(a, b) {
-  const hashA = import_node_crypto.default.createHash("sha256").update(a).digest();
-  const hashB = import_node_crypto.default.createHash("sha256").update(b).digest();
-  return import_node_crypto.default.timingSafeEqual(hashA, hashB);
-}
-function authenticateCredentials(username, password) {
-  const { adminUsername, adminPassword, viewerUsername, viewerPassword } = getAuthConfig();
-  if (safeEqual(username, adminUsername) && safeEqual(password, adminPassword)) {
-    return "admin";
-  }
-  if (viewerUsername && viewerPassword && safeEqual(username, viewerUsername) && safeEqual(password, viewerPassword)) {
-    return "viewer";
-  }
-  return null;
-}
-function createSessionToken(username, secret, role = "admin", ttlMs = SESSION_TTL_MS) {
-  const payload = Buffer.from(
-    JSON.stringify({ u: username, r: role, exp: Date.now() + ttlMs })
-  ).toString("base64url");
-  const sig = import_node_crypto.default.createHmac("sha256", secret).update(payload).digest("base64url");
-  return `${payload}.${sig}`;
-}
-function verifySessionToken(token, secret) {
-  if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-  const [payload, sig] = parts;
-  const expectedSig = import_node_crypto.default.createHmac("sha256", secret).update(payload).digest("base64url");
-  if (!safeEqual(sig, expectedSig)) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (parsed && typeof parsed === "object" && "u" in parsed && "exp" in parsed && typeof parsed.u === "string" && typeof parsed.exp === "number" && parsed.exp > Date.now()) {
-      const rawRole = "r" in parsed ? parsed.r : "admin";
-      if (rawRole !== "admin" && rawRole !== "viewer") {
-        return null;
-      }
-      return { u: parsed.u, r: rawRole, exp: parsed.exp };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-function parseCookie(cookieHeader, name) {
-  if (!cookieHeader) return void 0;
-  for (const part of cookieHeader.split(";")) {
-    const eqIndex = part.indexOf("=");
-    if (eqIndex === -1) continue;
-    const key = part.slice(0, eqIndex).trim();
-    if (key !== name) continue;
-    const rawVal = part.slice(eqIndex + 1).trim();
-    try {
-      return decodeURIComponent(rawVal);
-    } catch {
-      return rawVal;
-    }
-  }
-  return void 0;
-}
-function buildCookieHeader(value, maxAgeSeconds) {
-  const parts = [
-    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
-    "HttpOnly",
-    "Path=/",
-    "SameSite=Lax",
-    `Max-Age=${maxAgeSeconds}`
-  ];
-  if (process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL)) {
-    parts.push("Secure");
-  }
-  return parts.join("; ");
-}
-function setSessionCookie(res, token) {
-  res.setHeader("Set-Cookie", buildCookieHeader(token, Math.floor(SESSION_TTL_MS / 1e3)));
-}
-function clearSessionCookie(res) {
-  res.setHeader("Set-Cookie", buildCookieHeader("", 0));
-}
-function getAuthenticatedSession(req) {
-  const { sessionSecret } = getAuthConfig();
-  const token = parseCookie(req.headers.cookie, COOKIE_NAME);
-  return verifySessionToken(token, sessionSecret);
-}
-function requireViewer(req, res, next) {
-  try {
-    const session = getAuthenticatedSession(req);
-    if (!session) {
-      res.status(401).json({ error: "Unauthorized" });
-      return;
-    }
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
-function requireAdmin(req, res, next) {
-  try {
-    const session = getAuthenticatedSession(req);
-    if (!session) {
-      res.status(401).json({ error: "Unauthorized" });
-      return;
-    }
-    if (session.r !== "admin") {
-      res.status(403).json({ error: "Admin access required." });
-      return;
-    }
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
-
-// src/routes.ts
-var import_express = __toESM(require_express2());
-var import_node_crypto3 = __toESM(require("node:crypto"));
+var import_node_crypto2 = __toESM(require("node:crypto"));
 
 // src/db.ts
-var import_node_crypto2 = __toESM(require("node:crypto"));
+var import_node_crypto = __toESM(require("node:crypto"));
 var import_mongodb = __toESM(require_lib6());
 
 // src/taxiUtils.ts
@@ -56295,13 +56159,61 @@ function isWednesdayIso(date) {
   const dt = parseUtcDateParts(date);
   return dt !== null && dt.getUTCDay() === 3;
 }
-function buildPublicTaxiState(drivers, days) {
+var RECEIPT_IMAGE_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+var MAX_RECEIPT_IMAGE_LENGTH = 7e5;
+function parseOptionalReceiptImage(raw) {
+  if (raw === void 0 || raw === null || raw === "") return null;
+  if (typeof raw !== "string") return "invalid";
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_RECEIPT_IMAGE_LENGTH) return "invalid";
+  if (!RECEIPT_IMAGE_DATA_URL_RE.test(trimmed)) return "invalid";
+  return trimmed;
+}
+var WEDNESDAY_CHECKLIST_KEYS = [
+  "oil",
+  "coolant",
+  "tires",
+  "brakes",
+  "lightsAc"
+];
+function hasWednesdayChecklistItems(checklist) {
+  if (!checklist) return false;
+  return WEDNESDAY_CHECKLIST_KEYS.some(
+    (key) => checklist[key] === "ok" || checklist[key] === "issue"
+  );
+}
+function parseWednesdayChecklist(raw) {
+  if (raw === null || raw === void 0) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) return "invalid";
+  const rec = raw;
+  const normalized = {};
+  let count = 0;
+  for (const key of WEDNESDAY_CHECKLIST_KEYS) {
+    const val = rec[key];
+    if (val === void 0 || val === null || val === "") continue;
+    if (val !== "ok" && val !== "issue") return "invalid";
+    normalized[key] = val;
+    count += 1;
+  }
+  return count > 0 ? normalized : null;
+}
+function resolveScopedDriver(drivers, driverRef) {
+  if (!driverRef || !driverRef.trim()) return null;
+  const needle = driverRef.trim().toLowerCase();
+  return drivers.find((d) => d.id.toLowerCase() === needle) ?? drivers.find((d) => d.name.trim().toLowerCase() === needle) ?? null;
+}
+function buildPublicTaxiState(drivers, days, allExpenses = [], viewerUsername = null, settings = null, scopedDriverRef = null) {
+  const scopedDriver = resolveScopedDriver(drivers, scopedDriverRef);
+  const scopedDriverId = scopedDriver?.id ?? null;
+  const visibleDrivers = scopedDriver ? [scopedDriver] : drivers;
   const publicDays = [];
   for (const entry of days) {
     if (isWednesdayIso(entry.date)) {
       const wednesdayNotes = entry.wednesdayNotes ?? [];
+      const wednesdayChecklist = hasWednesdayChecklistItems(entry.wednesdayChecklist) ? entry.wednesdayChecklist ?? null : null;
       const odometerReading = typeof entry.odometerReading === "number" && Number.isFinite(entry.odometerReading) ? entry.odometerReading : null;
-      if (wednesdayNotes.length > 0 || Boolean(entry.note) || odometerReading !== null) {
+      if (wednesdayNotes.length > 0 || Boolean(entry.note) || odometerReading !== null || wednesdayChecklist !== null) {
         publicDays.push({
           date: entry.date,
           driverId: null,
@@ -56312,13 +56224,14 @@ function buildPublicTaxiState(drivers, days) {
           cashbond: 0,
           note: entry.note || "",
           wednesdayNotes,
+          wednesdayChecklist,
           odometerReading,
           updatedAt: entry.updatedAt
         });
       }
       continue;
     }
-    if (entry.driverId) {
+    if (entry.driverId && (!scopedDriverId || entry.driverId === scopedDriverId)) {
       publicDays.push({
         date: entry.date,
         driverId: entry.driverId,
@@ -56333,7 +56246,31 @@ function buildPublicTaxiState(drivers, days) {
       });
     }
   }
-  return { drivers, days: publicDays };
+  let viewerExpenses = [];
+  if (viewerUsername) {
+    const owned = allExpenses.filter((expense) => expense.submittedBy === viewerUsername);
+    const pending = owned.filter((expense) => expense.status === "pending");
+    const recentDecisions = owned.filter((expense) => expense.status === "approved" || expense.status === "rejected").sort(
+      (a, b) => (b.reviewedAt || b.approvedAt || b.createdAt).localeCompare(
+        a.reviewedAt || a.approvedAt || a.createdAt
+      )
+    ).slice(0, 10);
+    viewerExpenses = [...pending, ...recentDecisions];
+  }
+  const reminders = settings ? {
+    pmsIntervalKm: settings.pmsIntervalKm,
+    lastPmsOdometer: settings.lastPmsOdometer,
+    ltoExpiry: settings.ltoExpiry,
+    franchiseExpiry: settings.franchiseExpiry,
+    insuranceExpiry: settings.insuranceExpiry
+  } : void 0;
+  return {
+    drivers: visibleDrivers,
+    days: publicDays,
+    expenses: viewerExpenses,
+    ...reminders ? { reminders } : {},
+    ...scopedDriverId ? { scopedDriverId } : {}
+  };
 }
 
 // src/db.ts
@@ -56380,6 +56317,7 @@ function toTaxiDay(doc) {
     cashbond: rest.cashbond ?? 0,
     note: rest.note ?? "",
     wednesdayNotes: rest.wednesdayNotes ?? [],
+    wednesdayChecklist: hasWednesdayChecklistItems(rest.wednesdayChecklist) ? rest.wednesdayChecklist ?? null : null,
     odometerReading: typeof rest.odometerReading === "number" && Number.isFinite(rest.odometerReading) ? rest.odometerReading : null,
     updatedAt: rest.updatedAt
   };
@@ -56394,6 +56332,25 @@ function toTaxiExpense(doc) {
 }
 function toTaxiExpenseDoc(expense) {
   const { id, ...rest } = expense;
+  return { _id: id, ...rest };
+}
+function toTaxiStaffAccount(doc) {
+  const { _id, ...rest } = doc;
+  return {
+    id: _id,
+    username: rest.username,
+    usernameLower: rest.usernameLower ?? rest.username.toLowerCase(),
+    passwordHash: rest.passwordHash,
+    driverId: rest.driverId ?? null,
+    active: rest.active !== false,
+    tokenVersion: typeof rest.tokenVersion === "number" && Number.isFinite(rest.tokenVersion) ? rest.tokenVersion : 1,
+    lastLoginAt: rest.lastLoginAt ?? null,
+    createdAt: rest.createdAt,
+    updatedAt: rest.updatedAt
+  };
+}
+function toTaxiStaffAccountDoc(account) {
+  const { id, ...rest } = account;
   return { _id: id, ...rest };
 }
 async function getDb() {
@@ -56430,6 +56387,10 @@ async function getTaxiExpensesCollection() {
 async function getTaxiSettingsCollection() {
   const db = await getDb();
   return db.collection("taxi_settings");
+}
+async function getTaxiStaffAccountsCollection() {
+  const db = await getDb();
+  return db.collection("taxi_staff_accounts");
 }
 async function getUnitPreferencesCollection() {
   const db = await getDb();
@@ -56595,7 +56556,7 @@ async function removeTaxiWednesdayNote(date, noteId, updatedAt) {
   if (!updated) {
     return { found: false, day: null };
   }
-  const hasNotes = Boolean(updated.note) || (updated.wednesdayNotes?.length ?? 0) > 0 || typeof updated.odometerReading === "number" && Number.isFinite(updated.odometerReading);
+  const hasNotes = Boolean(updated.note) || (updated.wednesdayNotes?.length ?? 0) > 0 || hasWednesdayChecklistItems(updated.wednesdayChecklist) || typeof updated.odometerReading === "number" && Number.isFinite(updated.odometerReading);
   if (!hasNotes) {
     await daysCollection.deleteOne({ _id: date });
     return { found: true, day: null };
@@ -56607,7 +56568,7 @@ async function updateTaxiWednesdayOdometer(date, odometerReading, updatedAt) {
   if (odometerReading === null) {
     const existing = await daysCollection.findOne({ _id: date });
     if (!existing) return null;
-    const hasOtherContent = Boolean(existing.note) || (existing.wednesdayNotes?.length ?? 0) > 0;
+    const hasOtherContent = Boolean(existing.note) || (existing.wednesdayNotes?.length ?? 0) > 0 || hasWednesdayChecklistItems(existing.wednesdayChecklist);
     if (!hasOtherContent) {
       await daysCollection.deleteOne({ _id: date });
       return null;
@@ -56623,6 +56584,42 @@ async function updateTaxiWednesdayOdometer(date, odometerReading, updatedAt) {
     { _id: date },
     {
       $set: { odometerReading, updatedAt },
+      $setOnInsert: {
+        driverId: null,
+        driverName: null,
+        boundary: 0,
+        expectedBoundary: 0,
+        shortSettled: false,
+        cashbond: 0,
+        note: "",
+        wednesdayNotes: []
+      }
+    },
+    { upsert: true, returnDocument: "after" }
+  );
+  return updated ? toTaxiDay(updated) : null;
+}
+async function updateTaxiWednesdayChecklist(date, wednesdayChecklist, updatedAt) {
+  const daysCollection = await getTaxiDaysCollection();
+  if (!hasWednesdayChecklistItems(wednesdayChecklist)) {
+    const existing = await daysCollection.findOne({ _id: date });
+    if (!existing) return null;
+    const hasOtherContent = Boolean(existing.note) || (existing.wednesdayNotes?.length ?? 0) > 0 || typeof existing.odometerReading === "number" && Number.isFinite(existing.odometerReading);
+    if (!hasOtherContent) {
+      await daysCollection.deleteOne({ _id: date });
+      return null;
+    }
+    const updated2 = await daysCollection.findOneAndUpdate(
+      { _id: date },
+      { $set: { wednesdayChecklist: null, updatedAt } },
+      { returnDocument: "after" }
+    );
+    return updated2 ? toTaxiDay(updated2) : null;
+  }
+  const updated = await daysCollection.findOneAndUpdate(
+    { _id: date },
+    {
+      $set: { wednesdayChecklist, updatedAt },
       $setOnInsert: {
         driverId: null,
         driverName: null,
@@ -56665,6 +56662,19 @@ async function deleteTaxiExpense(id) {
   const col = await getTaxiExpensesCollection();
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
+}
+async function deletePendingTaxiExpenseBySubmitter(id, submittedBy) {
+  const col = await getTaxiExpensesCollection();
+  const res = await col.deleteOne({
+    _id: id,
+    status: "pending",
+    submittedBy
+  });
+  if (res.deletedCount > 0) {
+    return "deleted";
+  }
+  const existing = await col.findOne({ _id: id });
+  return existing ? "forbidden" : "not_found";
 }
 function validNonNegOrFallback(val, fallback) {
   return typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : fallback;
@@ -56730,7 +56740,7 @@ async function getOrCreateUnitIcalConfig() {
     };
   }
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const token = import_node_crypto2.default.randomBytes(24).toString("hex");
+  const token = import_node_crypto.default.randomBytes(24).toString("hex");
   const doc = {
     _id: "default",
     exportToken: token,
@@ -56768,6 +56778,330 @@ async function updateUnitIcalFeeds(feeds, updatedAt) {
   await col.updateOne({ _id: "default" }, { $set: { feeds, updatedAt } });
   return { exportToken: current.exportToken, feeds, updatedAt };
 }
+async function getAllTaxiStaffAccounts() {
+  const col = await getTaxiStaffAccountsCollection();
+  const docs = await col.find({}).sort({ createdAt: 1 }).toArray();
+  return docs.map(toTaxiStaffAccount);
+}
+async function getTaxiStaffAccountById(id) {
+  const col = await getTaxiStaffAccountsCollection();
+  const doc = await col.findOne({ _id: id });
+  return doc ? toTaxiStaffAccount(doc) : null;
+}
+async function getTaxiStaffAccountByUsername(username) {
+  const col = await getTaxiStaffAccountsCollection();
+  const doc = await col.findOne({ usernameLower: username.trim().toLowerCase() });
+  return doc ? toTaxiStaffAccount(doc) : null;
+}
+async function insertTaxiStaffAccount(account) {
+  const col = await getTaxiStaffAccountsCollection();
+  await col.insertOne(toTaxiStaffAccountDoc(account));
+}
+async function updateTaxiStaffAccount(id, updates, incrementTokenVersion = false) {
+  const col = await getTaxiStaffAccountsCollection();
+  const updateOp = { $set: updates };
+  if (incrementTokenVersion) {
+    updateOp.$inc = { tokenVersion: 1 };
+  }
+  const updated = await col.findOneAndUpdate(
+    { _id: id },
+    updateOp,
+    { returnDocument: "after" }
+  );
+  return updated ? toTaxiStaffAccount(updated) : null;
+}
+async function touchTaxiStaffAccountLogin(id, lastLoginAt) {
+  const col = await getTaxiStaffAccountsCollection();
+  await col.updateOne({ _id: id }, { $set: { lastLoginAt } });
+}
+async function deleteTaxiStaffAccount(id) {
+  const col = await getTaxiStaffAccountsCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+
+// src/auth.ts
+var COOKIE_NAME = "ck_session";
+var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+var SCRYPT_KEYLEN = 64;
+function hashStaffPassword(password) {
+  return new Promise((resolve, reject) => {
+    const salt = import_node_crypto2.default.randomBytes(16).toString("hex");
+    import_node_crypto2.default.scrypt(password, salt, SCRYPT_KEYLEN, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(`scrypt$${salt}$${derivedKey.toString("hex")}`);
+    });
+  });
+}
+function verifyStaffPassword(password, storedHash) {
+  return new Promise((resolve) => {
+    const parts = storedHash.split("$");
+    if (parts.length !== 3 || parts[0] !== "scrypt" || !parts[1] || !parts[2]) {
+      resolve(false);
+      return;
+    }
+    const [, salt, expectedHex] = parts;
+    const expectedBuf = Buffer.from(expectedHex, "hex");
+    if (expectedBuf.length !== SCRYPT_KEYLEN) {
+      resolve(false);
+      return;
+    }
+    import_node_crypto2.default.scrypt(password, salt, SCRYPT_KEYLEN, (err, derivedKey) => {
+      if (err || derivedKey.length !== expectedBuf.length) {
+        resolve(false);
+        return;
+      }
+      resolve(import_node_crypto2.default.timingSafeEqual(derivedKey, expectedBuf));
+    });
+  });
+}
+function parseStaffAccountsEnv(raw) {
+  if (!raw || !raw.trim()) return [];
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!Array.isArray(parsed)) return [];
+      const accounts2 = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item;
+        const username = typeof rec.username === "string" ? rec.username.trim() : "";
+        const password = typeof rec.password === "string" ? rec.password : "";
+        const driverRaw = typeof rec.driver === "string" ? rec.driver.trim() : typeof rec.driverId === "string" ? rec.driverId.trim() : "";
+        if (username && password) {
+          accounts2.push({
+            username,
+            password,
+            ...driverRaw ? { driver: driverRaw } : {}
+          });
+        }
+      }
+      return accounts2;
+    } catch {
+      return [];
+    }
+  }
+  const accounts = [];
+  for (const entry of trimmed.split(",")) {
+    const parts = entry.split(":");
+    if (parts.length < 2) continue;
+    const username = parts[0].trim();
+    const password = parts[1];
+    const driver = parts.slice(2).join(":").trim();
+    if (username && password) {
+      accounts.push({
+        username,
+        password,
+        ...driver ? { driver } : {}
+      });
+    }
+  }
+  return accounts;
+}
+function getAuthConfig() {
+  const adminUsername = process.env.ADMIN_USERNAME;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  const viewerUsername = process.env.VIEWER_USERNAME?.trim() || void 0;
+  const viewerPassword = process.env.VIEWER_PASSWORD || void 0;
+  const viewerDriver = process.env.VIEWER_DRIVER?.trim() || void 0;
+  const staffAccounts = parseStaffAccountsEnv(process.env.STAFF_ACCOUNTS);
+  const sessionSecret = process.env.SESSION_SECRET;
+  if (!adminUsername || !adminPassword || !sessionSecret) {
+    throw new Error(
+      "Missing required auth environment variables: ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET"
+    );
+  }
+  return {
+    adminUsername,
+    adminPassword,
+    viewerUsername: viewerUsername && viewerPassword ? viewerUsername : void 0,
+    viewerPassword: viewerUsername && viewerPassword ? viewerPassword : void 0,
+    viewerDriver: viewerUsername && viewerPassword ? viewerDriver : void 0,
+    staffAccounts,
+    sessionSecret
+  };
+}
+function safeEqual(a, b) {
+  const hashA = import_node_crypto2.default.createHash("sha256").update(a).digest();
+  const hashB = import_node_crypto2.default.createHash("sha256").update(b).digest();
+  return import_node_crypto2.default.timingSafeEqual(hashA, hashB);
+}
+function authenticateAdminCredentials(username, password) {
+  const { adminUsername, adminPassword } = getAuthConfig();
+  return safeEqual(username, adminUsername) && safeEqual(password, adminPassword);
+}
+function authenticateUser(username, password) {
+  const {
+    adminUsername,
+    adminPassword,
+    viewerUsername,
+    viewerPassword,
+    viewerDriver,
+    staffAccounts
+  } = getAuthConfig();
+  if (safeEqual(username, adminUsername) && safeEqual(password, adminPassword)) {
+    return { role: "admin" };
+  }
+  for (const account of staffAccounts) {
+    if (safeEqual(username, account.username) && safeEqual(password, account.password)) {
+      return { role: "viewer", ...account.driver ? { driver: account.driver } : {} };
+    }
+  }
+  if (viewerUsername && viewerPassword && safeEqual(username, viewerUsername) && safeEqual(password, viewerPassword)) {
+    return { role: "viewer", ...viewerDriver ? { driver: viewerDriver } : {} };
+  }
+  return null;
+}
+function createSessionToken(username, secret, role = "admin", ttlMs = SESSION_TTL_MS, driver, staffMeta) {
+  const payloadObj = {
+    u: username,
+    r: role,
+    exp: Date.now() + ttlMs,
+    ...driver ? { d: driver } : {},
+    ...staffMeta ? { sid: staffMeta.sid, v: staffMeta.v } : {}
+  };
+  const payload = Buffer.from(JSON.stringify(payloadObj)).toString("base64url");
+  const sig = import_node_crypto2.default.createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+function verifySessionToken(token, secret) {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [payload, sig] = parts;
+  const expectedSig = import_node_crypto2.default.createHmac("sha256", secret).update(payload).digest("base64url");
+  if (!safeEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (parsed && typeof parsed === "object" && "u" in parsed && "exp" in parsed && typeof parsed.u === "string" && typeof parsed.exp === "number" && parsed.exp > Date.now()) {
+      const rawRole = "r" in parsed ? parsed.r : "admin";
+      if (rawRole !== "admin" && rawRole !== "viewer") {
+        return null;
+      }
+      const rec = parsed;
+      const rawDriver = typeof rec.d === "string" ? rec.d.trim() : "";
+      const rawSid = typeof rec.sid === "string" ? rec.sid.trim() : "";
+      const rawV = typeof rec.v === "number" && Number.isFinite(rec.v) ? rec.v : void 0;
+      return {
+        u: parsed.u,
+        r: rawRole,
+        exp: parsed.exp,
+        ...rawDriver ? { d: rawDriver } : {},
+        ...rawSid ? { sid: rawSid } : {},
+        ...rawV !== void 0 ? { v: rawV } : {}
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function parseCookie(cookieHeader, name) {
+  if (!cookieHeader) return void 0;
+  for (const part of cookieHeader.split(";")) {
+    const eqIndex = part.indexOf("=");
+    if (eqIndex === -1) continue;
+    const key = part.slice(0, eqIndex).trim();
+    if (key !== name) continue;
+    const rawVal = part.slice(eqIndex + 1).trim();
+    try {
+      return decodeURIComponent(rawVal);
+    } catch {
+      return rawVal;
+    }
+  }
+  return void 0;
+}
+function buildCookieHeader(value, maxAgeSeconds) {
+  const parts = [
+    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
+    "HttpOnly",
+    "Path=/",
+    "SameSite=Lax",
+    `Max-Age=${maxAgeSeconds}`
+  ];
+  if (process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL)) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+function setSessionCookie(res, token) {
+  res.setHeader("Set-Cookie", buildCookieHeader(token, Math.floor(SESSION_TTL_MS / 1e3)));
+}
+function clearSessionCookie(res) {
+  res.setHeader("Set-Cookie", buildCookieHeader("", 0));
+}
+function getAuthenticatedSession(req) {
+  const cached = req.authSession;
+  if (cached) return cached;
+  const { sessionSecret } = getAuthConfig();
+  const token = parseCookie(req.headers.cookie, COOKIE_NAME);
+  return verifySessionToken(token, sessionSecret);
+}
+async function validateSessionAgainstDb(session, lookupStaffById = getTaxiStaffAccountById) {
+  if (!session) return null;
+  if (session.r !== "viewer" || !session.sid) {
+    return session;
+  }
+  const account = await lookupStaffById(session.sid);
+  if (!account || !account.active) {
+    return null;
+  }
+  if (account.tokenVersion !== (session.v ?? 0)) {
+    return null;
+  }
+  return {
+    ...session,
+    u: account.username,
+    d: account.driverId ?? void 0
+  };
+}
+async function resolveActiveSession(req) {
+  const cached = req.authSession;
+  if (cached) return cached;
+  const rawSession = getAuthenticatedSession(req);
+  const validated = await validateSessionAgainstDb(rawSession);
+  if (validated) {
+    req.authSession = validated;
+  }
+  return validated;
+}
+function requireViewer(req, res, next) {
+  resolveActiveSession(req).then((session) => {
+    if (!session) {
+      if (parseCookie(req.headers.cookie, COOKIE_NAME)) {
+        clearSessionCookie(res);
+      }
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    next();
+  }).catch(next);
+}
+function requireAdmin(req, res, next) {
+  try {
+    const session = getAuthenticatedSession(req);
+    if (!session) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (session.r !== "admin") {
+      res.status(403).json({ error: "Admin access required." });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+// src/routes.ts
+var import_express = __toESM(require_express2());
+var import_node_crypto3 = __toESM(require("node:crypto"));
 
 // src/icalUtils.ts
 function escapeIcsText(value) {
@@ -56979,10 +57313,13 @@ function parseOptionalBookingMoney(raw) {
   if (!Number.isFinite(parsed) || parsed < 0) return "invalid";
   return Math.round(parsed * 100) / 100;
 }
-router.get("/auth/me", (req, res, next) => {
+router.get("/auth/me", async (req, res, next) => {
   try {
-    const session = getAuthenticatedSession(req);
+    const session = await resolveActiveSession(req);
     if (!session) {
+      if (req.headers.cookie?.includes("ck_session=")) {
+        clearSessionCookie(res);
+      }
       res.json({ authenticated: false });
       return;
     }
@@ -56991,7 +57328,7 @@ router.get("/auth/me", (req, res, next) => {
     next(err);
   }
 });
-router.post("/auth/login", (req, res, next) => {
+router.post("/auth/login", async (req, res, next) => {
   try {
     const { username, password } = req.body;
     if (typeof username !== "string" || username.trim().length === 0 || typeof password !== "string" || password.length === 0) {
@@ -56999,15 +57336,55 @@ router.post("/auth/login", (req, res, next) => {
       return;
     }
     const normalizedUsername = username.trim();
-    const role = authenticateCredentials(normalizedUsername, password);
-    if (!role) {
+    const { sessionSecret } = getAuthConfig();
+    if (authenticateAdminCredentials(normalizedUsername, password)) {
+      const token2 = createSessionToken(normalizedUsername, sessionSecret, "admin");
+      setSessionCookie(res, token2);
+      res.json({ authenticated: true, username: normalizedUsername, role: "admin" });
+      return;
+    }
+    const dbStaff = await getTaxiStaffAccountByUsername(normalizedUsername);
+    if (dbStaff) {
+      if (!dbStaff.active) {
+        res.status(401).json({ error: "This staff account is disabled. Contact admin." });
+        return;
+      }
+      const validPassword = await verifyStaffPassword(password, dbStaff.passwordHash);
+      if (!validPassword) {
+        res.status(401).json({ error: "Invalid username or password." });
+        return;
+      }
+      await touchTaxiStaffAccountLogin(dbStaff.id, (/* @__PURE__ */ new Date()).toISOString());
+      const token2 = createSessionToken(
+        dbStaff.username,
+        sessionSecret,
+        "viewer",
+        void 0,
+        dbStaff.driverId ?? void 0,
+        { sid: dbStaff.id, v: dbStaff.tokenVersion }
+      );
+      setSessionCookie(res, token2);
+      res.json({ authenticated: true, username: dbStaff.username, role: "viewer" });
+      return;
+    }
+    const authResult = authenticateUser(normalizedUsername, password);
+    if (!authResult) {
       res.status(401).json({ error: "Invalid username or password." });
       return;
     }
-    const { sessionSecret } = getAuthConfig();
-    const token = createSessionToken(normalizedUsername, sessionSecret, role);
+    const token = createSessionToken(
+      normalizedUsername,
+      sessionSecret,
+      authResult.role,
+      void 0,
+      authResult.driver
+    );
     setSessionCookie(res, token);
-    res.json({ authenticated: true, username: normalizedUsername, role });
+    res.json({
+      authenticated: true,
+      username: normalizedUsername,
+      role: authResult.role
+    });
   } catch (err) {
     next(err);
   }
@@ -57016,13 +57393,26 @@ router.post("/auth/logout", (_req, res) => {
   clearSessionCookie(res);
   res.json({ authenticated: false });
 });
-router.get("/taxi/public", requireViewer, async (_req, res, next) => {
+router.get("/taxi/public", requireViewer, async (req, res, next) => {
   try {
-    const [drivers, days] = await Promise.all([
+    const session = getAuthenticatedSession(req);
+    const [drivers, days, expenses, settings] = await Promise.all([
       getAllTaxiDrivers(),
-      getAllTaxiDays()
+      getAllTaxiDays(),
+      getAllTaxiExpenses(),
+      getTaxiSettings()
     ]);
-    res.json(buildPublicTaxiState(drivers, days));
+    const scopedDriverRef = session?.r === "viewer" ? session.d ?? null : null;
+    res.json(
+      buildPublicTaxiState(
+        drivers,
+        days,
+        expenses,
+        session?.u ?? null,
+        settings,
+        scopedDriverRef
+      )
+    );
   } catch (err) {
     next(err);
   }
@@ -57044,23 +57434,33 @@ router.post(
         return;
       }
       const session = getAuthenticatedSession(req);
-      const rawDriverId = typeof body?.driverId === "string" && body.driverId.trim() ? body.driverId.trim() : null;
+      let effectiveDriverId = typeof body?.driverId === "string" && body.driverId.trim() ? body.driverId.trim() : null;
       let authorDriverName = "Admin";
-      if (rawDriverId) {
-        const driver = await getTaxiDriverById(rawDriverId);
-        if (!driver) {
-          res.status(404).json({ error: "Selected driver not found." });
+      if (session?.r === "viewer" && session.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        if (scopedDriver) {
+          effectiveDriverId = scopedDriver.id;
+          authorDriverName = scopedDriver.name;
+        }
+      }
+      if (authorDriverName === "Admin") {
+        if (effectiveDriverId) {
+          const driver = await getTaxiDriverById(effectiveDriverId);
+          if (!driver) {
+            res.status(404).json({ error: "Selected driver not found." });
+            return;
+          }
+          authorDriverName = driver.name;
+        } else if (session?.r !== "admin") {
+          res.status(400).json({ error: "Select your driver name." });
           return;
         }
-        authorDriverName = driver.name;
-      } else if (session?.r !== "admin") {
-        res.status(400).json({ error: "Select your driver name." });
-        return;
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const wednesdayNote = {
         id: `wnote-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
-        driverId: rawDriverId,
+        driverId: effectiveDriverId,
         driverName: authorDriverName,
         text: noteText,
         createdAt: now
@@ -57132,6 +57532,40 @@ router.patch(
   }
 );
 router.patch(
+  "/taxi/wednesday/:date/checklist",
+  requireViewer,
+  async (req, res, next) => {
+    try {
+      const date = req.params.date;
+      if (!isValidIsoDate(date) || !isWednesdayIso(date)) {
+        res.status(400).json({ error: "Inspection checklists can only be logged on Wednesday coding days." });
+        return;
+      }
+      const rawChecklist = req.body?.checklist;
+      const parsed = parseWednesdayChecklist(rawChecklist);
+      if (parsed === "invalid") {
+        res.status(400).json({ error: 'Invalid checklist values. Use "ok" or "issue".' });
+        return;
+      }
+      const session = getAuthenticatedSession(req);
+      let updatedBy = session?.r === "admin" ? "Admin" : session?.u || "Staff";
+      if (session?.r === "viewer" && session.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        if (scopedDriver) {
+          updatedBy = scopedDriver.name;
+        }
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const checklistPayload = parsed ? { ...parsed, updatedBy, updatedAt: now } : null;
+      const updatedDay = await updateTaxiWednesdayChecklist(date, checklistPayload, now);
+      res.json({ success: true, day: updatedDay });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.patch(
   "/taxi/drivers/:id/color",
   requireViewer,
   async (req, res, next) => {
@@ -57144,6 +57578,14 @@ router.patch(
       }
       const session = getAuthenticatedSession(req);
       const isAdminSession = session?.r === "admin";
+      if (!isAdminSession && session?.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        if (scopedDriver && scopedDriver.id !== driverId) {
+          res.status(403).json({ error: "You can only choose a color for your own driver profile." });
+          return;
+        }
+      }
       const colorOutcome = await updateTaxiDriverColor(
         driverId,
         parsedColor,
@@ -57161,6 +57603,98 @@ router.patch(
         return;
       }
       res.json({ success: true, driver: colorOutcome.driver });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.post(
+  "/taxi/expenses/submit",
+  requireViewer,
+  async (req, res, next) => {
+    try {
+      const session = getAuthenticatedSession(req);
+      if (!session) {
+        res.status(401).json({ error: "Unauthorized" });
+        return;
+      }
+      const body = req.body;
+      if (typeof body.date !== "string" || !isValidIsoDate(body.date)) {
+        res.status(400).json({ error: "Valid date (YYYY-MM-DD) is required." });
+        return;
+      }
+      if (!VALID_EXPENSE_CATEGORIES.includes(body.category)) {
+        res.status(400).json({ error: "Select a valid category." });
+        return;
+      }
+      const rawAmount = body.amount === void 0 || body.amount === null || body.amount === "" ? 0 : Number(body.amount);
+      if (!Number.isFinite(rawAmount) || rawAmount < 0) {
+        res.status(400).json({ error: "Amount must be 0 or greater." });
+        return;
+      }
+      const description = typeof body.description === "string" ? body.description.trim() : "";
+      if (!description || description.length > 200) {
+        res.status(400).json({ error: "Description is required (max 200 characters)." });
+        return;
+      }
+      const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
+      if (parsedReceipt === "invalid") {
+        res.status(400).json({ error: "Receipt image must be a JPEG, PNG, or WebP under 500 KB." });
+        return;
+      }
+      let submittedByLabel = null;
+      if (session.d) {
+        const allDrivers = await getAllTaxiDrivers();
+        const scopedDriver = resolveScopedDriver(allDrivers, session.d);
+        submittedByLabel = scopedDriver?.name ?? session.d;
+      }
+      const roundedAmount = roundCurrency2(rawAmount);
+      const expense = {
+        id: `exp-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+        date: body.date,
+        category: body.category,
+        amount: roundedAmount,
+        submittedAmount: roundedAmount,
+        description,
+        status: "pending",
+        submittedBy: session.u,
+        submittedByLabel,
+        approvedAt: null,
+        reviewedAt: null,
+        reviewNote: null,
+        receiptImage: parsedReceipt,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await insertTaxiExpense(expense);
+      res.status(201).json({ success: true, expense });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router.delete(
+  "/taxi/expenses/pending/:id",
+  requireViewer,
+  async (req, res, next) => {
+    try {
+      const session = getAuthenticatedSession(req);
+      if (!session) {
+        res.status(401).json({ error: "Unauthorized" });
+        return;
+      }
+      const id = req.params.id;
+      const outcome = await deletePendingTaxiExpenseBySubmitter(id, session.u);
+      if (outcome === "not_found") {
+        res.status(404).json({ error: "Submission not found." });
+        return;
+      }
+      if (outcome === "forbidden") {
+        res.status(403).json({
+          error: "Only your own still-pending submissions can be cancelled."
+        });
+        return;
+      }
+      res.json({ success: true });
     } catch (err) {
       next(err);
     }
@@ -57911,7 +58445,8 @@ router.put("/taxi/days/:date", async (req, res, next) => {
       const existingWed = await getTaxiDayByDate(date);
       const existingWedNotes = existingWed?.wednesdayNotes ?? [];
       const existingOdometer = existingWed?.odometerReading ?? null;
-      if (!note && existingWedNotes.length === 0 && existingOdometer === null) {
+      const existingChecklist = hasWednesdayChecklistItems(existingWed?.wednesdayChecklist) ? existingWed?.wednesdayChecklist ?? null : null;
+      if (!note && existingWedNotes.length === 0 && existingOdometer === null && existingChecklist === null) {
         await deleteTaxiDay(date);
         res.json({ success: true, day: null });
         return;
@@ -57926,6 +58461,7 @@ router.put("/taxi/days/:date", async (req, res, next) => {
         cashbond: 0,
         note,
         wednesdayNotes: existingWedNotes,
+        wednesdayChecklist: existingChecklist,
         odometerReading: existingOdometer,
         updatedAt: now
       };
@@ -57989,13 +58525,22 @@ router.post("/taxi/expenses", async (req, res, next) => {
       res.status(400).json({ error: "Description is required (max 200 characters)." });
       return;
     }
+    const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
+    if (parsedReceipt === "invalid") {
+      res.status(400).json({ error: "Receipt image must be a JPEG, PNG, or WebP under 500 KB." });
+      return;
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
     const expense = {
       id: `exp-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
       date: body.date,
       category: body.category,
       amount: roundCurrency2(amount),
       description,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      status: "approved",
+      approvedAt: now,
+      receiptImage: parsedReceipt,
+      createdAt: now
     };
     await insertTaxiExpense(expense);
     res.status(201).json({ success: true, expense });
@@ -58024,8 +58569,8 @@ router.patch("/taxi/expenses/:id", async (req, res, next) => {
     }
     if (body.amount !== void 0) {
       const parsedAmount = Number(body.amount);
-      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-        res.status(400).json({ error: "Expense amount must be greater than 0." });
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+        res.status(400).json({ error: "Expense amount must be 0 or greater." });
         return;
       }
       updates.amount = roundCurrency2(parsedAmount);
@@ -58037,6 +58582,39 @@ router.patch("/taxi/expenses/:id", async (req, res, next) => {
         return;
       }
       updates.description = trimmedDescription;
+    }
+    if (body.status !== void 0) {
+      if (body.status !== "approved" && body.status !== "pending" && body.status !== "rejected") {
+        res.status(400).json({ error: 'Status must be "approved", "pending", or "rejected".' });
+        return;
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      updates.status = body.status;
+      updates.approvedAt = body.status === "approved" ? nowIso : null;
+      updates.reviewedAt = body.status === "pending" ? null : nowIso;
+    }
+    if (body.reviewNote !== void 0) {
+      if (body.reviewNote === null || body.reviewNote === "") {
+        updates.reviewNote = null;
+      } else if (typeof body.reviewNote === "string") {
+        const trimmedNote = body.reviewNote.trim();
+        if (trimmedNote.length > 200) {
+          res.status(400).json({ error: "Review note must be 200 characters or fewer." });
+          return;
+        }
+        updates.reviewNote = trimmedNote || null;
+      } else {
+        res.status(400).json({ error: "Invalid review note." });
+        return;
+      }
+    }
+    if (body.receiptImage !== void 0) {
+      const parsedReceipt = parseOptionalReceiptImage(body.receiptImage);
+      if (parsedReceipt === "invalid") {
+        res.status(400).json({ error: "Receipt image must be a JPEG, PNG, or WebP under 500 KB." });
+        return;
+      }
+      updates.receiptImage = parsedReceipt;
     }
     if (Object.keys(updates).length === 0) {
       res.status(400).json({ error: "Provide at least one expense field to update." });
@@ -58058,6 +58636,152 @@ router.delete("/taxi/expenses/:id", async (req, res, next) => {
     const deleted = await deleteTaxiExpense(id);
     if (!deleted) {
       res.status(404).json({ error: "Expense not found." });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+var STAFF_USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,40}$/;
+function toPublicStaffAccount(account) {
+  return {
+    id: account.id,
+    username: account.username,
+    driverId: account.driverId,
+    active: account.active,
+    lastLoginAt: account.lastLoginAt,
+    createdAt: account.createdAt,
+    updatedAt: account.updatedAt
+  };
+}
+router.get("/taxi/staff", async (_req, res, next) => {
+  try {
+    const accounts = await getAllTaxiStaffAccounts();
+    const { staffAccounts, viewerUsername } = getAuthConfig();
+    const envFallbackCount = staffAccounts.length + (viewerUsername ? 1 : 0);
+    res.json({
+      accounts: accounts.map(toPublicStaffAccount),
+      envFallbackCount
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post("/taxi/staff", async (req, res, next) => {
+  try {
+    const body = req.body;
+    const username = typeof body.username === "string" ? body.username.trim() : "";
+    if (!STAFF_USERNAME_REGEX.test(username)) {
+      res.status(400).json({
+        error: "Username must be 3\u201340 characters (letters, numbers, dots, hyphens, or underscores)."
+      });
+      return;
+    }
+    const password = typeof body.password === "string" ? body.password : "";
+    if (password.length < 4 || password.length > 128) {
+      res.status(400).json({ error: "Password must be between 4 and 128 characters." });
+      return;
+    }
+    const { adminUsername } = getAuthConfig();
+    if (username.toLowerCase() === adminUsername.trim().toLowerCase()) {
+      res.status(409).json({ error: "Username cannot match the admin username." });
+      return;
+    }
+    const existing = await getTaxiStaffAccountByUsername(username);
+    if (existing) {
+      res.status(409).json({ error: `Username "${username}" already exists.` });
+      return;
+    }
+    let driverId = null;
+    if (typeof body.driverId === "string" && body.driverId.trim()) {
+      const driver = await getTaxiDriverById(body.driverId.trim());
+      if (!driver) {
+        res.status(404).json({ error: "Selected driver not found." });
+        return;
+      }
+      driverId = driver.id;
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const passwordHash = await hashStaffPassword(password);
+    const account = {
+      id: `staff-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      username,
+      usernameLower: username.toLowerCase(),
+      passwordHash,
+      driverId,
+      active: true,
+      tokenVersion: 1,
+      lastLoginAt: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    await insertTaxiStaffAccount(account);
+    res.status(201).json({ success: true, account: toPublicStaffAccount(account) });
+  } catch (err) {
+    next(err);
+  }
+});
+router.patch("/taxi/staff/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const body = req.body;
+    const updates = {};
+    let shouldRevokeSessions = false;
+    if (body.password !== void 0) {
+      if (typeof body.password !== "string" || body.password.length < 4 || body.password.length > 128) {
+        res.status(400).json({ error: "Password must be between 4 and 128 characters." });
+        return;
+      }
+      updates.passwordHash = await hashStaffPassword(body.password);
+      shouldRevokeSessions = true;
+    }
+    if (body.driverId !== void 0) {
+      if (body.driverId === null || body.driverId === "") {
+        updates.driverId = null;
+      } else if (typeof body.driverId === "string") {
+        const driver = await getTaxiDriverById(body.driverId.trim());
+        if (!driver) {
+          res.status(404).json({ error: "Selected driver not found." });
+          return;
+        }
+        updates.driverId = driver.id;
+      } else {
+        res.status(400).json({ error: "Invalid driver selection." });
+        return;
+      }
+    }
+    if (body.active !== void 0) {
+      if (typeof body.active !== "boolean") {
+        res.status(400).json({ error: "Active status must be true or false." });
+        return;
+      }
+      updates.active = body.active;
+      if (!body.active) {
+        shouldRevokeSessions = true;
+      }
+    }
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: "Provide password, driverId, or active status to update." });
+      return;
+    }
+    updates.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const updated = await updateTaxiStaffAccount(id, updates, shouldRevokeSessions);
+    if (!updated) {
+      res.status(404).json({ error: "Staff account not found." });
+      return;
+    }
+    res.json({ success: true, account: toPublicStaffAccount(updated) });
+  } catch (err) {
+    next(err);
+  }
+});
+router.delete("/taxi/staff/:id", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const deleted = await deleteTaxiStaffAccount(id);
+    if (!deleted) {
+      res.status(404).json({ error: "Staff account not found." });
       return;
     }
     res.json({ success: true });
@@ -58099,7 +58823,7 @@ var corsOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").m
 if (corsOrigins.length > 0) {
   app.use((0, import_cors.default)({ origin: corsOrigins, credentials: true }));
 }
-app.use(import_express2.default.json());
+app.use(import_express2.default.json({ limit: "2mb" }));
 app.get(["/health", "/api/health"], (_req, res) => {
   res.json({ status: "ok", service: "CK-Planner API" });
 });
