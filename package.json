@@ -7,7 +7,9 @@
     "dev:server": "pnpm --filter server dev",
     "dev:web": "pnpm --filter web dev",
     "test:generator": "node --test tests/generator/test_frontend.mjs tests/generator/test_agoda_parser.mjs tests/generator/test_generator_auth.mjs",
-    "test:taxi": "node --test tests/taxi/test_taxi_upgrades.mjs"
+    "test:taxi": "node --test tests/taxi/test_taxi_upgrades.mjs",
+    "test:ai": "node --test tests/ai/test_ai_and_wifi.mjs",
+    "test:all": "npm run test:generator && npm run test:taxi && npm run test:ai"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

@@ -23,8 +23,10 @@ interface BookingModalProps {
   initialCheckIn?: string;
   initialCheckOut?: string;
   editingBooking?: BookingRecord | null;
+  prefillDraft?: Partial<CreateBookingPayload> | null;
   weekdayRate?: number;
   weekendRate?: number;
+  wifiPassword?: string;
   onCloseModal: () => void;
   onBookingCreated: () => void;
   onUnauthorized?: () => void;
@@ -44,27 +46,43 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   initialCheckIn,
   initialCheckOut,
   editingBooking = null,
+  prefillDraft = null,
   weekdayRate = 1500,
   weekendRate = 1800,
+  wifiPassword,
   onCloseModal,
   onBookingCreated,
   onUnauthorized,
 }) => {
   const isEditing = Boolean(editingBooking);
-  const [guestName, setGuestName] = useState(editingBooking?.who ?? '');
-  const [platform, setPlatform] = useState<BookingPlatform>(editingBooking?.where ?? 'Facebook');
-  const [status, setStatus] = useState<BookingStatus>(editingBooking?.status ?? 'confirmed');
-  const [checkInDate, setCheckInDate] = useState(editingBooking?.when ?? initialCheckIn ?? '');
+  const [guestName, setGuestName] = useState(editingBooking?.who ?? prefillDraft?.who ?? '');
+  const [platform, setPlatform] = useState<BookingPlatform>(
+    editingBooking?.where ?? prefillDraft?.where ?? 'Facebook'
+  );
+  const [status, setStatus] = useState<BookingStatus>(
+    editingBooking?.status ?? prefillDraft?.status ?? 'confirmed'
+  );
+  const [checkInDate, setCheckInDate] = useState(
+    editingBooking?.when ?? prefillDraft?.when ?? initialCheckIn ?? ''
+  );
   const [checkOutDate, setCheckOutDate] = useState(
-    editingBooking?.untilWhen ?? initialCheckOut ?? ''
+    editingBooking?.untilWhen ?? prefillDraft?.untilWhen ?? initialCheckOut ?? ''
   );
   const [amountInput, setAmountInput] = useState(
-    editingBooking?.amount && editingBooking.amount > 0 ? String(editingBooking.amount) : ''
+    editingBooking?.amount && editingBooking.amount > 0
+      ? String(editingBooking.amount)
+      : prefillDraft?.amount && prefillDraft.amount > 0
+      ? String(prefillDraft.amount)
+      : ''
   );
   const [dpInput, setDpInput] = useState(
-    editingBooking?.dp && editingBooking.dp > 0 ? String(editingBooking.dp) : ''
+    editingBooking?.dp && editingBooking.dp > 0
+      ? String(editingBooking.dp)
+      : prefillDraft?.dp && prefillDraft.dp > 0
+      ? String(prefillDraft.dp)
+      : ''
   );
-  const [notes, setNotes] = useState(editingBooking?.notes ?? '');
+  const [notes, setNotes] = useState(editingBooking?.notes ?? prefillDraft?.notes ?? '');
   const hasManualAmountEditRef = useRef(false);
 
   const [isCheckingConflict, setIsCheckingConflict] = useState(false);
@@ -94,6 +112,18 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setNotes(editingBooking.notes || '');
       return;
     }
+    if (prefillDraft) {
+      hasManualAmountEditRef.current = Boolean(prefillDraft.amount && prefillDraft.amount > 0);
+      setGuestName(prefillDraft.who || '');
+      setPlatform(prefillDraft.where || 'Facebook');
+      setStatus(prefillDraft.status || 'confirmed');
+      setCheckInDate(prefillDraft.when || '');
+      setCheckOutDate(prefillDraft.untilWhen || '');
+      setAmountInput(prefillDraft.amount && prefillDraft.amount > 0 ? String(prefillDraft.amount) : '');
+      setDpInput(prefillDraft.dp && prefillDraft.dp > 0 ? String(prefillDraft.dp) : '');
+      setNotes(prefillDraft.notes || '');
+      return;
+    }
     hasManualAmountEditRef.current = false;
     setGuestName('');
     setPlatform('Facebook');
@@ -116,7 +146,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setCheckInDate('');
       setCheckOutDate('');
     }
-  }, [isOpen, initialCheckIn, initialCheckOut, editingBooking]);
+  }, [isOpen, initialCheckIn, initialCheckOut, editingBooking, prefillDraft]);
 
   useEffect(() => {
     if (!isOpen || isEditing || hasManualAmountEditRef.current) return;
@@ -578,6 +608,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     amount: amountInput.trim() === '' ? 0 : Number(amountInput) || 0,
                     dp: dpInput.trim() === '' ? 0 : Number(dpInput) || 0,
                     notes,
+                    wifiPassword,
                   });
                   void navigator.clipboard?.writeText(text);
                   setCopiedSummary(true);

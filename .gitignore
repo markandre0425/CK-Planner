@@ -1,11 +1,12 @@
 node_modules
 dist
 .turbo
+.vercel
 *.log
+*.tsbuildinfo
 .DS_Store
 .env
-.env.local
+.env.*
+!.env.example
 .port
 *.md
-tests/generator/test_frontend.mjs
-tests/taxi/test_taxi_upgrades.mjs

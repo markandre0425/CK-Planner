@@ -31,6 +31,7 @@ interface BookingsTableProps {
   isLoading?: boolean;
   initialStatusFilter?: string;
   isLight?: boolean;
+  wifiPassword?: string;
   onBookingsChanged: () => void;
   onEditBooking?: (booking: BookingRecord) => void;
   onOpenGenerator?: (booking: BookingRecord) => void;
@@ -75,6 +76,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   isLoading = false,
   initialStatusFilter = 'all',
   isLight = false,
+  wifiPassword,
   onBookingsChanged,
   onEditBooking,
   onOpenGenerator,
@@ -274,7 +276,7 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   };
 
   const handleCopyCheckInSummary = (bookingEntry: BookingRecord) => {
-    const text = formatGuestCheckInSummary(bookingEntry);
+    const text = formatGuestCheckInSummary({ ...bookingEntry, wifiPassword });
     void navigator.clipboard?.writeText(text);
     setCopiedBookingId(bookingEntry.id);
     window.setTimeout(() => {

@@ -50,6 +50,7 @@ if (corsOrigins.length > 0) {
   app.use(cors({ origin: corsOrigins, credentials: true }));
 }
 
+app.use('/api/ai', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
 
 // Routes

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { format, startOfMonth } from 'date-fns';
-import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink, CheckCircle2, AlertCircle, X, CalendarSync, Download } from 'lucide-react';
-import { BookingRecord } from './types.js';
+import { Plus, Calendar, ListFilter, RefreshCw, LogOut, Building2, Car, FileText, ExternalLink, CheckCircle2, AlertCircle, X, CalendarSync, Download, Sparkles, Wifi } from 'lucide-react';
+import { BookingRecord, CreateBookingPayload } from './types.js';
 import {
   fetchAllBookings,
   fetchSession,
@@ -19,6 +19,8 @@ import { LoginScreen } from './components/LoginScreen.js';
 import { TaxiPlanner } from './components/TaxiPlanner.js';
 import { TaxiAddDriverModal } from './components/TaxiAddDriverModal.js';
 import { IcalSyncModal } from './components/IcalSyncModal.js';
+import { WifiQrModal, DEFAULT_WIFI_SSID, UNIT_WIFI_PASSWORD } from './components/WifiQrModal.js';
+import { AdminAiDrawer } from './components/AdminAiDrawer.js';
 import { ThemePicker } from './components/ThemePicker.js';
 import { FontPicker } from './components/FontPicker.js';
 import { UnitRatesPopover } from './components/UnitRatesPopover.js';
@@ -60,7 +62,10 @@ export function App() {
   const [prefillCheckInDate, setPrefillCheckInDate] = useState<string | undefined>(undefined);
   const [prefillCheckOutDate, setPrefillCheckOutDate] = useState<string | undefined>(undefined);
   const [editingBooking, setEditingBooking] = useState<BookingRecord | null>(null);
+  const [prefillBookingDraft, setPrefillBookingDraft] = useState<Partial<CreateBookingPayload> | null>(null);
   const [isIcalModalOpen, setIsIcalModalOpen] = useState(false);
+  const [isWifiModalOpen, setIsWifiModalOpen] = useState(false);
+  const [isOpsAiOpen, setIsOpsAiOpen] = useState(false);
   const [activeViewTab, setActiveViewTab] = useState<'timeline' | 'table' | 'generator'>('timeline');
   const [hasMountedGenerator, setHasMountedGenerator] = useState(false);
   const [tableStatusFilter, setTableStatusFilter] = useState<string>('all');
@@ -117,6 +122,20 @@ export function App() {
       // Ignore storage errors
     }
     return 1800;
+  });
+  const [unitWifiSsid, setUnitWifiSsid] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('ck_unit_wifi_ssid_v1') || DEFAULT_WIFI_SSID;
+    } catch {
+      return DEFAULT_WIFI_SSID;
+    }
+  });
+  const [unitWifiPassword, setUnitWifiPassword] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('ck_unit_wifi_password_v1') || UNIT_WIFI_PASSWORD;
+    } catch {
+      return UNIT_WIFI_PASSWORD;
+    }
   });
   const promoSaveTimerRef = useRef<number | null>(null);
   const [toast, setToast] = useState<{ level: 'success' | 'error'; message: string } | null>(null);
@@ -257,6 +276,24 @@ export function App() {
         if (typeof prefs.weekendRate === 'number' && prefs.weekendRate > 0) {
           setUnitWeekendRate(prefs.weekendRate);
         }
+        if (typeof prefs.wifiSsid === 'string' && prefs.wifiSsid.trim().length > 0) {
+          const syncedSsid = prefs.wifiSsid.trim();
+          setUnitWifiSsid(syncedSsid);
+          try {
+            window.localStorage.setItem('ck_unit_wifi_ssid_v1', syncedSsid);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        if (typeof prefs.wifiPassword === 'string' && prefs.wifiPassword.trim().length > 0) {
+          const syncedPwd = prefs.wifiPassword.trim();
+          setUnitWifiPassword(syncedPwd);
+          try {
+            window.localStorage.setItem('ck_unit_wifi_password_v1', syncedPwd);
+          } catch {
+            // Ignore storage errors
+          }
+        }
       })
       .catch(() => {
         // Keep localStorage values silently if offline or unavailable
@@ -287,10 +324,28 @@ export function App() {
     );
   }, [unitThemeSelection, unitFontSelection, displayMonth]);
 
+  const syncWifiToGenerator = useCallback(() => {
+    const iframeWindow = generatorIframeRef.current?.contentWindow;
+    if (!iframeWindow) return;
+    iframeWindow.postMessage(
+      {
+        type: 'ck-wifi-sync',
+        wifiSsid: unitWifiSsid,
+        wifiPassword: unitWifiPassword,
+      },
+      window.location.origin
+    );
+  }, [unitWifiSsid, unitWifiPassword]);
+
   useEffect(() => {
     if (!hasMountedGenerator) return;
     syncThemeToGenerator();
   }, [hasMountedGenerator, syncThemeToGenerator]);
+
+  useEffect(() => {
+    if (!hasMountedGenerator) return;
+    syncWifiToGenerator();
+  }, [hasMountedGenerator, syncWifiToGenerator]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -308,6 +363,7 @@ export function App() {
       } else if (event.data.type === 'ck-generator-ready') {
         generatorReadyRef.current = true;
         syncThemeToGenerator();
+        syncWifiToGenerator();
         const pendingBooking = pendingGeneratorBookingRef.current;
         if (pendingBooking && generatorIframeRef.current?.contentWindow) {
           generatorIframeRef.current.contentWindow.postMessage(
@@ -327,7 +383,7 @@ export function App() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [loadAllBookings, showToast, syncThemeToGenerator]);
+  }, [loadAllBookings, showToast, syncThemeToGenerator, syncWifiToGenerator]);
 
   const handleLogout = async () => {
     await logoutAdmin();
@@ -336,14 +392,27 @@ export function App() {
 
   const openModalWithDate = (isoDate?: string, isoCheckOut?: string) => {
     setEditingBooking(null);
+    setPrefillBookingDraft(null);
     setPrefillCheckInDate(isoDate);
     setPrefillCheckOutDate(isoCheckOut);
+    setIsModalOpen(true);
+  };
+
+  const openModalWithPrefillDraft = (draft: Partial<CreateBookingPayload>) => {
+    setEditingBooking(null);
+    setPrefillCheckInDate(undefined);
+    setPrefillCheckOutDate(undefined);
+    setPrefillBookingDraft(draft);
+    if (activePlanner !== 'unit') {
+      switchPlanner('unit');
+    }
     setIsModalOpen(true);
   };
 
   const openModalToEdit = (booking: BookingRecord) => {
     setPrefillCheckInDate(undefined);
     setPrefillCheckOutDate(undefined);
+    setPrefillBookingDraft(null);
     setEditingBooking(booking);
     setIsModalOpen(true);
   };
@@ -480,6 +549,34 @@ export function App() {
     }
   };
 
+  const handleUnitWifiSave = async (nextWifi: { wifiSsid: string; wifiPassword: string }) => {
+    const cleanedSsid = nextWifi.wifiSsid.trim() || DEFAULT_WIFI_SSID;
+    const cleanedPassword = nextWifi.wifiPassword.trim() || UNIT_WIFI_PASSWORD;
+    setUnitWifiSsid(cleanedSsid);
+    setUnitWifiPassword(cleanedPassword);
+    try {
+      window.localStorage.setItem('ck_unit_wifi_ssid_v1', cleanedSsid);
+      window.localStorage.setItem('ck_unit_wifi_password_v1', cleanedPassword);
+    } catch {
+      // Ignore storage errors
+    }
+    if (generatorIframeRef.current?.contentWindow) {
+      generatorIframeRef.current.contentWindow.postMessage(
+        {
+          type: 'ck-wifi-sync',
+          wifiSsid: cleanedSsid,
+          wifiPassword: cleanedPassword,
+        },
+        window.location.origin
+      );
+    }
+    await saveUnitPreferences({
+      wifiSsid: cleanedSsid,
+      wifiPassword: cleanedPassword,
+    });
+    showToast(`Saved Wi-Fi settings (${cleanedSsid})`);
+  };
+
   return (
     <div
       style={isUnitView ? activeUnitTheme.cssVars : undefined}
@@ -592,6 +689,17 @@ export function App() {
           )}
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsOpsAiOpen(true)}
+                className={`p-2.5 rounded-lg border transition-colors shrink-0 ${isUnitView ? 'border-[var(--unit-border)] bg-[var(--unit-surface)] text-emerald-500 hover:bg-[var(--unit-surface-muted)]' : 'border-zinc-800 bg-zinc-900/60 text-emerald-400 hover:text-emerald-300 hover:bg-zinc-900'}`}
+                aria-label="CK AI Assistant"
+                title="CK AI Assistant — Ops Q&A & Quick Voice Entry"
+              >
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -788,6 +896,15 @@ export function App() {
               />
               <button
                 type="button"
+                onClick={() => setIsWifiModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-surface)] text-xs font-medium text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeUnitTheme.focusRing}`}
+                title="Unit 4-224 Guest Wi-Fi QR Code & Password"
+              >
+                <Wifi className="w-3.5 h-3.5 text-[var(--unit-accent-text)]" aria-hidden="true" />
+                <span>Wi-Fi QR</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsIcalModalOpen(true)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--unit-border)] bg-[var(--unit-surface)] text-xs font-medium text-[var(--unit-fg)] hover:bg-[var(--unit-surface-muted)] transition-colors focus-visible:ring-2 ${activeUnitTheme.focusRing}`}
                 title="iCal (.ics) export & external calendar sync"
@@ -838,6 +955,7 @@ export function App() {
               isLoading={isLoadingBookings}
               initialStatusFilter={tableStatusFilter}
               isLight={activeUnitTheme.isLight}
+              wifiPassword={unitWifiPassword}
               onBookingsChanged={loadAllBookings}
               onEditBooking={openModalToEdit}
               onOpenGenerator={openInGenerator}
@@ -865,7 +983,10 @@ export function App() {
               <iframe
                 ref={generatorIframeRef}
                 src="/generator/"
-                onLoad={syncThemeToGenerator}
+                onLoad={() => {
+                  syncThemeToGenerator();
+                  syncWifiToGenerator();
+                }}
                 title="CK Receipt & Gate Authorization Generator"
                 className="w-full h-[78dvh] sm:h-[82vh] min-h-[580px] sm:min-h-[720px] border-0 bg-transparent"
               />
@@ -878,16 +999,27 @@ export function App() {
             initialCheckIn={prefillCheckInDate}
             initialCheckOut={prefillCheckOutDate}
             editingBooking={editingBooking}
+            prefillDraft={prefillBookingDraft}
             weekdayRate={unitWeekdayRate}
             weekendRate={unitWeekendRate}
+            wifiPassword={unitWifiPassword}
             onCloseModal={() => {
               setIsModalOpen(false);
               setPrefillCheckInDate(undefined);
               setPrefillCheckOutDate(undefined);
               setEditingBooking(null);
+              setPrefillBookingDraft(null);
             }}
             onBookingCreated={loadAllBookings}
             onUnauthorized={handleUnauthorized}
+          />
+
+          <WifiQrModal
+            isOpen={isWifiModalOpen}
+            initialSsid={unitWifiSsid}
+            initialPassword={unitWifiPassword}
+            onSaveWifi={handleUnitWifiSave}
+            onClose={() => setIsWifiModalOpen(false)}
           />
 
           <IcalSyncModal
@@ -903,6 +1035,19 @@ export function App() {
         </>
       )}
       </div>
+
+      {isAdmin && (
+        <AdminAiDrawer
+          isOpen={isOpsAiOpen}
+          onClose={() => setIsOpsAiOpen(false)}
+          onOpenPrefilledBooking={openModalWithPrefillDraft}
+          onTaxiUpdated={() => {
+            setTaxiRefreshKey((k) => k + 1);
+            showToast('Saved to Taxi Planner');
+          }}
+          onUnauthorized={handleUnauthorized}
+        />
+      )}
 
       {toast && (
         <div

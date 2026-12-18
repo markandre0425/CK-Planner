@@ -5,7 +5,8 @@
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "generator/**"
+      "includeFiles": "generator/**",
+      "maxDuration": 60
     }
   },
   "rewrites": [

@@ -7,6 +7,8 @@ import {
   startOfMonth,
 } from 'date-fns';
 
+export const DEFAULT_UNIT_WIFI_PASSWORD = '224@CKtransientinn';
+
 export interface GuestSummaryInput {
   who: string;
   when: string;
@@ -14,6 +16,7 @@ export interface GuestSummaryInput {
   amount?: number;
   dp?: number;
   notes?: string;
+  wifiPassword?: string;
 }
 
 export interface MonthlyOpenDatesInput {
@@ -73,6 +76,10 @@ export function formatGuestCheckInSummary(booking: GuestSummaryInput): string {
   if (booking.notes?.trim()) {
     lines.push(`Notes: ${booking.notes.trim()}`);
   }
+
+  const effectiveWifiPassword = booking.wifiPassword?.trim() || DEFAULT_UNIT_WIFI_PASSWORD;
+  lines.push('');
+  lines.push(`Wi-Fi Password: ${effectiveWifiPassword}`);
 
   return lines.join('\n');
 }

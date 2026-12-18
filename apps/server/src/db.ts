@@ -50,6 +50,14 @@ type UnitPreferencesDoc = {
   exportPromoText?: string;
   weekdayRate?: number;
   weekendRate?: number;
+  wifiSsid?: string;
+  wifiPassword?: string;
+  updatedAt: string;
+};
+type RateLimitDoc = {
+  _id: string;
+  count: number;
+  resetAt: number;
   updatedAt: string;
 };
 type UnitIcalConfigDoc = {
@@ -235,6 +243,11 @@ async function getUnitPreferencesCollection(): Promise<Collection<UnitPreference
 async function getUnitIcalConfigCollection(): Promise<Collection<UnitIcalConfigDoc>> {
   const db = await getDb();
   return db.collection<UnitIcalConfigDoc>('unit_ical_config');
+}
+
+async function getRateLimitsCollection(): Promise<Collection<RateLimitDoc>> {
+  const db = await getDb();
+  return db.collection<RateLimitDoc>('rate_limits');
 }
 
 export async function getAllBookings(): Promise<Booking[]> {
@@ -666,6 +679,9 @@ export async function saveTaxiSettings(
   return { ...settings, updatedAt };
 }
 
+export const DEFAULT_UNIT_WIFI_SSID = 'CK Transient Inn 4-224';
+export const DEFAULT_UNIT_WIFI_PASSWORD = '224@CKtransientinn';
+
 export async function getUnitPreferences(): Promise<UnitPreferences> {
   const prefsCollection = await getUnitPreferencesCollection();
   const prefDoc = await prefsCollection.findOne({ _id: 'default' });
@@ -677,6 +693,14 @@ export async function getUnitPreferences(): Promise<UnitPreferences> {
     exportPromoText: typeof prefDoc?.exportPromoText === 'string' ? prefDoc.exportPromoText : '',
     weekdayRate: validNonNegOrFallback(prefDoc?.weekdayRate, 1500),
     weekendRate: validNonNegOrFallback(prefDoc?.weekendRate, 1800),
+    wifiSsid:
+      typeof prefDoc?.wifiSsid === 'string' && prefDoc.wifiSsid.trim()
+        ? prefDoc.wifiSsid.trim()
+        : DEFAULT_UNIT_WIFI_SSID,
+    wifiPassword:
+      typeof prefDoc?.wifiPassword === 'string' && prefDoc.wifiPassword.trim()
+        ? prefDoc.wifiPassword.trim()
+        : DEFAULT_UNIT_WIFI_PASSWORD,
     updatedAt: prefDoc?.updatedAt,
   };
 }
@@ -689,6 +713,8 @@ export async function saveUnitPreferences(
     exportPromoText: string;
     weekdayRate: number;
     weekendRate: number;
+    wifiSsid: string;
+    wifiPassword: string;
   },
   updatedAt: string
 ): Promise<UnitPreferences> {
@@ -699,6 +725,89 @@ export async function saveUnitPreferences(
     { upsert: true }
   );
   return { ...prefs, updatedAt };
+}
+
+export const LOGIN_MAX_ATTEMPTS = 5;
+export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+export const DAILY_AI_QUOTA_LIMIT = 100;
+
+export async function checkLoginRateLimit(
+  key: string,
+  nowMs = Date.now()
+): Promise<{ blocked: boolean; retryAfterSec: number; count: number }> {
+  const col = await getRateLimitsCollection();
+  const doc = await col.findOne({ _id: key });
+  if (!doc || doc.resetAt <= nowMs) {
+    return { blocked: false, retryAfterSec: 0, count: 0 };
+  }
+  const blocked = doc.count >= LOGIN_MAX_ATTEMPTS;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((doc.resetAt - nowMs) / 1000)) : 0;
+  return { blocked, retryAfterSec, count: doc.count };
+}
+
+export async function recordLoginFailure(
+  key: string,
+  nowMs = Date.now()
+): Promise<{ blocked: boolean; retryAfterSec: number; count: number }> {
+  const col = await getRateLimitsCollection();
+  const nowIso = new Date(nowMs).toISOString();
+  const existing = await col.findOne({ _id: key });
+
+  if (!existing || existing.resetAt <= nowMs) {
+    const resetAt = nowMs + LOGIN_WINDOW_MS;
+    await col.updateOne(
+      { _id: key },
+      { $set: { count: 1, resetAt, updatedAt: nowIso } },
+      { upsert: true }
+    );
+    return { blocked: false, retryAfterSec: 0, count: 1 };
+  }
+
+  const nextCount = existing.count + 1;
+  const nextResetAt = nextCount >= LOGIN_MAX_ATTEMPTS ? nowMs + LOGIN_WINDOW_MS : existing.resetAt;
+  await col.updateOne(
+    { _id: key },
+    { $set: { count: nextCount, resetAt: nextResetAt, updatedAt: nowIso } }
+  );
+  const blocked = nextCount >= LOGIN_MAX_ATTEMPTS;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((nextResetAt - nowMs) / 1000)) : 0;
+  return { blocked, retryAfterSec, count: nextCount };
+}
+
+export async function clearLoginRateLimit(key: string): Promise<void> {
+  const col = await getRateLimitsCollection();
+  await col.deleteOne({ _id: key });
+}
+
+export async function consumeDailyAiQuota(
+  dayIso: string,
+  limit = DAILY_AI_QUOTA_LIMIT
+): Promise<{ allowed: boolean; used: number; limit: number; remaining: number }> {
+  const col = await getRateLimitsCollection();
+  const key = `ai_quota:${dayIso}`;
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const resetAt = now.getTime() + 48 * 60 * 60 * 1000;
+
+  const existing = await col.findOne({ _id: key });
+  if (existing && existing.count >= limit) {
+    return { allowed: false, used: existing.count, limit, remaining: 0 };
+  }
+
+  const updated = await col.findOneAndUpdate(
+    { _id: key },
+    {
+      $inc: { count: 1 },
+      $set: { updatedAt: nowIso },
+      $setOnInsert: { resetAt },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  const used = updated?.count ?? (existing ? existing.count + 1 : 1);
+  if (used > limit) {
+    return { allowed: false, used, limit, remaining: 0 };
+  }
+  return { allowed: true, used, limit, remaining: Math.max(0, limit - used) };
 }
 
 export async function getOrCreateUnitIcalConfig(): Promise<UnitIcalConfig> {

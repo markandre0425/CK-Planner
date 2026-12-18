@@ -56422,6 +56422,10 @@ async function getUnitIcalConfigCollection() {
   const db = await getDb();
   return db.collection("unit_ical_config");
 }
+async function getRateLimitsCollection() {
+  const db = await getDb();
+  return db.collection("rate_limits");
+}
 async function getAllBookings() {
   const col = await getBookingsCollection();
   const docs = await col.find({}).sort({ when: 1 }).toArray();
@@ -56746,6 +56750,8 @@ async function saveTaxiSettings(settings, updatedAt) {
   );
   return { ...settings, updatedAt };
 }
+var DEFAULT_UNIT_WIFI_SSID = "CK Transient Inn 4-224";
+var DEFAULT_UNIT_WIFI_PASSWORD = "224@CKtransientinn";
 async function getUnitPreferences() {
   const prefsCollection = await getUnitPreferencesCollection();
   const prefDoc = await prefsCollection.findOne({ _id: "default" });
@@ -56757,6 +56763,8 @@ async function getUnitPreferences() {
     exportPromoText: typeof prefDoc?.exportPromoText === "string" ? prefDoc.exportPromoText : "",
     weekdayRate: validNonNegOrFallback(prefDoc?.weekdayRate, 1500),
     weekendRate: validNonNegOrFallback(prefDoc?.weekendRate, 1800),
+    wifiSsid: typeof prefDoc?.wifiSsid === "string" && prefDoc.wifiSsid.trim() ? prefDoc.wifiSsid.trim() : DEFAULT_UNIT_WIFI_SSID,
+    wifiPassword: typeof prefDoc?.wifiPassword === "string" && prefDoc.wifiPassword.trim() ? prefDoc.wifiPassword.trim() : DEFAULT_UNIT_WIFI_PASSWORD,
     updatedAt: prefDoc?.updatedAt
   };
 }
@@ -56768,6 +56776,71 @@ async function saveUnitPreferences(prefs, updatedAt) {
     { upsert: true }
   );
   return { ...prefs, updatedAt };
+}
+var LOGIN_MAX_ATTEMPTS = 5;
+var LOGIN_WINDOW_MS = 15 * 60 * 1e3;
+var DAILY_AI_QUOTA_LIMIT = 100;
+async function checkLoginRateLimit(key, nowMs = Date.now()) {
+  const col = await getRateLimitsCollection();
+  const doc = await col.findOne({ _id: key });
+  if (!doc || doc.resetAt <= nowMs) {
+    return { blocked: false, retryAfterSec: 0, count: 0 };
+  }
+  const blocked = doc.count >= LOGIN_MAX_ATTEMPTS;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((doc.resetAt - nowMs) / 1e3)) : 0;
+  return { blocked, retryAfterSec, count: doc.count };
+}
+async function recordLoginFailure(key, nowMs = Date.now()) {
+  const col = await getRateLimitsCollection();
+  const nowIso = new Date(nowMs).toISOString();
+  const existing = await col.findOne({ _id: key });
+  if (!existing || existing.resetAt <= nowMs) {
+    const resetAt = nowMs + LOGIN_WINDOW_MS;
+    await col.updateOne(
+      { _id: key },
+      { $set: { count: 1, resetAt, updatedAt: nowIso } },
+      { upsert: true }
+    );
+    return { blocked: false, retryAfterSec: 0, count: 1 };
+  }
+  const nextCount = existing.count + 1;
+  const nextResetAt = nextCount >= LOGIN_MAX_ATTEMPTS ? nowMs + LOGIN_WINDOW_MS : existing.resetAt;
+  await col.updateOne(
+    { _id: key },
+    { $set: { count: nextCount, resetAt: nextResetAt, updatedAt: nowIso } }
+  );
+  const blocked = nextCount >= LOGIN_MAX_ATTEMPTS;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((nextResetAt - nowMs) / 1e3)) : 0;
+  return { blocked, retryAfterSec, count: nextCount };
+}
+async function clearLoginRateLimit(key) {
+  const col = await getRateLimitsCollection();
+  await col.deleteOne({ _id: key });
+}
+async function consumeDailyAiQuota(dayIso, limit = DAILY_AI_QUOTA_LIMIT) {
+  const col = await getRateLimitsCollection();
+  const key = `ai_quota:${dayIso}`;
+  const now = /* @__PURE__ */ new Date();
+  const nowIso = now.toISOString();
+  const resetAt = now.getTime() + 48 * 60 * 60 * 1e3;
+  const existing = await col.findOne({ _id: key });
+  if (existing && existing.count >= limit) {
+    return { allowed: false, used: existing.count, limit, remaining: 0 };
+  }
+  const updated = await col.findOneAndUpdate(
+    { _id: key },
+    {
+      $inc: { count: 1 },
+      $set: { updatedAt: nowIso },
+      $setOnInsert: { resetAt }
+    },
+    { upsert: true, returnDocument: "after" }
+  );
+  const used = updated?.count ?? (existing ? existing.count + 1 : 1);
+  if (used > limit) {
+    return { allowed: false, used, limit, remaining: 0 };
+  }
+  return { allowed: true, used, limit, remaining: Math.max(0, limit - used) };
 }
 async function getOrCreateUnitIcalConfig() {
   const col = await getUnitIcalConfigCollection();
@@ -57336,9 +57409,643 @@ function checkBookingConflict(when, untilWhen, existingBookings, excludeId) {
   return { hasConflict: false };
 }
 
+// src/geminiAi.ts
+var DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+var GEMINI_TIMEOUT_MS = 28e3;
+var MAX_MEDIA_BASE64_CHARS = 8e6;
+var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif"
+]);
+var ALLOWED_AUDIO_MIMES = /* @__PURE__ */ new Set([
+  "audio/webm",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/ogg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/aac",
+  "audio/m4a",
+  "audio/x-m4a"
+]);
+var VALID_PLATFORMS = [
+  "Facebook",
+  "Airbnb",
+  "Agoda",
+  "Booking.com",
+  "Walk-in",
+  "Direct"
+];
+var GeminiConfigError = class extends Error {
+  constructor(message = "GEMINI_API_KEY is not configured on the server.") {
+    super(message);
+    this.name = "GeminiConfigError";
+  }
+};
+var GeminiValidationError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "GeminiValidationError";
+  }
+};
+function getGeminiStatus() {
+  const key = (process.env.GEMINI_API_KEY || "").trim();
+  const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+  return { configured: key.length > 0, model };
+}
+function getGeminiEndpoint(model, apiKey) {
+  const host = ["generativelanguage", "googleapis", "com"].join(".");
+  const path2 = ["v1beta", "models", `${encodeURIComponent(model)}:generateContent`].join("/");
+  return `https://${host}/${path2}?key=${encodeURIComponent(apiKey)}`;
+}
+function getGeminiStreamEndpoint(model, apiKey) {
+  const host = ["generativelanguage", "googleapis", "com"].join(".");
+  const path2 = ["v1beta", "models", `${encodeURIComponent(model)}:streamGenerateContent`].join("/");
+  return `https://${host}/${path2}?alt=sse&key=${encodeURIComponent(apiKey)}`;
+}
+function normalizeMime(mime) {
+  return mime.split(";")[0].trim().toLowerCase();
+}
+function stripDataUrlPrefix(raw) {
+  const trimmed = raw.trim();
+  const match = /^data:([^;]+);base64,(.+)$/s.exec(trimmed);
+  if (match) {
+    return { inferredMime: normalizeMime(match[1]), base64: match[2].replace(/\s+/g, "") };
+  }
+  return { base64: trimmed.replace(/\s+/g, "") };
+}
+function normalizePlatform(raw) {
+  if (typeof raw !== "string") return "Facebook";
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned.includes("airbnb")) return "Airbnb";
+  if (cleaned.includes("agoda")) return "Agoda";
+  if (cleaned.includes("booking")) return "Booking.com";
+  if (cleaned.includes("walk")) return "Walk-in";
+  if (cleaned.includes("direct") || cleaned.includes("sms") || cleaned.includes("viber") || cleaned.includes("call")) {
+    return "Direct";
+  }
+  if (cleaned.includes("fb") || cleaned.includes("facebook") || cleaned.includes("messenger")) {
+    return "Facebook";
+  }
+  const exact = VALID_PLATFORMS.find((p) => p.toLowerCase() === cleaned);
+  return exact || "Facebook";
+}
+function isIsoDate(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+}
+function ensureWednesdayIso(candidate, fallbackIso) {
+  const base = isIsoDate(candidate) ? candidate.trim() : fallbackIso;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(base);
+  if (!match) return fallbackIso;
+  const parsedDate = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (Number.isNaN(parsedDate.getTime())) return fallbackIso;
+  const dow = parsedDate.getUTCDay();
+  if (dow === 3) return base;
+  const daysUntilWed = (3 - dow + 7) % 7;
+  parsedDate.setUTCDate(parsedDate.getUTCDate() + daysUntilWed);
+  return parsedDate.toISOString().slice(0, 10);
+}
+function cleanNonNegativeNumber(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.round(num * 100) / 100;
+}
+async function callGeminiGenerateContent(options) {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new GeminiConfigError(
+      "GEMINI_API_KEY is not set. Add GEMINI_API_KEY to your .env (local) and Vercel Environment Variables."
+    );
+  }
+  const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+  const endpoint = getGeminiEndpoint(model, apiKey);
+  const generationConfig = {
+    temperature: options.temperature ?? 0.1,
+    thinkingConfig: { thinkingLevel: "LOW" }
+  };
+  if (options.responseSchema) {
+    generationConfig.responseMimeType = "application/json";
+    generationConfig.responseSchema = options.responseSchema;
+  }
+  const payload = {
+    systemInstruction: {
+      parts: [{ text: options.systemInstruction }]
+    },
+    contents: [
+      {
+        role: "user",
+        parts: options.parts
+      }
+    ],
+    generationConfig
+  };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("Gemini API request timed out. Please try again.");
+    }
+    throw new Error("Could not reach Gemini API. Check server network connectivity.");
+  } finally {
+    clearTimeout(timeout);
+  }
+  const rawText = await response.text();
+  let parsedBody = {};
+  try {
+    parsedBody = JSON.parse(rawText);
+  } catch {
+  }
+  if (!response.ok) {
+    const errObj = parsedBody.error;
+    const message = errObj?.message || `Gemini API returned HTTP ${response.status}`;
+    throw new Error(message);
+  }
+  const candidates = parsedBody.candidates;
+  const textParts = candidates?.[0]?.content?.parts?.map((p) => typeof p.text === "string" ? p.text : "").filter(Boolean);
+  if (!textParts || textParts.length === 0) {
+    throw new Error("Gemini API returned an empty response.");
+  }
+  return textParts.join("\n").trim();
+}
+async function callGeminiStreamGenerateContent(options, onChunk, externalSignal) {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new GeminiConfigError(
+      "GEMINI_API_KEY is not set. Add GEMINI_API_KEY to your .env (local) and Vercel Environment Variables."
+    );
+  }
+  const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+  const endpoint = getGeminiStreamEndpoint(model, apiKey);
+  const generationConfig = {
+    temperature: options.temperature ?? 0.1,
+    thinkingConfig: { thinkingLevel: "LOW" }
+  };
+  if (options.responseSchema) {
+    generationConfig.responseMimeType = "application/json";
+    generationConfig.responseSchema = options.responseSchema;
+  }
+  const payload = {
+    systemInstruction: {
+      parts: [{ text: options.systemInstruction }]
+    },
+    contents: [
+      {
+        role: "user",
+        parts: options.parts
+      }
+    ],
+    generationConfig
+  };
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, GEMINI_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timeout);
+      const abortErr = new Error("Request aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  try {
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+    } catch (err) {
+      if (externalSignal?.aborted) {
+        const abortErr = new Error("Request aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+      if (timedOut || err instanceof Error && err.name === "AbortError") {
+        throw new Error("Gemini API request timed out. Please try again.");
+      }
+      throw new Error("Could not reach Gemini API. Check server network connectivity.");
+    }
+    if (!response.ok) {
+      const rawText = await response.text();
+      let parsedBody = {};
+      try {
+        parsedBody = JSON.parse(rawText);
+      } catch {
+      }
+      const errObj = parsedBody.error;
+      const message = errObj?.message || `Gemini API returned HTTP ${response.status}`;
+      throw new Error(message);
+    }
+    if (!response.body) {
+      throw new Error("Gemini API returned an empty stream.");
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let fullText = "";
+    const processLine = (rawLine) => {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) return;
+      const dataStr = line.slice(5).trim();
+      if (!dataStr || dataStr === "[DONE]") return;
+      let parsedChunk;
+      try {
+        parsedChunk = JSON.parse(dataStr);
+      } catch {
+        return;
+      }
+      const candidates = parsedChunk.candidates;
+      const parts = candidates?.[0]?.content?.parts;
+      if (!parts) return;
+      for (const part of parts) {
+        if (typeof part.text === "string" && part.text.length > 0) {
+          fullText += part.text;
+          onChunk(part.text);
+        }
+      }
+    };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        processLine(line);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      processLine(buffer);
+    }
+    if (!fullText.trim()) {
+      throw new Error("Gemini API returned an empty response.");
+    }
+    return fullText.trim();
+  } finally {
+    clearTimeout(timeout);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+async function parseBookingWithGemini(input) {
+  const text = typeof input.text === "string" ? input.text.trim() : "";
+  const rawImage = typeof input.imageBase64 === "string" ? input.imageBase64.trim() : "";
+  if (!text && !rawImage) {
+    throw new GeminiValidationError("Provide booking text/Taglish chat or a screenshot image.");
+  }
+  if (text.length > 8e3) {
+    throw new GeminiValidationError("Booking text is too long (max 8,000 characters).");
+  }
+  const parts = [];
+  if (rawImage) {
+    const { base64, inferredMime } = stripDataUrlPrefix(rawImage);
+    if (base64.length > MAX_MEDIA_BASE64_CHARS) {
+      throw new GeminiValidationError("Screenshot image is too large (max ~6 MB).");
+    }
+    const mime = normalizeMime(input.imageMimeType || inferredMime || "image/jpeg");
+    if (!ALLOWED_IMAGE_MIMES.has(mime)) {
+      throw new GeminiValidationError("Unsupported image format. Use JPEG, PNG, WebP, or HEIC.");
+    }
+    parts.push({
+      inlineData: {
+        mimeType: mime === "image/jpg" ? "image/jpeg" : mime,
+        data: base64
+      }
+    });
+  }
+  const promptLines = [
+    `Today's date (Asia/Manila): ${input.todayIso}.`,
+    "Extract reservation details for CK Transient Inn (Unit 4-224, Baguio City) from the provided Taglish/English message and/or Messenger, Agoda, Airbnb, Booking.com, or GCash DP receipt screenshot.",
+    "Rules:",
+    "- Dates must be YYYY-MM-DD. If no year is given, infer the next upcoming occurrence relative to today.",
+    '- "when" is check-in date, "untilWhen" is check-out date (must be after check-in; if only 1 night or 1 date is mentioned, set untilWhen = when + 1 day).',
+    '- "where" must be one of: Facebook, Airbnb, Agoda, Booking.com, Walk-in, Direct. Default to Facebook for Messenger/GCash chats unless another OTA is visible.',
+    '- "amount" is total booking price in PHP (0 if not stated). "dp" is downpayment / GCash deposit paid in PHP (0 if not stated).',
+    '- "pax" is total guest headcount (0 if not stated).',
+    '- Put GCash reference numbers, special requests, early check-in/late check-out, or parking requests in "notes".',
+    '- Leave unknown string fields empty ("").'
+  ];
+  if (text) {
+    promptLines.push("", "Pasted message / notes:", text);
+  }
+  parts.push({ text: promptLines.join("\n") });
+  const schema = {
+    type: "OBJECT",
+    properties: {
+      who: { type: "STRING", description: "Primary guest full name" },
+      where: { type: "STRING", description: "Booking platform: Facebook, Airbnb, Agoda, Booking.com, Walk-in, or Direct" },
+      when: { type: "STRING", description: "Check-in date YYYY-MM-DD or empty string" },
+      untilWhen: { type: "STRING", description: "Check-out date YYYY-MM-DD or empty string" },
+      amount: { type: "NUMBER", description: "Total booking amount in PHP" },
+      dp: { type: "NUMBER", description: "Downpayment paid in PHP" },
+      pax: { type: "INTEGER", description: "Number of guests" },
+      contact: { type: "STRING", description: "Guest phone number if present" },
+      vehicle: { type: "STRING", description: "Vehicle model/plate if mentioned" },
+      pet: { type: "STRING", description: "Pet breed/details if mentioned" },
+      companions: {
+        type: "ARRAY",
+        items: { type: "STRING" },
+        description: "Companion guest names if listed"
+      },
+      notes: { type: "STRING", description: "Concise booking notes, GCash ref, special requests" },
+      summary: { type: "STRING", description: "One short sentence summarizing what was extracted" }
+    },
+    required: ["who", "where", "when", "untilWhen", "amount", "dp", "pax", "contact", "vehicle", "pet", "companions", "notes", "summary"]
+  };
+  const rawJson = await callGeminiGenerateContent({
+    systemInstruction: "You are a precision booking data extractor for CK Transient Inn in Baguio City, Philippines. Understand Tagalog, Taglish, and English hospitality chats and Philippine GCash/OTA screenshots accurately. Output valid JSON matching the schema.",
+    parts,
+    responseSchema: schema,
+    temperature: 0.1
+  });
+  const parsed = JSON.parse(rawJson);
+  return {
+    who: typeof parsed.who === "string" ? parsed.who.trim() : "",
+    where: normalizePlatform(parsed.where),
+    when: isIsoDate(parsed.when) ? parsed.when.trim() : "",
+    untilWhen: isIsoDate(parsed.untilWhen) ? parsed.untilWhen.trim() : "",
+    amount: cleanNonNegativeNumber(parsed.amount),
+    dp: cleanNonNegativeNumber(parsed.dp),
+    pax: Number.isFinite(Number(parsed.pax)) && Number(parsed.pax) > 0 ? Math.round(Number(parsed.pax)) : 0,
+    contact: typeof parsed.contact === "string" ? parsed.contact.trim() : "",
+    vehicle: typeof parsed.vehicle === "string" ? parsed.vehicle.trim() : "",
+    pet: typeof parsed.pet === "string" ? parsed.pet.trim() : "",
+    companions: Array.isArray(parsed.companions) ? parsed.companions.filter((c) => typeof c === "string" && c.trim().length > 0).map((c) => c.trim()) : [],
+    notes: typeof parsed.notes === "string" ? parsed.notes.trim() : "",
+    summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "Parsed booking details."
+  };
+}
+async function parseVoiceEntryWithGemini(input) {
+  const text = typeof input.text === "string" ? input.text.trim() : "";
+  const rawAudio = typeof input.audioBase64 === "string" ? input.audioBase64.trim() : "";
+  if (!text && !rawAudio) {
+    throw new GeminiValidationError("Record voice audio or enter a quick Taglish command.");
+  }
+  const parts = [];
+  if (rawAudio) {
+    const { base64, inferredMime } = stripDataUrlPrefix(rawAudio);
+    if (base64.length > MAX_MEDIA_BASE64_CHARS) {
+      throw new GeminiValidationError("Audio clip is too large (max ~6 MB). Keep voice notes under 60 seconds.");
+    }
+    const mime = normalizeMime(input.audioMimeType || inferredMime || "audio/webm");
+    if (!ALLOWED_AUDIO_MIMES.has(mime)) {
+      throw new GeminiValidationError(`Unsupported audio format (${mime}).`);
+    }
+    parts.push({
+      inlineData: {
+        mimeType: mime,
+        data: base64
+      }
+    });
+  }
+  const driverListStr = input.drivers.length > 0 ? input.drivers.map((d) => `${d.name} (id: ${d.id})`).join(", ") : "None registered yet";
+  const promptLines = [
+    `Today's date (Asia/Manila): ${input.todayIso}.`,
+    `Known Taxi Drivers: ${driverListStr}.`,
+    `Default Taxi Boundary: PHP ${input.defaultBoundary}. Default Daily Cashbond: PHP ${input.defaultCashbond}.`,
+    "Transcribe the Taglish/English voice recording (or use the provided text) and classify into ONE intent:",
+    '1. "unit_booking": A Unit 4-224 transient inn reservation (guest name, platform, check-in, check-out, total amount, DP, notes).',
+    '2. "taxi_day": A taxi driver boundary / remittance / driving shift log (date, driverName, boundary amount, cashbond amount, optional note). If the user says "nag-remit ng boundary" without specifying a number, use the Default Taxi Boundary and Default Daily Cashbond.',
+    '3. "taxi_wednesday_note": A Wednesday coding-day maintenance note / reminder (e.g., "Wednesday note: pa-change oil", "pa-check brakes sa Wednesday"). Set date to the mentioned Wednesday or the next upcoming Wednesday (or today if today is Wednesday) in YYYY-MM-DD.',
+    '4. "unknown": Cannot determine.',
+    "Important: If the user mentions BOTH a boundary remittance today AND a Wednesday note, pick the primary action or put the Wednesday note into taxiWednesdayNote while filling taxiDay if applicable\u2014set intent to the primary one."
+  ];
+  if (text) {
+    promptLines.push("", "User command text:", text);
+  }
+  parts.push({ text: promptLines.join("\n") });
+  const schema = {
+    type: "OBJECT",
+    properties: {
+      transcript: { type: "STRING", description: "Clean verbatim Taglish/English transcript of what was spoken or typed" },
+      intent: { type: "STRING", description: "One of: unit_booking, taxi_day, taxi_wednesday_note, unknown" },
+      summary: { type: "STRING", description: "Short 1-sentence confirmation summary" },
+      bookingWho: { type: "STRING" },
+      bookingWhere: { type: "STRING" },
+      bookingWhen: { type: "STRING" },
+      bookingUntilWhen: { type: "STRING" },
+      bookingAmount: { type: "NUMBER" },
+      bookingDp: { type: "NUMBER" },
+      bookingNotes: { type: "STRING" },
+      taxiDate: { type: "STRING" },
+      taxiDriverName: { type: "STRING" },
+      taxiBoundary: { type: "NUMBER" },
+      taxiCashbond: { type: "NUMBER" },
+      taxiNote: { type: "STRING" },
+      wednesdayDate: { type: "STRING" },
+      wednesdayDriverName: { type: "STRING" },
+      wednesdayNoteText: { type: "STRING" }
+    },
+    required: ["transcript", "intent", "summary"]
+  };
+  const rawJson = await callGeminiGenerateContent({
+    systemInstruction: "You are a bilingual Taglish/English voice command parser for CK-Planner (managing Unit 4-224 transient inn bookings and Baguio Taxi boundary/maintenance logs). Output clean JSON matching the schema.",
+    parts,
+    responseSchema: schema,
+    temperature: 0.1
+  });
+  const parsed = JSON.parse(rawJson);
+  const rawIntent = typeof parsed.intent === "string" ? parsed.intent.trim() : "unknown";
+  const intent = rawIntent === "unit_booking" || rawIntent === "taxi_day" || rawIntent === "taxi_wednesday_note" ? rawIntent : "unknown";
+  const matchDriver = (spokenName) => {
+    if (typeof spokenName !== "string" || !spokenName.trim()) return void 0;
+    const needle = spokenName.trim().toLowerCase().replace(/^(kuya|mang|sir|boss)\s+/i, "");
+    return input.drivers.find((d) => d.name.toLowerCase() === needle) || input.drivers.find((d) => d.name.toLowerCase().includes(needle) || needle.includes(d.name.toLowerCase()));
+  };
+  const result = {
+    transcript: typeof parsed.transcript === "string" ? parsed.transcript.trim() : text,
+    intent,
+    summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "Voice command parsed."
+  };
+  if (intent === "unit_booking") {
+    result.booking = {
+      who: typeof parsed.bookingWho === "string" ? parsed.bookingWho.trim() : "",
+      where: normalizePlatform(parsed.bookingWhere),
+      when: isIsoDate(parsed.bookingWhen) ? parsed.bookingWhen.trim() : "",
+      untilWhen: isIsoDate(parsed.bookingUntilWhen) ? parsed.bookingUntilWhen.trim() : "",
+      amount: cleanNonNegativeNumber(parsed.bookingAmount),
+      dp: cleanNonNegativeNumber(parsed.bookingDp),
+      notes: typeof parsed.bookingNotes === "string" ? parsed.bookingNotes.trim() : ""
+    };
+  }
+  if (intent === "taxi_day" || typeof parsed.taxiDriverName === "string" && parsed.taxiDriverName.trim()) {
+    const matched = matchDriver(parsed.taxiDriverName);
+    const boundaryNum = cleanNonNegativeNumber(parsed.taxiBoundary);
+    const cashbondNum = cleanNonNegativeNumber(parsed.taxiCashbond);
+    result.taxiDay = {
+      date: isIsoDate(parsed.taxiDate) ? parsed.taxiDate.trim() : input.todayIso,
+      driverId: matched?.id ?? null,
+      driverName: matched?.name ?? (typeof parsed.taxiDriverName === "string" ? parsed.taxiDriverName.trim() : ""),
+      boundary: boundaryNum > 0 ? boundaryNum : input.defaultBoundary,
+      cashbond: cashbondNum > 0 ? cashbondNum : input.defaultCashbond,
+      note: typeof parsed.taxiNote === "string" ? parsed.taxiNote.trim() : ""
+    };
+  }
+  if (intent === "taxi_wednesday_note" || typeof parsed.wednesdayNoteText === "string" && parsed.wednesdayNoteText.trim()) {
+    const matched = matchDriver(parsed.wednesdayDriverName || parsed.taxiDriverName);
+    result.taxiWednesdayNote = {
+      date: ensureWednesdayIso(parsed.wednesdayDate, input.todayIso),
+      driverId: matched?.id ?? null,
+      driverName: matched?.name ?? (typeof parsed.wednesdayDriverName === "string" ? parsed.wednesdayDriverName.trim() : "Admin"),
+      text: typeof parsed.wednesdayNoteText === "string" ? parsed.wednesdayNoteText.trim() : ""
+    };
+  }
+  return result;
+}
+function subtractMonthsIso(isoDate, months) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const baseDate = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  baseDate.setUTCMonth(baseDate.getUTCMonth() - months);
+  return baseDate.toISOString().slice(0, 10);
+}
+function summarizeLiveOpsContext(ctx) {
+  const detailCutoffIso = subtractMonthsIso(ctx.todayIso, 12);
+  const activeBookings = ctx.bookings.filter((b) => b.status !== "cancelled").sort((a, b) => a.when.localeCompare(b.when));
+  const bookingsByMonth = {};
+  for (const b of activeBookings) {
+    const ym = b.when.slice(0, 7);
+    if (!bookingsByMonth[ym]) bookingsByMonth[ym] = { count: 0, revenue: 0, dp: 0, balance: 0 };
+    const amt = Number(b.amount || 0);
+    const dp = Number(b.dp || 0);
+    bookingsByMonth[ym].count += 1;
+    bookingsByMonth[ym].revenue += amt;
+    bookingsByMonth[ym].dp += dp;
+    bookingsByMonth[ym].balance += Math.max(0, amt - dp);
+  }
+  const taxiByMonth = {};
+  for (const d of ctx.taxiDays) {
+    const ym = d.date.slice(0, 7);
+    if (!taxiByMonth[ym]) taxiByMonth[ym] = { daysDriven: 0, boundary: 0, cashbond: 0, approvedExpenses: 0, net: 0 };
+    if (d.driverId) taxiByMonth[ym].daysDriven += 1;
+    taxiByMonth[ym].boundary += Number(d.boundary || 0);
+    taxiByMonth[ym].cashbond += Number(d.cashbond || 0);
+  }
+  for (const e of ctx.taxiExpenses) {
+    if (e.status === "rejected" || e.status === "pending") continue;
+    const ym = e.date.slice(0, 7);
+    if (!taxiByMonth[ym]) taxiByMonth[ym] = { daysDriven: 0, boundary: 0, cashbond: 0, approvedExpenses: 0, net: 0 };
+    taxiByMonth[ym].approvedExpenses += Number(e.amount || 0);
+  }
+  for (const ym of Object.keys(taxiByMonth)) {
+    taxiByMonth[ym].net = taxiByMonth[ym].boundary - taxiByMonth[ym].approvedExpenses;
+  }
+  const pendingExpenses = ctx.taxiExpenses.filter((e) => e.status === "pending");
+  const compactBookings = activeBookings.filter((b) => (b.untilWhen || b.when) >= detailCutoffIso).map((b) => ({
+    who: b.who,
+    where: b.where,
+    when: b.when,
+    untilWhen: b.untilWhen,
+    status: b.status,
+    amount: b.amount ?? 0,
+    dp: b.dp ?? 0,
+    balance: Math.max(0, (b.amount ?? 0) - (b.dp ?? 0)),
+    notes: b.notes ? b.notes.slice(0, 100) : ""
+  }));
+  const recentTaxiDays = [...ctx.taxiDays].filter((d) => d.date >= detailCutoffIso).sort((a, b) => b.date.localeCompare(a.date)).map((d) => ({
+    date: d.date,
+    driver: d.driverName,
+    boundary: d.boundary,
+    expectedBoundary: d.expectedBoundary ?? d.boundary,
+    shortSettled: d.shortSettled ?? false,
+    cashbond: d.cashbond,
+    note: d.note || "",
+    wedNotes: (d.wednesdayNotes || []).map((n) => `${n.driverName}: ${n.text}`),
+    odometer: d.odometerReading ?? null
+  }));
+  const snapshot = {
+    todayIso: ctx.todayIso,
+    unit4224Rates: {
+      weekdayRate: ctx.unitPreferences.weekdayRate,
+      weekendRate: ctx.unitPreferences.weekendRate
+    },
+    unitMonthlySummary: bookingsByMonth,
+    activeBookings: compactBookings,
+    taxiSettings: {
+      defaultBoundary: ctx.taxiSettings.defaultBoundary,
+      defaultCashbond: ctx.taxiSettings.defaultCashbond,
+      pmsIntervalKm: ctx.taxiSettings.pmsIntervalKm,
+      lastPmsOdometer: ctx.taxiSettings.lastPmsOdometer,
+      ltoExpiry: ctx.taxiSettings.ltoExpiry,
+      franchiseExpiry: ctx.taxiSettings.franchiseExpiry,
+      insuranceExpiry: ctx.taxiSettings.insuranceExpiry
+    },
+    taxiDrivers: ctx.taxiDrivers.map((d) => ({
+      name: d.name,
+      initialCashbond: d.initialCashbond,
+      cashbondCap: d.cashbondCap ?? null,
+      deductionsCount: d.deductions.length
+    })),
+    taxiMonthlySummary: taxiByMonth,
+    pendingTaxiExpenses: pendingExpenses.map((e) => ({
+      date: e.date,
+      category: e.category,
+      amount: e.amount,
+      description: e.description,
+      submittedBy: e.submittedByLabel || e.submittedBy
+    })),
+    recentTaxiDays
+  };
+  return JSON.stringify(snapshot);
+}
+function buildOpsAssistantOptions(input) {
+  const question = input.question.trim();
+  if (!question || question.length > 1500) {
+    throw new GeminiValidationError("Ask a question up to 1,500 characters.");
+  }
+  const liveJson = summarizeLiveOpsContext(input.context);
+  const recentHistory = (input.history || []).slice(-6).map((m) => `${m.role === "user" ? "Admin" : "Assistant"}: ${m.text.slice(0, 600)}`).join("\n");
+  const prompt = [
+    "LIVE CK-PLANNER DATA (JSON):",
+    liveJson,
+    "",
+    "Key Baguio / Philippine peak weekends to consider when asked about holiday weekends:",
+    "- New Year weekend (Jan 1\u20134), Chinese New Year, Panagbenga Festival (Feb weekends, esp. Grand Float & Street Dance last weekend of Feb), Holy Week (Maundy Thursday\u2013Easter Sunday), Araw ng Kagitingan (Apr 9), Labor Day (May 1), Independence Day (Jun 12), Baguio Day (Sep 1), Undas / All Saints (Oct 31\u2013Nov 2), Bonifacio Day (Nov 30), Christmas & Year-End (Dec 24\u201331).",
+    recentHistory ? `
+CONVERSATION SO FAR:
+${recentHistory}` : "",
+    `
+ADMIN QUESTION:
+${question}`
+  ].join("\n");
+  return {
+    systemInstruction: "You are the CK-Planner Admin Ops & Profit Assistant for CK Transient Inn (Unit 4-224, Baguio City) and the owner's Baguio Taxi operation. Answer concisely, accurately, and directly from the LIVE JSON data provided. Use Philippine Peso (\u20B1) formatting with commas. Never invent bookings, drivers, or figures not in the JSON. Use clean short bullet points when listing multiple dates, guests, or comparisons.",
+    parts: [{ text: prompt }],
+    temperature: 0.2
+  };
+}
+async function askAdminOpsAssistant(input) {
+  return callGeminiGenerateContent(buildOpsAssistantOptions(input));
+}
+async function streamAdminOpsAssistant(input, onChunk, signal) {
+  return callGeminiStreamGenerateContent(buildOpsAssistantOptions(input), onChunk, signal);
+}
+
 // src/routes.ts
 var router = (0, import_express.Router)();
-var VALID_PLATFORMS = [
+var VALID_PLATFORMS2 = [
   "Facebook",
   "Airbnb",
   "Agoda",
@@ -57368,6 +58075,16 @@ router.get("/auth/me", async (req, res, next) => {
     next(err);
   }
 });
+function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  if (Array.isArray(forwarded) && forwarded.length > 0 && forwarded[0]) {
+    return forwarded[0].split(",")[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
 router.post("/auth/login", async (req, res, next) => {
   try {
     const { username, password } = req.body;
@@ -57376,8 +58093,20 @@ router.post("/auth/login", async (req, res, next) => {
       return;
     }
     const normalizedUsername = username.trim();
+    const loginThrottleKey = `login:${getClientIp(req)}:${normalizedUsername.toLowerCase()}`;
+    const limitCheck = await checkLoginRateLimit(loginThrottleKey);
+    if (limitCheck.blocked) {
+      res.setHeader("Retry-After", String(limitCheck.retryAfterSec));
+      const mins = Math.max(1, Math.ceil(limitCheck.retryAfterSec / 60));
+      res.status(429).json({
+        error: `Too many failed login attempts for this account. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`,
+        retryAfterSec: limitCheck.retryAfterSec
+      });
+      return;
+    }
     const { sessionSecret } = getAuthConfig();
     if (authenticateAdminCredentials(normalizedUsername, password)) {
+      await clearLoginRateLimit(loginThrottleKey);
       const token2 = createSessionToken(normalizedUsername, sessionSecret, "admin");
       setSessionCookie(res, token2);
       res.json({ authenticated: true, username: normalizedUsername, role: "admin" });
@@ -57386,14 +58115,25 @@ router.post("/auth/login", async (req, res, next) => {
     const dbStaff = await getTaxiStaffAccountByUsername(normalizedUsername);
     if (dbStaff) {
       if (!dbStaff.active) {
+        await recordLoginFailure(loginThrottleKey);
         res.status(401).json({ error: "This staff account is disabled. Contact admin." });
         return;
       }
       const validPassword = await verifyStaffPassword(password, dbStaff.passwordHash);
       if (!validPassword) {
+        const failState = await recordLoginFailure(loginThrottleKey);
+        if (failState.blocked) {
+          res.setHeader("Retry-After", String(failState.retryAfterSec));
+          res.status(429).json({
+            error: "Too many failed login attempts. Please wait 15 minutes before trying again.",
+            retryAfterSec: failState.retryAfterSec
+          });
+          return;
+        }
         res.status(401).json({ error: "Invalid username or password." });
         return;
       }
+      await clearLoginRateLimit(loginThrottleKey);
       await touchTaxiStaffAccountLogin(dbStaff.id, (/* @__PURE__ */ new Date()).toISOString());
       const token2 = createSessionToken(
         dbStaff.username,
@@ -57409,9 +58149,19 @@ router.post("/auth/login", async (req, res, next) => {
     }
     const authResult = authenticateUser(normalizedUsername, password);
     if (!authResult) {
+      const failState = await recordLoginFailure(loginThrottleKey);
+      if (failState.blocked) {
+        res.setHeader("Retry-After", String(failState.retryAfterSec));
+        res.status(429).json({
+          error: "Too many failed login attempts. Please wait 15 minutes before trying again.",
+          retryAfterSec: failState.retryAfterSec
+        });
+        return;
+      }
       res.status(401).json({ error: "Invalid username or password." });
       return;
     }
+    await clearLoginRateLimit(loginThrottleKey);
     const token = createSessionToken(
       normalizedUsername,
       sessionSecret,
@@ -57763,7 +58513,7 @@ router.get("/ical/unit-4224.ics", async (req, res, next) => {
 });
 router.use(requireAdmin);
 router.get("/platforms", (_req, res) => {
-  res.json({ platforms: VALID_PLATFORMS });
+  res.json({ platforms: VALID_PLATFORMS2 });
 });
 router.get("/check-availability", async (req, res, next) => {
   try {
@@ -57804,9 +58554,9 @@ router.post("/bookings", async (req, res, next) => {
       });
       return;
     }
-    if (!VALID_PLATFORMS.includes(body.where)) {
+    if (!VALID_PLATFORMS2.includes(body.where)) {
       res.status(400).json({
-        error: `Invalid platform. Allowed values: ${VALID_PLATFORMS.join(", ")}`
+        error: `Invalid platform. Allowed values: ${VALID_PLATFORMS2.join(", ")}`
       });
       return;
     }
@@ -57874,9 +58624,9 @@ router.patch("/bookings/:id", async (req, res, next) => {
         return;
       }
     }
-    if (updates.where && !VALID_PLATFORMS.includes(updates.where)) {
+    if (updates.where && !VALID_PLATFORMS2.includes(updates.where)) {
       res.status(400).json({
-        error: `Invalid platform. Allowed values: ${VALID_PLATFORMS.join(", ")}`
+        error: `Invalid platform. Allowed values: ${VALID_PLATFORMS2.join(", ")}`
       });
       return;
     }
@@ -57985,8 +58735,24 @@ router.patch("/unit/preferences", async (req, res, next) => {
       }
       weekendRate = Math.round(parsedWeekend);
     }
+    let wifiSsid = current.wifiSsid;
+    if (body.wifiSsid !== void 0) {
+      if (typeof body.wifiSsid !== "string" || !body.wifiSsid.trim() || body.wifiSsid.trim().length > 64) {
+        res.status(400).json({ error: "Wi-Fi network name (SSID) must be 1 to 64 characters." });
+        return;
+      }
+      wifiSsid = body.wifiSsid.trim();
+    }
+    let wifiPassword = current.wifiPassword;
+    if (body.wifiPassword !== void 0) {
+      if (typeof body.wifiPassword !== "string" || body.wifiPassword.trim().length < 4 || body.wifiPassword.trim().length > 64) {
+        res.status(400).json({ error: "Wi-Fi password must be 4 to 64 characters." });
+        return;
+      }
+      wifiPassword = body.wifiPassword.trim();
+    }
     const preferences = await saveUnitPreferences(
-      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate },
+      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate, wifiSsid, wifiPassword },
       (/* @__PURE__ */ new Date()).toISOString()
     );
     res.json({ success: true, preferences });
@@ -58006,7 +58772,7 @@ router.post("/ical/feeds", async (req, res, next) => {
   try {
     const body = req.body;
     const platform = body.platform;
-    if (!VALID_PLATFORMS.includes(platform)) {
+    if (!VALID_PLATFORMS2.includes(platform)) {
       res.status(400).json({ error: "Select a valid platform for this iCal feed." });
       return;
     }
@@ -58902,6 +59668,303 @@ router.delete("/taxi/staff/:id", async (req, res, next) => {
     next(err);
   }
 });
+function getManilaTodayIso() {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Manila",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(/* @__PURE__ */ new Date());
+  } catch {
+    return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  }
+}
+async function enforceDailyAiQuota(res, todayIso) {
+  const quota = await consumeDailyAiQuota(todayIso, DAILY_AI_QUOTA_LIMIT);
+  if (!quota.allowed) {
+    res.status(429).json({
+      error: `Daily AI request limit reached (${quota.limit}/day). Resets at midnight (Asia/Manila).`,
+      quota
+    });
+    return false;
+  }
+  return true;
+}
+function isStreamRequested(req) {
+  if (req.query.stream === "1" || req.query.stream === "true") return true;
+  const accept = typeof req.headers.accept === "string" ? req.headers.accept : "";
+  return accept.includes("text/event-stream");
+}
+function initSse(res) {
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof res.flushHeaders === "function") {
+    res.flushHeaders();
+  }
+  return {
+    send(event, data) {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+    },
+    end() {
+      if (!res.writableEnded) res.end();
+    }
+  };
+}
+router.get("/ai/status", (_req, res) => {
+  res.json({ ...getGeminiStatus(), dailyLimit: DAILY_AI_QUOTA_LIMIT });
+});
+router.post("/ai/parse-booking", async (req, res, next) => {
+  let sse = null;
+  try {
+    const body = req.body;
+    const text = typeof body?.text === "string" ? body.text.trim() : "";
+    const imageBase64 = typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "";
+    if (!text && !imageBase64) {
+      res.status(400).json({ error: "Provide booking text/Taglish chat or a screenshot image." });
+      return;
+    }
+    const todayIso = getManilaTodayIso();
+    if (!await enforceDailyAiQuota(res, todayIso)) return;
+    if (isStreamRequested(req)) {
+      sse = initSse(res);
+      sse.send("status", { text: "Validating message & screenshot\u2026" });
+      sse.send("status", { text: "Extracting booking details with Gemini\u2026" });
+    }
+    const parsed = await parseBookingWithGemini({
+      text: text || void 0,
+      imageBase64: imageBase64 || void 0,
+      imageMimeType: typeof body?.imageMimeType === "string" ? body.imageMimeType : void 0,
+      todayIso
+    });
+    let availability = null;
+    if (parsed.when && parsed.untilWhen) {
+      sse?.send("status", { text: "Checking Unit 4-224 date conflicts\u2026" });
+      const bookings = await getAllBookings();
+      const conflict = checkBookingConflict(
+        parsed.when,
+        parsed.untilWhen,
+        bookings,
+        typeof body?.excludeId === "string" ? body.excludeId : void 0
+      );
+      availability = {
+        available: !conflict.hasConflict,
+        conflict: conflict.hasConflict ? conflict : null
+      };
+    }
+    const payload = {
+      success: true,
+      draft: parsed,
+      availability
+    };
+    if (sse) {
+      sse.send("done", payload);
+      sse.end();
+      return;
+    }
+    res.json(payload);
+  } catch (err) {
+    if (sse) {
+      sse.send("error", { error: err instanceof Error ? err.message : "Failed to parse booking." });
+      sse.end();
+      return;
+    }
+    if (err instanceof GeminiConfigError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    if (err instanceof GeminiValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof Error) {
+      res.status(502).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
+router.post("/ai/voice-entry", async (req, res, next) => {
+  let sse = null;
+  try {
+    const body = req.body;
+    const text = typeof body?.text === "string" ? body.text.trim() : "";
+    const audioBase64 = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
+    if (!text && !audioBase64) {
+      res.status(400).json({ error: "Record voice audio or enter a quick Taglish command." });
+      return;
+    }
+    const todayIso = getManilaTodayIso();
+    if (!await enforceDailyAiQuota(res, todayIso)) return;
+    if (isStreamRequested(req)) {
+      sse = initSse(res);
+      sse.send("status", { text: "Loading Taxi drivers & rates\u2026" });
+    }
+    const [drivers, taxiSettings] = await Promise.all([
+      getAllTaxiDrivers(),
+      getTaxiSettings()
+    ]);
+    sse?.send("status", { text: "Transcribing & parsing with Gemini\u2026" });
+    const parsed = await parseVoiceEntryWithGemini({
+      audioBase64: audioBase64 || void 0,
+      audioMimeType: typeof body?.audioMimeType === "string" ? body.audioMimeType : void 0,
+      text: text || void 0,
+      drivers,
+      defaultBoundary: taxiSettings.defaultBoundary,
+      defaultCashbond: taxiSettings.defaultCashbond,
+      todayIso
+    });
+    let availability = null;
+    if (parsed.intent === "unit_booking" && parsed.booking?.when && parsed.booking?.untilWhen) {
+      sse?.send("status", { text: "Checking Unit 4-224 date conflicts\u2026" });
+      const bookings = await getAllBookings();
+      const conflict = checkBookingConflict(parsed.booking.when, parsed.booking.untilWhen, bookings);
+      availability = {
+        available: !conflict.hasConflict,
+        conflict: conflict.hasConflict ? conflict : null
+      };
+    }
+    const payload = {
+      success: true,
+      result: parsed,
+      availability,
+      drivers: drivers.map((d) => ({ id: d.id, name: d.name }))
+    };
+    if (sse) {
+      sse.send("done", payload);
+      sse.end();
+      return;
+    }
+    res.json(payload);
+  } catch (err) {
+    if (sse) {
+      sse.send("error", { error: err instanceof Error ? err.message : "Failed to process voice entry." });
+      sse.end();
+      return;
+    }
+    if (err instanceof GeminiConfigError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    if (err instanceof GeminiValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof Error) {
+      res.status(502).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
+router.post("/ai/ops-assistant", async (req, res, next) => {
+  let sse = null;
+  let abortController = null;
+  const onClientClose = () => abortController?.abort();
+  try {
+    const body = req.body;
+    const question = typeof body?.question === "string" ? body.question.trim() : "";
+    if (!question) {
+      res.status(400).json({ error: "Enter a question for the Ops Assistant." });
+      return;
+    }
+    if (question.length > 1500) {
+      res.status(400).json({ error: "Ask a question up to 1,500 characters." });
+      return;
+    }
+    const history = Array.isArray(body?.history) ? body.history.filter(
+      (m) => Boolean(m) && typeof m === "object" && (m.role === "user" || m.role === "assistant") && typeof m.text === "string"
+    ).slice(-8) : [];
+    const todayIso = getManilaTodayIso();
+    if (!await enforceDailyAiQuota(res, todayIso)) return;
+    const wantsStream = isStreamRequested(req);
+    if (wantsStream) {
+      sse = initSse(res);
+      abortController = new AbortController();
+      req.on("close", onClientClose);
+      sse.send("status", { text: "Fetching Unit 4-224 & Taxi records\u2026" });
+    }
+    const [bookings, unitPreferences, taxiDrivers, taxiDays, taxiExpenses, taxiPettyCash, taxiSettings] = await Promise.all([
+      getAllBookings(),
+      getUnitPreferences(),
+      getAllTaxiDrivers(),
+      getAllTaxiDays(),
+      getAllTaxiExpenses(),
+      getAllTaxiPettyCashEntries(),
+      getTaxiSettings()
+    ]);
+    const liveContext = {
+      todayIso,
+      bookings,
+      unitPreferences,
+      taxiDrivers,
+      taxiDays,
+      taxiExpenses,
+      taxiPettyCash,
+      taxiSettings
+    };
+    if (sse) {
+      sse.send("status", { text: "Summarizing live figures\u2026" });
+      sse.send("status", { text: "Analyzing with Gemini\u2026" });
+      const answer2 = await streamAdminOpsAssistant(
+        { question, history, context: liveContext },
+        (delta) => sse?.send("chunk", { text: delta }),
+        abortController?.signal
+      );
+      sse.send("done", {
+        success: true,
+        answer: answer2,
+        generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      sse.end();
+      return;
+    }
+    const answer = await askAdminOpsAssistant({
+      question,
+      history,
+      context: liveContext
+    });
+    res.json({
+      success: true,
+      answer,
+      generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  } catch (err) {
+    if (sse) {
+      if (abortController?.signal.aborted) {
+        sse.end();
+        return;
+      }
+      sse.send("error", { error: err instanceof Error ? err.message : "Ops Assistant request failed." });
+      sse.end();
+      return;
+    }
+    if (err instanceof GeminiConfigError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    if (err instanceof GeminiValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof Error) {
+      res.status(502).json({ error: err.message });
+      return;
+    }
+    next(err);
+  } finally {
+    if (abortController) {
+      req.off("close", onClientClose);
+    }
+  }
+});
 var routes_default = router;
 
 // src/app.ts
@@ -58936,6 +59999,7 @@ var corsOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").m
 if (corsOrigins.length > 0) {
   app.use((0, import_cors.default)({ origin: corsOrigins, credentials: true }));
 }
+app.use("/api/ai", import_express2.default.json({ limit: "10mb" }));
 app.use(import_express2.default.json({ limit: "2mb" }));
 app.get(["/health", "/api/health"], (_req, res) => {
   res.json({ status: "ok", service: "CK-Planner API" });

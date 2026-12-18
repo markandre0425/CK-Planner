@@ -53,6 +53,8 @@ export interface UnitPreferences {
   exportPromoText: string;
   weekdayRate?: number;
   weekendRate?: number;
+  wifiSsid?: string;
+  wifiPassword?: string;
   updatedAt?: string;
 }
 
@@ -63,6 +65,8 @@ export interface UpdateUnitPreferencesPayload {
   exportPromoText?: string;
   weekdayRate?: number;
   weekendRate?: number;
+  wifiSsid?: string;
+  wifiPassword?: string;
 }
 
 export interface IcalFeed {

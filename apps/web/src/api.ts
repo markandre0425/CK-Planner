@@ -721,3 +721,227 @@ export async function deleteTaxiStaffAccount(accountId: string): Promise<void> {
     'Failed to delete staff login'
   );
 }
+
+export interface AiParsedBookingResponse {
+  success: boolean;
+  draft: {
+    who: string;
+    where: BookingPlatform;
+    when: string;
+    untilWhen: string;
+    amount: number;
+    dp: number;
+    pax: number;
+    contact: string;
+    vehicle: string;
+    pet: string;
+    companions: string[];
+    notes: string;
+    summary: string;
+  };
+  availability: AvailabilityCheckResponse | null;
+}
+
+export interface AiVoiceEntryResponse {
+  success: boolean;
+  result: {
+    transcript: string;
+    intent: 'unit_booking' | 'taxi_day' | 'taxi_wednesday_note' | 'unknown';
+    summary: string;
+    booking?: {
+      who: string;
+      where: BookingPlatform;
+      when: string;
+      untilWhen: string;
+      amount: number;
+      dp: number;
+      notes: string;
+    };
+    taxiDay?: {
+      date: string;
+      driverId: string | null;
+      driverName: string;
+      boundary: number;
+      cashbond: number;
+      note: string;
+    };
+    taxiWednesdayNote?: {
+      date: string;
+      driverId: string | null;
+      driverName: string;
+      text: string;
+    };
+  };
+  availability: AvailabilityCheckResponse | null;
+  drivers: Array<{ id: string; name: string }>;
+}
+
+export interface OpsAssistantMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface AiStreamHandlers {
+  onStatus?: (text: string) => void;
+  onChunk?: (delta: string) => void;
+  signal?: AbortSignal;
+}
+
+async function postSseJson<T>(
+  path: string,
+  payload: unknown,
+  handlers: AiStreamHandlers,
+  fallbackError: string
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}?stream=1`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(payload),
+    signal: handlers.signal,
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!response.ok || !contentType.includes('text/event-stream')) {
+    const body = await parseJsonSafe(response);
+    if (!response.ok) {
+      const errorMessage =
+        (typeof body.message === 'string' && body.message) ||
+        (typeof body.error === 'string' && body.error) ||
+        fallbackError;
+      throw new Error(errorMessage);
+    }
+    return body as T;
+  }
+
+  if (!response.body) {
+    throw new Error(fallbackError);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let donePayload: T | null = null;
+
+  const processFrame = (rawFrame: string) => {
+    const trimmed = rawFrame.trim();
+    if (!trimmed) return;
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const line of trimmed.split(/\r?\n/)) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (eventName === 'status' && typeof data.text === 'string') {
+      handlers.onStatus?.(data.text);
+    } else if (eventName === 'chunk' && typeof data.text === 'string') {
+      handlers.onChunk?.(data.text);
+    } else if (eventName === 'error') {
+      throw new Error(typeof data.error === 'string' ? data.error : fallbackError);
+    } else if (eventName === 'done') {
+      donePayload = data as T;
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split(/\r?\n\r?\n/);
+    buffer = frames.pop() ?? '';
+    for (const frame of frames) {
+      processFrame(frame);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    processFrame(buffer);
+  }
+
+  if (donePayload === null) {
+    throw new Error(fallbackError);
+  }
+  return donePayload;
+}
+
+export async function parseBookingWithAi(payload: {
+  text?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+  excludeId?: string;
+}): Promise<AiParsedBookingResponse> {
+  return requestTaxiJson<AiParsedBookingResponse>(
+    '/ai/parse-booking',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to parse booking with Gemini AI'
+  );
+}
+
+export async function parseVoiceEntryWithAi(
+  payload: {
+    audioBase64?: string;
+    audioMimeType?: string;
+    text?: string;
+  },
+  options?: AiStreamHandlers
+): Promise<AiVoiceEntryResponse> {
+  if (options?.onStatus || options?.signal) {
+    return postSseJson<AiVoiceEntryResponse>(
+      '/ai/voice-entry',
+      payload,
+      options,
+      'Failed to process voice entry with Gemini AI'
+    );
+  }
+  return requestTaxiJson<AiVoiceEntryResponse>(
+    '/ai/voice-entry',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to process voice entry with Gemini AI'
+  );
+}
+
+export async function askOpsAssistant(
+  question: string,
+  history: OpsAssistantMessage[],
+  options?: AiStreamHandlers
+): Promise<{ answer: string; generatedAt: string }> {
+  if (options?.onStatus || options?.onChunk || options?.signal) {
+    return postSseJson<{ answer: string; generatedAt: string }>(
+      '/ai/ops-assistant',
+      { question, history },
+      options,
+      'Failed to query Admin Ops Assistant'
+    );
+  }
+  return requestTaxiJson<{ answer: string; generatedAt: string }>(
+    '/ai/ops-assistant',
+    {
+      method: 'POST',
+      body: JSON.stringify({ question, history }),
+    },
+    'Failed to query Admin Ops Assistant'
+  );
+}

@@ -73,9 +73,24 @@ import {
   updateTaxiStaffAccount,
   touchTaxiStaffAccountLogin,
   deleteTaxiStaffAccount,
+  checkLoginRateLimit,
+  recordLoginFailure,
+  clearLoginRateLimit,
+  consumeDailyAiQuota,
+  DAILY_AI_QUOTA_LIMIT,
 } from './db.js';
 import { generateBookingsIcs, parseIcsEvents } from './icalUtils.js';
 import { checkBookingConflict } from './conflictEngine.js';
+import {
+  askAdminOpsAssistant,
+  GeminiConfigError,
+  GeminiValidationError,
+  getGeminiStatus,
+  OpsAssistantMessage,
+  parseBookingWithGemini,
+  parseVoiceEntryWithGemini,
+  streamAdminOpsAssistant,
+} from './geminiAi.js';
 import {
   buildPublicTaxiState,
   hasWednesdayChecklistItems,
@@ -139,6 +154,17 @@ router.get('/auth/me', async (req: Request, res: Response, next: NextFunction): 
   }
 });
 
+function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  if (Array.isArray(forwarded) && forwarded.length > 0 && forwarded[0]) {
+    return forwarded[0].split(',')[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
 // POST /api/auth/login
 router.post('/auth/login', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -154,10 +180,23 @@ router.post('/auth/login', async (req: Request, res: Response, next: NextFunctio
     }
 
     const normalizedUsername = username.trim();
+    const loginThrottleKey = `login:${getClientIp(req)}:${normalizedUsername.toLowerCase()}`;
+    const limitCheck = await checkLoginRateLimit(loginThrottleKey);
+    if (limitCheck.blocked) {
+      res.setHeader('Retry-After', String(limitCheck.retryAfterSec));
+      const mins = Math.max(1, Math.ceil(limitCheck.retryAfterSec / 60));
+      res.status(429).json({
+        error: `Too many failed login attempts for this account. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`,
+        retryAfterSec: limitCheck.retryAfterSec,
+      });
+      return;
+    }
+
     const { sessionSecret } = getAuthConfig();
 
     // 1. Env-var Admin always takes precedence (prevents lockout)
     if (authenticateAdminCredentials(normalizedUsername, password)) {
+      await clearLoginRateLimit(loginThrottleKey);
       const token = createSessionToken(normalizedUsername, sessionSecret, 'admin');
       setSessionCookie(res, token);
       res.json({ authenticated: true, username: normalizedUsername, role: 'admin' });
@@ -168,14 +207,25 @@ router.post('/auth/login', async (req: Request, res: Response, next: NextFunctio
     const dbStaff = await getTaxiStaffAccountByUsername(normalizedUsername);
     if (dbStaff) {
       if (!dbStaff.active) {
+        await recordLoginFailure(loginThrottleKey);
         res.status(401).json({ error: 'This staff account is disabled. Contact admin.' });
         return;
       }
       const validPassword = await verifyStaffPassword(password, dbStaff.passwordHash);
       if (!validPassword) {
+        const failState = await recordLoginFailure(loginThrottleKey);
+        if (failState.blocked) {
+          res.setHeader('Retry-After', String(failState.retryAfterSec));
+          res.status(429).json({
+            error: 'Too many failed login attempts. Please wait 15 minutes before trying again.',
+            retryAfterSec: failState.retryAfterSec,
+          });
+          return;
+        }
         res.status(401).json({ error: 'Invalid username or password.' });
         return;
       }
+      await clearLoginRateLimit(loginThrottleKey);
       await touchTaxiStaffAccountLogin(dbStaff.id, new Date().toISOString());
       const token = createSessionToken(
         dbStaff.username,
@@ -193,10 +243,20 @@ router.post('/auth/login', async (req: Request, res: Response, next: NextFunctio
     // 3. Fallback to env-var STAFF_ACCOUNTS / VIEWER_USERNAME
     const authResult = authenticateUser(normalizedUsername, password);
     if (!authResult) {
+      const failState = await recordLoginFailure(loginThrottleKey);
+      if (failState.blocked) {
+        res.setHeader('Retry-After', String(failState.retryAfterSec));
+        res.status(429).json({
+          error: 'Too many failed login attempts. Please wait 15 minutes before trying again.',
+          retryAfterSec: failState.retryAfterSec,
+        });
+        return;
+      }
       res.status(401).json({ error: 'Invalid username or password.' });
       return;
     }
 
+    await clearLoginRateLimit(loginThrottleKey);
     const token = createSessionToken(
       normalizedUsername,
       sessionSecret,
@@ -877,8 +937,26 @@ router.patch('/unit/preferences', async (req: Request, res: Response, next: Next
       weekendRate = Math.round(parsedWeekend);
     }
 
+    let wifiSsid = current.wifiSsid;
+    if (body.wifiSsid !== undefined) {
+      if (typeof body.wifiSsid !== 'string' || !body.wifiSsid.trim() || body.wifiSsid.trim().length > 64) {
+        res.status(400).json({ error: 'Wi-Fi network name (SSID) must be 1 to 64 characters.' });
+        return;
+      }
+      wifiSsid = body.wifiSsid.trim();
+    }
+
+    let wifiPassword = current.wifiPassword;
+    if (body.wifiPassword !== undefined) {
+      if (typeof body.wifiPassword !== 'string' || body.wifiPassword.trim().length < 4 || body.wifiPassword.trim().length > 64) {
+        res.status(400).json({ error: 'Wi-Fi password must be 4 to 64 characters.' });
+        return;
+      }
+      wifiPassword = body.wifiPassword.trim();
+    }
+
     const preferences = await saveUnitPreferences(
-      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate },
+      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate, wifiSsid, wifiPassword },
       new Date().toISOString()
     );
     res.json({ success: true, preferences });
@@ -2020,6 +2098,350 @@ router.delete('/taxi/staff/:id', async (req: Request, res: Response, next: NextF
     res.json({ success: true });
   } catch (err) {
     next(err);
+  }
+});
+
+function getManilaTodayIso(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+async function enforceDailyAiQuota(res: Response, todayIso: string): Promise<boolean> {
+  const quota = await consumeDailyAiQuota(todayIso, DAILY_AI_QUOTA_LIMIT);
+  if (!quota.allowed) {
+    res.status(429).json({
+      error: `Daily AI request limit reached (${quota.limit}/day). Resets at midnight (Asia/Manila).`,
+      quota,
+    });
+    return false;
+  }
+  return true;
+}
+
+function isStreamRequested(req: Request): boolean {
+  if (req.query.stream === '1' || req.query.stream === 'true') return true;
+  const accept = typeof req.headers.accept === 'string' ? req.headers.accept : '';
+  return accept.includes('text/event-stream');
+}
+
+function initSse(res: Response): { send: (event: string, data: unknown) => void; end: () => void } {
+  res.status(200);
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+  return {
+    send(event: string, data: unknown) {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+    end() {
+      if (!res.writableEnded) res.end();
+    },
+  };
+}
+
+// GET /api/ai/status (Admin-only)
+router.get('/ai/status', (_req: Request, res: Response): void => {
+  res.json({ ...getGeminiStatus(), dailyLimit: DAILY_AI_QUOTA_LIMIT });
+});
+
+// POST /api/ai/parse-booking (Admin-only: messy Taglish text + optional screenshot -> structured booking + conflict check)
+router.post('/ai/parse-booking', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  let sse: ReturnType<typeof initSse> | null = null;
+  try {
+    const body = req.body as {
+      text?: unknown;
+      imageBase64?: unknown;
+      imageMimeType?: unknown;
+      excludeId?: unknown;
+    };
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const imageBase64 = typeof body?.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+    if (!text && !imageBase64) {
+      res.status(400).json({ error: 'Provide booking text/Taglish chat or a screenshot image.' });
+      return;
+    }
+
+    const todayIso = getManilaTodayIso();
+    if (!(await enforceDailyAiQuota(res, todayIso))) return;
+
+    if (isStreamRequested(req)) {
+      sse = initSse(res);
+      sse.send('status', { text: 'Validating message & screenshot…' });
+      sse.send('status', { text: 'Extracting booking details with Gemini…' });
+    }
+
+    const parsed = await parseBookingWithGemini({
+      text: text || undefined,
+      imageBase64: imageBase64 || undefined,
+      imageMimeType: typeof body?.imageMimeType === 'string' ? body.imageMimeType : undefined,
+      todayIso,
+    });
+
+    let availability: { available: boolean; conflict: ReturnType<typeof checkBookingConflict> | null } | null = null;
+    if (parsed.when && parsed.untilWhen) {
+      sse?.send('status', { text: 'Checking Unit 4-224 date conflicts…' });
+      const bookings = await getAllBookings();
+      const conflict = checkBookingConflict(
+        parsed.when,
+        parsed.untilWhen,
+        bookings,
+        typeof body?.excludeId === 'string' ? body.excludeId : undefined
+      );
+      availability = {
+        available: !conflict.hasConflict,
+        conflict: conflict.hasConflict ? conflict : null,
+      };
+    }
+
+    const payload = {
+      success: true,
+      draft: parsed,
+      availability,
+    };
+    if (sse) {
+      sse.send('done', payload);
+      sse.end();
+      return;
+    }
+    res.json(payload);
+  } catch (err) {
+    if (sse) {
+      sse.send('error', { error: err instanceof Error ? err.message : 'Failed to parse booking.' });
+      sse.end();
+      return;
+    }
+    if (err instanceof GeminiConfigError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    if (err instanceof GeminiValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof Error) {
+      res.status(502).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
+
+// POST /api/ai/voice-entry (Admin-only: Taglish voice audio or text -> Unit 4-224 booking or Taxi day / Wednesday note)
+router.post('/ai/voice-entry', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  let sse: ReturnType<typeof initSse> | null = null;
+  try {
+    const body = req.body as {
+      audioBase64?: unknown;
+      audioMimeType?: unknown;
+      text?: unknown;
+    };
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+    if (!text && !audioBase64) {
+      res.status(400).json({ error: 'Record voice audio or enter a quick Taglish command.' });
+      return;
+    }
+
+    const todayIso = getManilaTodayIso();
+    if (!(await enforceDailyAiQuota(res, todayIso))) return;
+
+    if (isStreamRequested(req)) {
+      sse = initSse(res);
+      sse.send('status', { text: 'Loading Taxi drivers & rates…' });
+    }
+
+    const [drivers, taxiSettings] = await Promise.all([
+      getAllTaxiDrivers(),
+      getTaxiSettings(),
+    ]);
+
+    sse?.send('status', { text: 'Transcribing & parsing with Gemini…' });
+    const parsed = await parseVoiceEntryWithGemini({
+      audioBase64: audioBase64 || undefined,
+      audioMimeType: typeof body?.audioMimeType === 'string' ? body.audioMimeType : undefined,
+      text: text || undefined,
+      drivers,
+      defaultBoundary: taxiSettings.defaultBoundary,
+      defaultCashbond: taxiSettings.defaultCashbond,
+      todayIso,
+    });
+
+    let availability: { available: boolean; conflict: ReturnType<typeof checkBookingConflict> | null } | null = null;
+    if (parsed.intent === 'unit_booking' && parsed.booking?.when && parsed.booking?.untilWhen) {
+      sse?.send('status', { text: 'Checking Unit 4-224 date conflicts…' });
+      const bookings = await getAllBookings();
+      const conflict = checkBookingConflict(parsed.booking.when, parsed.booking.untilWhen, bookings);
+      availability = {
+        available: !conflict.hasConflict,
+        conflict: conflict.hasConflict ? conflict : null,
+      };
+    }
+
+    const payload = {
+      success: true,
+      result: parsed,
+      availability,
+      drivers: drivers.map((d) => ({ id: d.id, name: d.name })),
+    };
+    if (sse) {
+      sse.send('done', payload);
+      sse.end();
+      return;
+    }
+    res.json(payload);
+  } catch (err) {
+    if (sse) {
+      sse.send('error', { error: err instanceof Error ? err.message : 'Failed to process voice entry.' });
+      sse.end();
+      return;
+    }
+    if (err instanceof GeminiConfigError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    if (err instanceof GeminiValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof Error) {
+      res.status(502).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
+
+// POST /api/ai/ops-assistant (Admin-only: live MongoDB Unit 4-224 + Taxi Q&A)
+router.post('/ai/ops-assistant', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  let sse: ReturnType<typeof initSse> | null = null;
+  let abortController: AbortController | null = null;
+  const onClientClose = () => abortController?.abort();
+  try {
+    const body = req.body as { question?: unknown; history?: unknown };
+    const question = typeof body?.question === 'string' ? body.question.trim() : '';
+    if (!question) {
+      res.status(400).json({ error: 'Enter a question for the Ops Assistant.' });
+      return;
+    }
+    if (question.length > 1500) {
+      res.status(400).json({ error: 'Ask a question up to 1,500 characters.' });
+      return;
+    }
+
+    const history: OpsAssistantMessage[] = Array.isArray(body?.history)
+      ? body.history
+          .filter(
+            (m): m is OpsAssistantMessage =>
+              Boolean(m) &&
+              typeof m === 'object' &&
+              ((m as OpsAssistantMessage).role === 'user' ||
+                (m as OpsAssistantMessage).role === 'assistant') &&
+              typeof (m as OpsAssistantMessage).text === 'string'
+          )
+          .slice(-8)
+      : [];
+
+    const todayIso = getManilaTodayIso();
+    if (!(await enforceDailyAiQuota(res, todayIso))) return;
+
+    const wantsStream = isStreamRequested(req);
+    if (wantsStream) {
+      sse = initSse(res);
+      abortController = new AbortController();
+      req.on('close', onClientClose);
+      sse.send('status', { text: 'Fetching Unit 4-224 & Taxi records…' });
+    }
+
+    const [bookings, unitPreferences, taxiDrivers, taxiDays, taxiExpenses, taxiPettyCash, taxiSettings] =
+      await Promise.all([
+        getAllBookings(),
+        getUnitPreferences(),
+        getAllTaxiDrivers(),
+        getAllTaxiDays(),
+        getAllTaxiExpenses(),
+        getAllTaxiPettyCashEntries(),
+        getTaxiSettings(),
+      ]);
+
+    const liveContext = {
+      todayIso,
+      bookings,
+      unitPreferences,
+      taxiDrivers,
+      taxiDays,
+      taxiExpenses,
+      taxiPettyCash,
+      taxiSettings,
+    };
+
+    if (sse) {
+      sse.send('status', { text: 'Summarizing live figures…' });
+      sse.send('status', { text: 'Analyzing with Gemini…' });
+      const answer = await streamAdminOpsAssistant(
+        { question, history, context: liveContext },
+        (delta) => sse?.send('chunk', { text: delta }),
+        abortController?.signal
+      );
+      sse.send('done', {
+        success: true,
+        answer,
+        generatedAt: new Date().toISOString(),
+      });
+      sse.end();
+      return;
+    }
+
+    const answer = await askAdminOpsAssistant({
+      question,
+      history,
+      context: liveContext,
+    });
+
+    res.json({
+      success: true,
+      answer,
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    if (sse) {
+      if (abortController?.signal.aborted) {
+        sse.end();
+        return;
+      }
+      sse.send('error', { error: err instanceof Error ? err.message : 'Ops Assistant request failed.' });
+      sse.end();
+      return;
+    }
+    if (err instanceof GeminiConfigError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    if (err instanceof GeminiValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof Error) {
+      res.status(502).json({ error: err.message });
+      return;
+    }
+    next(err);
+  } finally {
+    if (abortController) {
+      req.off('close', onClientClose);
+    }
   }
 });
 

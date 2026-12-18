@@ -1576,20 +1576,35 @@
         <div class="card-header">
           <div class="card-title">
             <svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>
-            <span>Smart Chat Parser</span>
+            <span>Smart Chat &amp; Screenshot Parser</span>
           </div>
+          <button type="button" id="btnCopyUnitWifi" class="btn-secondary" style="padding: 4px 9px; font-size: 0.72rem;" onclick="copyUnitWifiPassword()" title="Copy Unit 4-224 Wi-Fi Password (224@CKtransientinn)">
+            Wi-Fi: 224@CKtransientinn
+          </button>
         </div>
         <textarea id="chatInput" aria-label="Booking chat message"
-          placeholder="Paste booking message from Messenger or Viber here...&#10;e.g.&#10;Guest: Juan Dela Cruz (30) Driver License&#10;Dates: May 10-12 or 2026-05-10 to 2026-05-12&#10;Vehicle: Toyota Innova - XYZ 9876&#10;DP: 1000"></textarea>
+          placeholder="Paste Messenger/Taglish message (e.g. 'pa-book Jan 3-5, 5 pax, nag-DP na 1500') or attach a Messenger/Agoda/Airbnb/GCash screenshot below..."></textarea>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; flex-wrap:wrap;">
+          <label for="aiScreenshotInput" class="btn-secondary" style="padding:6px 10px; font-size:0.76rem; cursor:pointer; text-transform:none; letter-spacing:0; color:var(--text-main);">
+            <svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>
+            <span id="aiScreenshotLabel">Attach Screenshot (GCash / Agoda / Messenger)</span>
+          </label>
+          <input type="file" id="aiScreenshotInput" accept="image/*" style="display:none;" onchange="onAiScreenshotSelected(event)">
+          <button type="button" id="btnClearScreenshot" class="btn-icon" style="display:none; padding:4px 8px; font-size:0.74rem;" onclick="clearAiScreenshot()" title="Remove screenshot">✕</button>
+        </div>
+        <div id="aiConflictBanner" style="display:none; margin-top:8px; padding:8px 11px; border-radius:8px; font-size:0.78rem; font-weight:600; border:1px solid var(--border-color);"></div>
         <div class="parse-actions">
-          <button class="btn-primary" onclick="parseChatText()">
-            <svg class="ico" aria-hidden="true"><use href="#i-check-square"/></svg> Parse &amp; Auto-Fill
+          <button class="btn-primary" id="btnAiSmartParse" onclick="parseWithGeminiAi()" title="Parse messy Taglish or screenshot with Gemini AI and check Unit 4-224 conflicts">
+            <svg class="ico" aria-hidden="true"><use href="#i-check-square"/></svg> AI Smart Parse
+          </button>
+          <button class="btn-secondary" onclick="parseChatText()" title="Fast offline regex parser">
+            Quick Parse
           </button>
           <button class="btn-secondary" onclick="loadSampleText()" title="Standard Booking Sample">
             <svg class="ico" aria-hidden="true"><use href="#i-clipboard"/></svg> Sample
           </button>
           <button class="btn-secondary" onclick="loadSampleWithPet()" title="Booking Sample with Pet &amp; Vehicle">
-            <svg class="ico" aria-hidden="true"><use href="#i-paw"/></svg> Sample w/ Pet
+            <svg class="ico" aria-hidden="true"><use href="#i-paw"/></svg> w/ Pet
           </button>
           <button class="btn-secondary" onclick="clearForm()">
             <svg class="ico" aria-hidden="true"><use href="#i-rotate"/></svg> Reset
@@ -2334,7 +2349,8 @@
       if (typeof fetch === 'function') {
         fetch('/api/unit/preferences', { credentials: 'include' })
           .then((response) => (response.ok ? response.json() : null))
-          .then((prefs) => {
+          .then((payload) => {
+            const prefs = payload && payload.preferences ? payload.preferences : payload;
             if (!prefs || typeof prefs !== 'object') return;
             let ratesUpdated = false;
             if (typeof prefs.weekdayRate === 'number' && prefs.weekdayRate > 0) {
@@ -2346,6 +2362,13 @@
               defaultWeekendRate = prefs.weekendRate;
               if (weekendEl) weekendEl.value = String(defaultWeekendRate);
               ratesUpdated = true;
+            }
+            if (typeof prefs.wifiSsid === 'string' && prefs.wifiSsid.trim()) {
+              unitWifiSsid = prefs.wifiSsid.trim();
+            }
+            if (typeof prefs.wifiPassword === 'string' && prefs.wifiPassword.trim()) {
+              unitWifiPassword = prefs.wifiPassword.trim();
+              updateWifiButtonUi();
             }
             if (ratesUpdated && storage) {
               try {
@@ -3038,6 +3061,303 @@
       return { checkin: '', checkout: '' };
     }
 
+    let aiScreenshotBase64 = '';
+    let aiScreenshotMime = '';
+    let unitWifiSsid = 'CK Transient Inn 4-224';
+    let unitWifiPassword = '224@CKtransientinn';
+
+    function updateWifiButtonUi() {
+      const btn = document.getElementById('btnCopyUnitWifi');
+      if (!btn) return;
+      btn.textContent = 'Wi-Fi: ' + unitWifiPassword;
+      btn.title = 'Copy Unit 4-224 Wi-Fi Password (' + unitWifiPassword + ')';
+    }
+
+    function copyUnitWifiPassword() {
+      const pwd = unitWifiPassword || '224@CKtransientinn';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pwd).catch(() => {});
+      }
+      showToast('Copied Wi-Fi password: ' + pwd);
+    }
+
+    function compressScreenshotDataUrl(rawDataUrl, fallbackMime, onDone) {
+      const MAX_EDGE = 1600;
+      const JPEG_QUALITY = 0.82;
+      if (typeof Image === 'undefined' || typeof document === 'undefined') {
+        onDone(rawDataUrl, fallbackMime || 'image/jpeg');
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let targetW = img.naturalWidth || img.width || 0;
+          let targetH = img.naturalHeight || img.height || 0;
+          if (!targetW || !targetH) {
+            onDone(rawDataUrl, fallbackMime || 'image/jpeg');
+            return;
+          }
+          const longest = Math.max(targetW, targetH);
+          if (longest > MAX_EDGE) {
+            const scale = MAX_EDGE / longest;
+            targetW = Math.round(targetW * scale);
+            targetH = Math.round(targetH * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            onDone(rawDataUrl, fallbackMime || 'image/jpeg');
+            return;
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressed = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+          onDone(compressed, 'image/jpeg');
+        } catch {
+          onDone(rawDataUrl, fallbackMime || 'image/jpeg');
+        }
+      };
+      img.onerror = () => onDone(rawDataUrl, fallbackMime || 'image/jpeg');
+      img.src = rawDataUrl;
+    }
+
+    function onAiScreenshotSelected(ev) {
+      const file = ev && ev.target && ev.target.files ? ev.target.files[0] : null;
+      if (!file) return;
+      if (file.size > 15 * 1024 * 1024) {
+        showToast('Screenshot is too large (max 15 MB)', 'error');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawResult = typeof reader.result === 'string' ? reader.result : '';
+        compressScreenshotDataUrl(rawResult, file.type || 'image/jpeg', (finalDataUrl, finalMime) => {
+          aiScreenshotBase64 = finalDataUrl;
+          aiScreenshotMime = finalMime;
+          const lbl = document.getElementById('aiScreenshotLabel');
+          if (lbl) lbl.textContent = 'Attached: ' + file.name;
+          const clr = document.getElementById('btnClearScreenshot');
+          if (clr) clr.style.display = 'inline-flex';
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearAiScreenshot() {
+      aiScreenshotBase64 = '';
+      aiScreenshotMime = '';
+      const inp = document.getElementById('aiScreenshotInput');
+      if (inp) inp.value = '';
+      const lbl = document.getElementById('aiScreenshotLabel');
+      if (lbl) lbl.textContent = 'Attach Screenshot (GCash / Agoda / Messenger)';
+      const clr = document.getElementById('btnClearScreenshot');
+      if (clr) clr.style.display = 'none';
+    }
+
+    function renderAiConflictBanner(availability) {
+      const banner = document.getElementById('aiConflictBanner');
+      if (!banner) return;
+      if (!availability) {
+        banner.style.display = 'none';
+        return;
+      }
+      banner.style.display = 'block';
+      if (availability.available) {
+        banner.style.background = 'rgba(16, 185, 129, 0.14)';
+        banner.style.borderColor = 'rgba(16, 185, 129, 0.45)';
+        banner.style.color = '#34d399';
+        banner.textContent = 'Unit 4-224 Conflict Check: Dates are OPEN and ready to save.';
+      } else {
+        banner.style.background = 'rgba(244, 63, 94, 0.14)';
+        banner.style.borderColor = 'rgba(244, 63, 94, 0.45)';
+        banner.style.color = '#fda4af';
+        const reason = availability.conflict && availability.conflict.reason ? availability.conflict.reason : 'Overlaps an existing Unit 4-224 booking.';
+        banner.textContent = 'Unit 4-224 Conflict Detected: ' + reason;
+      }
+    }
+
+    function renderAiStatusBanner(statusText) {
+      const banner = document.getElementById('aiConflictBanner');
+      if (!banner) return;
+      if (!statusText) {
+        banner.style.display = 'none';
+        return;
+      }
+      banner.style.display = 'block';
+      banner.style.background = 'rgba(148, 163, 184, 0.12)';
+      banner.style.borderColor = 'rgba(148, 163, 184, 0.35)';
+      banner.style.color = 'var(--text-muted)';
+      banner.textContent = statusText;
+    }
+
+    async function readAiSseResponse(response, onStatus) {
+      const contentType = (response.headers && response.headers.get('content-type')) || '';
+      if (!response.ok || !contentType.includes('text/event-stream') || !response.body) {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(body.error || 'AI parse failed — try Quick Parse instead');
+        }
+        return body;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let donePayload = null;
+
+      const processFrame = (rawFrame) => {
+        const trimmed = rawFrame.trim();
+        if (!trimmed) return;
+        let eventName = 'message';
+        const dataLines = [];
+        for (const line of trimmed.split(/\r?\n/)) {
+          if (line.startsWith('event:')) eventName = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+        }
+        if (dataLines.length === 0) return;
+        let data;
+        try {
+          data = JSON.parse(dataLines.join('\n'));
+        } catch {
+          return;
+        }
+        if (eventName === 'status' && typeof data.text === 'string') {
+          onStatus(data.text);
+        } else if (eventName === 'error') {
+          throw new Error(data.error || 'AI parse failed — try Quick Parse instead');
+        } else if (eventName === 'done') {
+          donePayload = data;
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() || '';
+        for (const frame of frames) {
+          processFrame(frame);
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) processFrame(buffer);
+      if (!donePayload) throw new Error('AI parse ended unexpectedly — try Quick Parse instead');
+      return donePayload;
+    }
+
+    async function parseWithGeminiAi() {
+      const textVal = (document.getElementById('chatInput') ? document.getElementById('chatInput').value : '').trim();
+      if (!textVal && !aiScreenshotBase64) {
+        showToast('Paste a message or attach a screenshot first', 'error');
+        return;
+      }
+      const btn = document.getElementById('btnAiSmartParse');
+      if (btn) btn.disabled = true;
+      renderAiStatusBanner('Connecting to Gemini…');
+      try {
+        const response = await fetch('/api/ai/parse-booking?stream=1', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream'
+          },
+          body: JSON.stringify({
+            text: textVal || undefined,
+            imageBase64: aiScreenshotBase64 || undefined,
+            imageMimeType: aiScreenshotMime || undefined,
+            excludeId: editingBookingId || undefined
+          })
+        });
+        const payload = await readAiSseResponse(response, renderAiStatusBanner);
+        if (!payload || !payload.draft) {
+          renderAiStatusBanner(null);
+          showToast((payload && payload.error) || 'AI parse failed — try Quick Parse instead', 'error');
+          return;
+        }
+        const d = payload.draft;
+        if (d.who) document.getElementById('inputGuest').value = d.who;
+        if (d.contact && document.getElementById('inputContact')) document.getElementById('inputContact').value = d.contact;
+        if (d.where && document.getElementById('selectBookingPlatform')) {
+          document.getElementById('selectBookingPlatform').value = d.where;
+        }
+        if (d.when) {
+          document.getElementById('inputCheckin').value = d.when;
+          setCheckoutMin(d.when);
+        }
+        if (d.untilWhen) {
+          document.getElementById('inputCheckout').value = d.untilWhen;
+        }
+        if (d.when || d.untilWhen) {
+          const presetEl = document.getElementById('selectDatePreset');
+          if (presetEl) presetEl.value = 'custom';
+        }
+        if (d.vehicle) {
+          const parts = d.vehicle.split(' - ');
+          document.getElementById('inputVehicleModel').value = parts[0].trim();
+          if (parts[1]) document.getElementById('inputVehiclePlate').value = parts[1].trim();
+        }
+        if (d.pet && document.getElementById('selectPetAccompanying')) {
+          const petLower = String(d.pet).trim().toLowerCase();
+          if (petLower && !/^(no|none|n\/a|walang)/i.test(petLower)) {
+            document.getElementById('selectPetAccompanying').value = 'yes';
+            if (document.getElementById('selectPetType')) {
+              if (petLower.includes('cat') && petLower.includes('dog')) {
+                document.getElementById('selectPetType').value = 'both';
+              } else if (petLower.includes('cat')) {
+                document.getElementById('selectPetType').value = 'cat';
+              } else {
+                document.getElementById('selectPetType').value = 'dog';
+              }
+            }
+            const petCountMatch = petLower.match(/(\d+)/);
+            if (petCountMatch && document.getElementById('inputPetCount')) {
+              document.getElementById('inputPetCount').value = petCountMatch[1];
+            }
+            onPetToggleChange();
+          }
+        }
+        if (d.pax && d.pax > 0) {
+          manualPax = d.pax + ' Pax';
+          const paxEl = document.getElementById('inputPax');
+          if (paxEl) paxEl.value = manualPax;
+        } else {
+          manualPax = null;
+        }
+        if (Array.isArray(d.companions) && d.companions.length > 0) {
+          const list = d.companions.map((name) => ({ name: String(name), age: '', id: 'N/A' }));
+          if (d.who && !list.some((v) => v.name.toLowerCase() === d.who.toLowerCase())) {
+            list.unshift({ name: d.who, age: '', id: 'N/A' });
+          }
+          visitors = list.slice(0, 7);
+        } else if (d.who) {
+          visitors = [{ name: d.who, age: '', id: 'N/A' }];
+        }
+        if (d.dp !== undefined) document.getElementById('inputDp').value = d.dp || 0;
+        if (d.amount && d.amount > 0) {
+          document.getElementById('inputAmount').value = d.amount;
+        } else if (d.when && d.untilWhen) {
+          document.getElementById('inputAmount').value = calculateStay(d.when, d.untilWhen, d.dp || 0).totalAmount;
+        }
+        renderVisitorRows();
+        syncCustomSelectDisplays();
+        updateFinancialBanner();
+        updatePreviews();
+        scheduleDraftSave();
+        renderAiConflictBanner(payload.availability);
+        showToast(d.summary || 'AI parsed booking & checked Unit 4-224 availability!');
+      } catch (err) {
+        renderAiStatusBanner(null);
+        showToast(err instanceof Error ? err.message : 'Could not reach AI parser endpoint', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     function parseChatText() {
       const rawText = document.getElementById('chatInput').value;
       if (!rawText.trim()) return;
@@ -3421,6 +3741,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
           // Ignore storage errors
         }
       }
+      clearAiScreenshot();
+      renderAiConflictBanner(null);
       showToast('Form reset');
     }
 
@@ -4762,6 +5084,14 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
           }
           updateFinancialBanner();
           updatePreviews();
+        } else if (messageEvent.data.type === 'ck-wifi-sync') {
+          if (typeof messageEvent.data.wifiSsid === 'string' && messageEvent.data.wifiSsid.trim()) {
+            unitWifiSsid = messageEvent.data.wifiSsid.trim();
+          }
+          if (typeof messageEvent.data.wifiPassword === 'string' && messageEvent.data.wifiPassword.trim()) {
+            unitWifiPassword = messageEvent.data.wifiPassword.trim();
+            updateWifiButtonUi();
+          }
         }
       });
 
