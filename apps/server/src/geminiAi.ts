@@ -10,6 +10,9 @@ import {
 } from './types.js';
 
 const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const DEFAULT_GEMINI_TTS_VOICE = 'Kore';
+const MAX_TTS_INPUT_CHARS = 500;
 const GEMINI_TIMEOUT_MS = 28000;
 const MAX_MEDIA_BASE64_CHARS = 8_000_000; // ~6 MB decoded
 
@@ -82,9 +85,16 @@ function normalizeMime(mime: string): string {
 
 function stripDataUrlPrefix(raw: string): { base64: string; inferredMime?: string } {
   const trimmed = raw.trim();
-  const match = /^data:([^;]+);base64,(.+)$/s.exec(trimmed);
-  if (match) {
-    return { inferredMime: normalizeMime(match[1]), base64: match[2].replace(/\s+/g, '') };
+  if (trimmed.startsWith('data:')) {
+    const commaIdx = trimmed.indexOf(',');
+    if (commaIdx !== -1) {
+      const header = trimmed.slice(5, commaIdx);
+      const inferredMime = normalizeMime(header.split(';')[0] || '');
+      return {
+        inferredMime: inferredMime || undefined,
+        base64: trimmed.slice(commaIdx + 1).replace(/\s+/g, ''),
+      };
+    }
   }
   return { base64: trimmed.replace(/\s+/g, '') };
 }
@@ -487,12 +497,13 @@ export async function parseBookingWithGemini(input: {
   };
 }
 
-export type VoiceEntryIntent = 'unit_booking' | 'taxi_day' | 'taxi_wednesday_note' | 'unknown';
+export type VoiceEntryIntent = 'unit_booking' | 'taxi_day' | 'taxi_wednesday_note' | 'ops_question' | 'unknown';
 
 export interface ParsedVoiceEntry {
   transcript: string;
   intent: VoiceEntryIntent;
   summary: string;
+  opsQuestion?: string;
   booking?: {
     who: string;
     where: BookingPlatform;
@@ -566,7 +577,8 @@ export async function parseVoiceEntryWithGemini(input: {
     '1. "unit_booking": A Unit 4-224 transient inn reservation (guest name, platform, check-in, check-out, total amount, DP, notes).',
     '2. "taxi_day": A taxi driver boundary / remittance / driving shift log (date, driverName, boundary amount, cashbond amount, optional note). If the user says "nag-remit ng boundary" without specifying a number, use the Default Taxi Boundary and Default Daily Cashbond.',
     '3. "taxi_wednesday_note": A Wednesday coding-day maintenance note / reminder (e.g., "Wednesday note: pa-change oil", "pa-check brakes sa Wednesday"). Set date to the mentioned Wednesday or the next upcoming Wednesday (or today if today is Wednesday) in YYYY-MM-DD.',
-    '4. "unknown": Cannot determine.',
+    '4. "ops_question": A question or lookup about Unit 4-224 available dates, bookings, guest balances, profit/revenue, Taxi boundary/expenses, or PMS/LTO/maintenance status (e.g., "Anong available dates sa 4-224?", "Sino may balance this week?", "Magkano kita natin this month?"). Put the clean question in "opsQuestion".',
+    '5. "unknown": Cannot determine.',
     'Important: If the user mentions BOTH a boundary remittance today AND a Wednesday note, pick the primary action or put the Wednesday note into taxiWednesdayNote while filling taxiDay if applicable—set intent to the primary one.',
   ];
 
@@ -580,8 +592,9 @@ export async function parseVoiceEntryWithGemini(input: {
     type: 'OBJECT',
     properties: {
       transcript: { type: 'STRING', description: 'Clean verbatim Taglish/English transcript of what was spoken or typed' },
-      intent: { type: 'STRING', description: 'One of: unit_booking, taxi_day, taxi_wednesday_note, unknown' },
+      intent: { type: 'STRING', description: 'One of: unit_booking, taxi_day, taxi_wednesday_note, ops_question, unknown' },
       summary: { type: 'STRING', description: 'Short 1-sentence confirmation summary' },
+      opsQuestion: { type: 'STRING', description: 'Clean Taglish/English question when intent is ops_question' },
       bookingWho: { type: 'STRING' },
       bookingWhere: { type: 'STRING' },
       bookingWhen: { type: 'STRING' },
@@ -614,7 +627,8 @@ export async function parseVoiceEntryWithGemini(input: {
   const intent: VoiceEntryIntent =
     rawIntent === 'unit_booking' ||
     rawIntent === 'taxi_day' ||
-    rawIntent === 'taxi_wednesday_note'
+    rawIntent === 'taxi_wednesday_note' ||
+    rawIntent === 'ops_question'
       ? rawIntent
       : 'unknown';
 
@@ -632,6 +646,11 @@ export async function parseVoiceEntryWithGemini(input: {
     intent,
     summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : 'Voice command parsed.',
   };
+
+  if (intent === 'ops_question') {
+    const rawQuestion = typeof parsed.opsQuestion === 'string' ? parsed.opsQuestion.trim() : '';
+    result.opsQuestion = rawQuestion || result.transcript;
+  }
 
   if (intent === 'unit_booking') {
     result.booking = {
@@ -858,4 +877,180 @@ export async function streamAdminOpsAssistant(
   signal?: AbortSignal
 ): Promise<string> {
   return callGeminiStreamGenerateContent(buildOpsAssistantOptions(input), onChunk, signal);
+}
+
+export function normalizeTextForSpeech(rawText: string): string {
+  const cleaned = rawText
+    .replace(/\r\n/g, '\n')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*[•*-]\s+/gm, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/₱\s*([0-9][0-9,]*(?:\.[0-9]+)?)/g, '$1 pesos')
+    .replace(/₱/g, 'pesos ')
+    .replace(/\s*(?:→|->)\s*/g, ' to ')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => (/[.!?]$/.test(line) ? line : `${line}.`))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleaned.length <= MAX_TTS_INPUT_CHARS) return cleaned;
+  const sliced = cleaned.slice(0, MAX_TTS_INPUT_CHARS);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return (lastSpace > 200 ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+
+function getGeminiInteractionsEndpoint(): string {
+  const host = ['generativelanguage', 'googleapis', 'com'].join('.');
+  return `https://${host}/v1beta/interactions`;
+}
+
+export interface GeminiTtsResult {
+  audioBase64: string;
+  mimeType: string;
+  model: string;
+  voice: string;
+}
+
+export async function synthesizeOpsSpeechWithGemini(
+  input: { text: string; voice?: string },
+  externalSignal?: AbortSignal
+): Promise<GeminiTtsResult> {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    throw new GeminiConfigError(
+      'GEMINI_API_KEY is not set. Add GEMINI_API_KEY to your .env (local) and Vercel Environment Variables.'
+    );
+  }
+
+  const speechText = normalizeTextForSpeech(typeof input.text === 'string' ? input.text : '');
+  if (!speechText) {
+    throw new GeminiValidationError('Provide answer text to synthesize.');
+  }
+
+  const model =
+    (process.env.GEMINI_TTS_MODEL || DEFAULT_GEMINI_TTS_MODEL).trim() || DEFAULT_GEMINI_TTS_MODEL;
+  const voice =
+    (input.voice || process.env.GEMINI_TTS_VOICE || DEFAULT_GEMINI_TTS_VOICE).trim() ||
+    DEFAULT_GEMINI_TTS_VOICE;
+
+  const payload = {
+    model,
+    input: [
+      {
+        type: 'user_input',
+        content: [
+          {
+            type: 'text',
+            text: speechText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: 'clear, warm, natural Filipino-English assistant',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: [{ voice }],
+    },
+  };
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, GEMINI_TIMEOUT_MS);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timeout);
+      const abortErr = new Error('Request aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    let response: globalThis.Response;
+    try {
+      response = await fetch(getGeminiInteractionsEndpoint(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (externalSignal?.aborted) {
+        const abortErr = new Error('Request aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      if (timedOut || (err instanceof Error && err.name === 'AbortError')) {
+        throw new Error('Gemini TTS request timed out. Please try again.');
+      }
+      throw new Error('Could not reach Gemini TTS API. Check server network connectivity.');
+    }
+
+    const rawText = await response.text();
+    let parsedBody: Record<string, unknown> = {};
+    try {
+      parsedBody = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      // ignore
+    }
+
+    if (!response.ok) {
+      const errObj = parsedBody.error as { message?: string } | undefined;
+      const message = errObj?.message || `Gemini TTS API returned HTTP ${response.status}`;
+      throw new Error(message);
+    }
+
+    const steps = Array.isArray(parsedBody.steps)
+      ? (parsedBody.steps as Array<{
+          type?: string;
+          content?: Array<{ type?: string; data?: string; mime_type?: string }>;
+        }>)
+      : [];
+
+    let audioBase64 = '';
+    let mimeType = 'audio/wav';
+    for (let stepIdx = steps.length - 1; stepIdx >= 0; stepIdx--) {
+      const step = steps[stepIdx];
+      if (step?.type !== 'model_output' || !Array.isArray(step.content)) continue;
+      for (let itemIdx = step.content.length - 1; itemIdx >= 0; itemIdx--) {
+        const contentItem = step.content[itemIdx];
+        if (contentItem?.type === 'audio' && typeof contentItem.data === 'string' && contentItem.data.trim()) {
+          audioBase64 = contentItem.data.trim();
+          if (typeof contentItem.mime_type === 'string' && contentItem.mime_type.trim()) {
+            mimeType = contentItem.mime_type.trim();
+          }
+          break;
+        }
+      }
+      if (audioBase64) break;
+    }
+
+    if (!audioBase64) {
+      throw new Error('Gemini TTS returned no audio data.');
+    }
+
+    return { audioBase64, mimeType, model, voice };
+  } finally {
+    clearTimeout(timeout);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 }

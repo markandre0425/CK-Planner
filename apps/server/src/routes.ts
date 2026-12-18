@@ -90,6 +90,7 @@ import {
   parseBookingWithGemini,
   parseVoiceEntryWithGemini,
   streamAdminOpsAssistant,
+  synthesizeOpsSpeechWithGemini,
 } from './geminiAi.js';
 import {
   buildPublicTaxiState,
@@ -2328,7 +2329,11 @@ router.post('/ai/voice-entry', async (req: Request, res: Response, next: NextFun
 router.post('/ai/ops-assistant', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   let sse: ReturnType<typeof initSse> | null = null;
   let abortController: AbortController | null = null;
-  const onClientClose = () => abortController?.abort();
+  const onClientClose = () => {
+    if (!res.writableEnded) {
+      abortController?.abort();
+    }
+  };
   try {
     const body = req.body as { question?: unknown; history?: unknown };
     const question = typeof body?.question === 'string' ? body.question.trim() : '';
@@ -2361,7 +2366,7 @@ router.post('/ai/ops-assistant', async (req: Request, res: Response, next: NextF
     if (wantsStream) {
       sse = initSse(res);
       abortController = new AbortController();
-      req.on('close', onClientClose);
+      res.on('close', onClientClose);
       sse.send('status', { text: 'Fetching Unit 4-224 & Taxi records…' });
     }
 
@@ -2440,8 +2445,61 @@ router.post('/ai/ops-assistant', async (req: Request, res: Response, next: NextF
     next(err);
   } finally {
     if (abortController) {
-      req.off('close', onClientClose);
+      res.off('close', onClientClose);
     }
+  }
+});
+
+// POST /api/ai/tts (Admin-only: synthesize Ops Assistant answer to WAV audio via Gemini TTS)
+router.post('/ai/tts', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  const abortController = new AbortController();
+  const onClientClose = () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  };
+  res.on('close', onClientClose);
+  try {
+    const body = req.body as { text?: unknown; voice?: unknown };
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    if (!text) {
+      res.status(400).json({ error: 'Provide answer text to synthesize.' });
+      return;
+    }
+    if (text.length > 4000) {
+      res.status(400).json({ error: 'Text is too long to synthesize (max 4,000 characters).' });
+      return;
+    }
+
+    const todayIso = getManilaTodayIso();
+    if (!(await enforceDailyAiQuota(res, todayIso))) return;
+
+    const voice = typeof body?.voice === 'string' && body.voice.trim() ? body.voice.trim() : undefined;
+    const ttsResult = await synthesizeOpsSpeechWithGemini({ text, voice }, abortController.signal);
+
+    res.json({
+      success: true,
+      ...ttsResult,
+    });
+  } catch (err) {
+    if (abortController.signal.aborted) {
+      return;
+    }
+    if (err instanceof GeminiConfigError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    if (err instanceof GeminiValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof Error) {
+      res.status(502).json({ error: err.message });
+      return;
+    }
+    next(err);
+  } finally {
+    res.off('close', onClientClose);
   }
 });
 

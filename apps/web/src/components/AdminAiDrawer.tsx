@@ -12,6 +12,8 @@ import {
   Car,
   Home,
   Wrench,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   AiVoiceEntryResponse,
@@ -21,6 +23,7 @@ import {
   askOpsAssistant,
   parseVoiceEntryWithAi,
   saveTaxiDay,
+  synthesizeAiSpeech,
 } from '../api.js';
 import { CreateBookingPayload } from '../types.js';
 
@@ -70,8 +73,15 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [autoSpeakVoice, setAutoSpeakVoice] = useState(true);
+  const [speakingMsgIdx, setSpeakingMsgIdx] = useState<number | null>(null);
+  const [loadingTtsIdx, setLoadingTtsIdx] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const lastEntryWasVoiceRef = useRef(false);
 
   // Quick Taglish Voice Entry state
   const [isRecording, setIsRecording] = useState(false);
@@ -98,6 +108,23 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
 
+  const stopTtsPlayback = () => {
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current.src = '';
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setSpeakingMsgIdx(null);
+    setLoadingTtsIdx(null);
+  };
+
   const stopMicStream = () => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
@@ -123,6 +150,7 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
     if (!isOpen) {
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
+      stopTtsPlayback();
       stopMicStream();
       setEntryError(null);
       setEntrySuccessMsg(null);
@@ -138,6 +166,7 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
+      stopTtsPlayback();
       stopMicStream();
     };
   }, []);
@@ -152,23 +181,70 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
 
   const handleSwitchTab = (nextTab: AdminAiTab) => {
     if (nextTab === activeTab) return;
-    if (activeTab === 'entry') {
-      stopMicStream();
-    }
+    stopMicStream();
+    stopTtsPlayback();
     setActiveTab(nextTab);
   };
 
   const handleStopOps = () => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    stopTtsPlayback();
   };
 
-  const sendQuestion = async (rawQuestion: string) => {
+  const speakAssistantText = async (answerText: string, messageIndex: number) => {
+    const trimmedAnswer = answerText.trim();
+    if (!trimmedAnswer) return;
+    stopTtsPlayback();
+    const ttsController = new AbortController();
+    ttsAbortRef.current = ttsController;
+    setLoadingTtsIdx(messageIndex);
+    try {
+      const ttsResponse = await synthesizeAiSpeech(trimmedAnswer, ttsController.signal);
+      if (ttsController.signal.aborted) return;
+      const binaryString = window.atob(ttsResponse.audioBase64);
+      const audioBytes = new Uint8Array(binaryString.length);
+      for (let byteIdx = 0; byteIdx < binaryString.length; byteIdx++) {
+        audioBytes[byteIdx] = binaryString.charCodeAt(byteIdx);
+      }
+      const audioBlob = new Blob([audioBytes], { type: ttsResponse.mimeType || 'audio/wav' });
+      const objectUrl = URL.createObjectURL(audioBlob);
+      audioUrlRef.current = objectUrl;
+      const audioEl = audioRef.current ?? new Audio();
+      audioRef.current = audioEl;
+      audioEl.src = objectUrl;
+      audioEl.onended = () => stopTtsPlayback();
+      audioEl.onerror = () => stopTtsPlayback();
+      setLoadingTtsIdx(null);
+      setSpeakingMsgIdx(messageIndex);
+      await audioEl.play();
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      if (err instanceof UnauthorizedError) {
+        onUnauthorized?.();
+        stopTtsPlayback();
+        return;
+      }
+      if (!(err instanceof Error && err.name === 'NotAllowedError')) {
+        setError(err instanceof Error ? err.message : 'Failed to play voice reply.');
+      }
+      stopTtsPlayback();
+    }
+  };
+
+  const sendQuestion = async (
+    rawQuestion: string,
+    options?: { bypassLoadingCheck?: boolean; autoSpeak?: boolean }
+  ) => {
     const question = rawQuestion.trim();
-    if (!question || isLoading) return;
+    if (!question || (isLoading && !options?.bypassLoadingCheck)) return;
+    stopTtsPlayback();
     setError(null);
     setInput('');
     const priorHistory = messages;
+    const assistantMsgIdx = priorHistory.length + 1;
     setMessages((prev) => [...prev, { role: 'user', text: question }]);
     setIsLoading(true);
     setStatusText('Connecting to Ops Assistant…');
@@ -176,6 +252,7 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
     const controller = new AbortController();
     abortControllerRef.current = controller;
     let hasStreamedChunk = false;
+    let streamedAnswer = '';
 
     try {
       const res = await askOpsAssistant(question, priorHistory, {
@@ -186,6 +263,7 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
           }
         },
         onChunk: (delta) => {
+          streamedAnswer += delta;
           if (!hasStreamedChunk) {
             hasStreamedChunk = true;
             setStatusText(null);
@@ -203,6 +281,10 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
       });
       if (!hasStreamedChunk && res.answer) {
         setMessages((prev) => [...prev, { role: 'assistant', text: res.answer }]);
+      }
+      const finalAnswer = (streamedAnswer || res.answer || '').trim();
+      if (options?.autoSpeak && autoSpeakVoice && finalAnswer) {
+        void speakAssistantText(finalAnswer, assistantMsgIdx);
       }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -236,7 +318,70 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
     }
   };
 
-  const runVoiceParse = async (payload: { audioBase64?: string; audioMimeType?: string; text?: string }) => {
+  const handOffToOpsQuestion = (rawQuestion: string, autoSpeak = false) => {
+    const trimmedQuestion = rawQuestion.trim();
+    if (!trimmedQuestion) return;
+    stopMicStream();
+    handleStopOps();
+    setParsed(null);
+    setEntryError(null);
+    setEntrySuccessMsg(null);
+    setActiveTab('ops');
+    void sendQuestion(trimmedQuestion, { bypassLoadingCheck: true, autoSpeak });
+  };
+
+  const runVoiceParse = async (
+    payload: { audioBase64?: string; audioMimeType?: string; text?: string },
+    sourceTab: AdminAiTab = 'entry'
+  ) => {
+    const isVoiceInput = Boolean(payload.audioBase64);
+    lastEntryWasVoiceRef.current = isVoiceInput;
+    if (sourceTab === 'ops') {
+      setError(null);
+      setIsLoading(true);
+      setStatusText('Transcribing voice question…');
+      try {
+        const voiceResponse = await parseVoiceEntryWithAi(payload, {
+          onStatus: (text) => setStatusText(text),
+        });
+        const parsedIntent = voiceResponse.result.intent;
+        if (
+          parsedIntent === 'unit_booking' ||
+          parsedIntent === 'taxi_day' ||
+          parsedIntent === 'taxi_wednesday_note'
+        ) {
+          hydrateParsedState(voiceResponse);
+          setActiveTab('entry');
+          setIsLoading(false);
+          setStatusText(null);
+          return;
+        }
+        const spokenQuestion = (
+          voiceResponse.result.opsQuestion ||
+          voiceResponse.result.transcript ||
+          ''
+        ).trim();
+        if (!spokenQuestion) {
+          setError('Could not hear a clear question. Please try speaking again.');
+          setIsLoading(false);
+          setStatusText(null);
+          return;
+        }
+        await sendQuestion(spokenQuestion, { bypassLoadingCheck: true, autoSpeak: isVoiceInput });
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          onUnauthorized?.();
+          setIsLoading(false);
+          setStatusText(null);
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Could not transcribe voice question.');
+        setIsLoading(false);
+        setStatusText(null);
+      }
+      return;
+    }
+
     setEntryError(null);
     setEntrySuccessMsg(null);
     setIsProcessingEntry(true);
@@ -245,6 +390,20 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
       const response = await parseVoiceEntryWithAi(payload, {
         onStatus: (text) => setEntryStatusText(text),
       });
+      if (response.result.intent === 'ops_question') {
+        const routedQuestion = (
+          response.result.opsQuestion ||
+          response.result.transcript ||
+          ''
+        ).trim();
+        if (routedQuestion) {
+          setManualText('');
+          setIsProcessingEntry(false);
+          setEntryStatusText(null);
+          handOffToOpsQuestion(routedQuestion, isVoiceInput);
+          return;
+        }
+      }
       hydrateParsedState(response);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -258,12 +417,26 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
     }
   };
 
-  const startRecording = async () => {
-    setEntryError(null);
-    setEntrySuccessMsg(null);
-    setParsed(null);
+  const startRecording = async (sourceTab: AdminAiTab = 'entry') => {
+    stopTtsPlayback();
+    const setActiveError = (messageText: string | null) => {
+      if (sourceTab === 'ops') {
+        setError(messageText);
+      } else {
+        setEntryError(messageText);
+      }
+    };
+    setActiveError(null);
+    if (sourceTab === 'entry') {
+      setEntrySuccessMsg(null);
+      setParsed(null);
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setEntryError('Microphone recording is not supported in this browser. Type your Taglish command below instead.');
+      setActiveError(
+        sourceTab === 'ops'
+          ? 'Microphone recording is not supported in this browser. Type your question below instead.'
+          : 'Microphone recording is not supported in this browser. Type your Taglish command below instead.'
+      );
       return;
     }
     try {
@@ -293,14 +466,14 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
         const blob = new Blob(chunksRef.current, { type: mimeType });
         stopMicStream();
         if (blob.size < 200) {
-          setEntryError('Recording was too short. Try speaking for at least 1–2 seconds.');
+          setActiveError('Recording was too short. Try speaking for at least 1–2 seconds.');
           return;
         }
         try {
           const base64 = await blobToBase64(blob);
-          await runVoiceParse({ audioBase64: base64, audioMimeType: mimeType });
+          await runVoiceParse({ audioBase64: base64, audioMimeType: mimeType }, sourceTab);
         } catch (err) {
-          setEntryError(err instanceof Error ? err.message : 'Failed to process audio clip.');
+          setActiveError(err instanceof Error ? err.message : 'Failed to process audio clip.');
         }
       };
 
@@ -318,7 +491,11 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
       }, 1000);
     } catch {
       stopMicStream();
-      setEntryError('Microphone permission denied. Allow mic access or type your Taglish command below.');
+      setActiveError(
+        sourceTab === 'ops'
+          ? 'Microphone permission denied. Allow mic access or type your question below.'
+          : 'Microphone permission denied. Allow mic access or type your Taglish command below.'
+      );
     }
   };
 
@@ -437,6 +614,30 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-1">
+              {activeTab === 'ops' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (autoSpeakVoice) {
+                      stopTtsPlayback();
+                    }
+                    setAutoSpeakVoice((prev) => !prev);
+                  }}
+                  aria-label={autoSpeakVoice ? 'Mute voice replies' : 'Enable voice replies'}
+                  title={autoSpeakVoice ? 'Auto-speak voice replies: ON' : 'Auto-speak voice replies: OFF'}
+                  className={`p-2 rounded-lg transition-colors ${
+                    autoSpeakVoice
+                      ? 'text-emerald-400 hover:bg-zinc-800'
+                      : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'
+                  }`}
+                >
+                  {autoSpeakVoice ? (
+                    <Volume2 className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <VolumeX className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              )}
               {activeTab === 'ops' && messages.length > 0 && (
                 <button
                   type="button"
@@ -523,22 +724,71 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
                 </div>
               )}
 
-              {messages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
+              {messages.map((msg, idx) => {
+                const isThisLoadingTts = loadingTtsIdx === idx;
+                const isThisSpeaking = speakingMsgIdx === idx;
+                const canSpeak = msg.role === 'assistant' && (!isLoading || idx < messages.length - 1);
+                return (
                   <div
-                    className={`max-w-[88%] px-3.5 py-2.5 rounded-xl text-xs leading-relaxed whitespace-pre-wrap ${
-                      msg.role === 'user'
-                        ? 'bg-emerald-500 text-zinc-950 font-medium'
-                        : 'bg-zinc-950 border border-zinc-800 text-zinc-100'
-                    }`}
+                    key={idx}
+                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
-                    {msg.text}
+                    <div
+                      className={`max-w-[88%] px-3.5 py-2.5 rounded-xl text-xs leading-relaxed whitespace-pre-wrap ${
+                        msg.role === 'user'
+                          ? 'bg-emerald-500 text-zinc-950 font-medium'
+                          : 'bg-zinc-950 border border-zinc-800 text-zinc-100'
+                      }`}
+                    >
+                      <div>{msg.text}</div>
+                      {canSpeak && (
+                        <div className="mt-2 pt-1.5 border-t border-zinc-800/80 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isThisLoadingTts || isThisSpeaking) {
+                                stopTtsPlayback();
+                              } else {
+                                void speakAssistantText(msg.text, idx);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors ${
+                              isThisSpeaking
+                                ? 'text-rose-300 hover:text-rose-200'
+                                : 'text-zinc-400 hover:text-emerald-300'
+                            }`}
+                            aria-label={isThisSpeaking ? 'Stop audio' : 'Read answer aloud'}
+                          >
+                            {isThisLoadingTts ? (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                <span>Loading voice…</span>
+                              </>
+                            ) : isThisSpeaking ? (
+                              <>
+                                <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+                                <span>Stop</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-3 h-3" aria-hidden="true" />
+                                <span>Listen</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
+                );
+              })}
+
+              {isRecording && (
+                <div className="flex items-center gap-2 text-xs text-rose-300 px-1" role="status">
+                  <Mic className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
+                  <span>Listening… 0:{String(recordingSeconds).padStart(2, '0')} (Tap stop to ask)</span>
                 </div>
-              ))}
+              )}
 
               {isLoading && statusText && (
                 <div className="flex items-center gap-2 text-xs text-zinc-400 px-1" role="status">
@@ -569,6 +819,28 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
                 placeholder="Ask about bookings, balances, Taxi net..."
                 className="flex-1 px-3 py-2 rounded-lg bg-[#111113] border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
               />
+              <button
+                type="button"
+                disabled={isLoading && !isRecording}
+                onClick={() => (isRecording ? stopRecording() : void startRecording('ops'))}
+                className={`p-2.5 rounded-lg border transition-colors ${
+                  isRecording
+                    ? 'bg-rose-500 hover:bg-rose-400 border-rose-400 text-white animate-pulse'
+                    : 'bg-[#111113] hover:bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-emerald-300 disabled:opacity-40'
+                }`}
+                aria-label={isRecording ? 'Stop voice question' : 'Ask by voice'}
+                title={
+                  isRecording
+                    ? `Listening… 0:${String(recordingSeconds).padStart(2, '0')} (Tap to send)`
+                    : 'Ask by voice (Taglish or English)'
+                }
+              >
+                {isRecording ? (
+                  <Square className="w-4 h-4 fill-current" aria-hidden="true" />
+                ) : (
+                  <Mic className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
               {isLoading ? (
                 <button
                   type="button"
@@ -598,7 +870,7 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
               <button
                 type="button"
                 disabled={isProcessingEntry}
-                onClick={isRecording ? stopRecording : startRecording}
+                onClick={() => (isRecording ? stopRecording() : void startRecording('entry'))}
                 className={`w-16 h-16 rounded-full flex items-center justify-center transition-all shadow-lg ${
                   isRecording
                     ? 'bg-rose-500 hover:bg-rose-400 text-white animate-pulse'
@@ -850,11 +1122,23 @@ export const AdminAiDrawer: React.FC<AdminAiDrawerProps> = ({
                 )}
 
                 {parsed.result.intent === 'unknown' && (
-                  <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>
-                      Could not classify this as a Unit 4-224 booking or Taxi entry. Try mentioning a guest name &amp; dates, or a driver name / Wednesday note.
-                    </span>
+                  <div className="space-y-2.5">
+                    <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        Could not classify this as a Unit 4-224 booking or Taxi entry. Try mentioning a guest name &amp; dates, or a driver name / Wednesday note.
+                      </span>
+                    </div>
+                    {parsed.result.transcript && (
+                      <button
+                        type="button"
+                        onClick={() => handOffToOpsQuestion(parsed.result.transcript, lastEntryWasVoiceRef.current)}
+                        className="w-full py-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <Sparkles className="w-4 h-4" aria-hidden="true" />
+                        <span>Ask Ops anyway</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

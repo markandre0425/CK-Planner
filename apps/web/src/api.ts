@@ -746,8 +746,9 @@ export interface AiVoiceEntryResponse {
   success: boolean;
   result: {
     transcript: string;
-    intent: 'unit_booking' | 'taxi_day' | 'taxi_wednesday_note' | 'unknown';
+    intent: 'unit_booking' | 'taxi_day' | 'taxi_wednesday_note' | 'ops_question' | 'unknown';
     summary: string;
+    opsQuestion?: string;
     booking?: {
       who: string;
       where: BookingPlatform;
@@ -943,5 +944,28 @@ export async function askOpsAssistant(
       body: JSON.stringify({ question, history }),
     },
     'Failed to query Admin Ops Assistant'
+  );
+}
+
+export interface AiTtsResponse {
+  success: boolean;
+  audioBase64: string;
+  mimeType: string;
+  model: string;
+  voice: string;
+}
+
+export async function synthesizeAiSpeech(
+  text: string,
+  signal?: AbortSignal
+): Promise<AiTtsResponse> {
+  return requestTaxiJson<AiTtsResponse>(
+    '/ai/tts',
+    {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+      ...(signal ? { signal } : {}),
+    },
+    'Failed to synthesize speech with Gemini TTS'
   );
 }

@@ -289,9 +289,11 @@ test('Gemini AI backend: status, validation guardrails, booking parse, voice par
     assert.equal(lastRequestBody.contents[0].parts[0].inlineData.mimeType, 'image/png');
     assert.equal(lastRequestBody.generationConfig.responseMimeType, 'application/json');
 
-    // 5. Mocked parseVoiceEntryWithGemini (Taxi boundary + Wednesday note + driver prefix stripping)
-    globalThis.fetch = async () =>
-      mockGeminiJsonResponse({
+    // 5. Mocked parseVoiceEntryWithGemini (Taxi boundary + Wednesday note + driver prefix stripping + codecs=opus data URL stripping)
+    let lastVoiceRequestBody = null;
+    globalThis.fetch = async (_url, opts) => {
+      lastVoiceRequestBody = JSON.parse(opts.body);
+      return mockGeminiJsonResponse({
         transcript: 'Si Kuya Jun nag-remit ng boundary today, Wednesday note: pa-change oil',
         intent: 'taxi_day',
         summary: 'Logged Jun boundary today and Wednesday oil change note.',
@@ -304,8 +306,11 @@ test('Gemini AI backend: status, validation guardrails, booking parse, voice par
         wednesdayDriverName: 'Kuya Jun',
         wednesdayNoteText: 'pa-change oil',
       });
+    };
 
     const voiceResult = await parseVoiceEntryWithGemini({
+      audioBase64: 'data:audio/webm;codecs=opus;base64,GkXfo59ChoEBQveB',
+      audioMimeType: 'audio/webm;codecs=opus',
       text: 'Si Kuya Jun nag-remit ng boundary today, Wednesday note: pa-change oil',
       drivers: [
         {
@@ -323,6 +328,8 @@ test('Gemini AI backend: status, validation guardrails, booking parse, voice par
       todayIso: '2026-12-18',
     });
 
+    assert.equal(lastVoiceRequestBody.contents[0].parts[0].inlineData.mimeType, 'audio/webm');
+    assert.equal(lastVoiceRequestBody.contents[0].parts[0].inlineData.data, 'GkXfo59ChoEBQveB');
     assert.equal(voiceResult.intent, 'taxi_day');
     assert.equal(voiceResult.taxiDay?.driverId, 'drv-jun');
     assert.equal(voiceResult.taxiDay?.boundary, 1700); // Default boundary applied
@@ -330,6 +337,27 @@ test('Gemini AI backend: status, validation guardrails, booking parse, voice par
     assert.equal(voiceResult.taxiWednesdayNote?.driverId, 'drv-jun');
     assert.equal(voiceResult.taxiWednesdayNote?.date, '2026-12-23'); // Snapped from Fri to Wed!
     assert.equal(voiceResult.taxiWednesdayNote?.text, 'pa-change oil');
+
+    // 5b. Mocked parseVoiceEntryWithGemini classifying an availability question as ops_question
+    globalThis.fetch = async () =>
+      mockGeminiJsonResponse({
+        transcript: 'Anong available dates sa 4-224?',
+        intent: 'ops_question',
+        summary: 'User is asking for available dates for Unit 4-224.',
+        opsQuestion: 'Anong available dates sa 4-224?',
+      });
+
+    const opsVoiceResult = await parseVoiceEntryWithGemini({
+      text: 'Anong available dates sa 4-224?',
+      drivers: [],
+      defaultBoundary: 1700,
+      defaultCashbond: 100,
+      todayIso: '2026-12-18',
+    });
+    assert.equal(opsVoiceResult.intent, 'ops_question');
+    assert.equal(opsVoiceResult.opsQuestion, 'Anong available dates sa 4-224?');
+    assert.equal(opsVoiceResult.booking, undefined);
+    assert.equal(opsVoiceResult.taxiDay, undefined);
 
     // 6. Mocked askAdminOpsAssistant (verifies live MongoDB summary & excludes pending/rejected expenses)
     let opsPromptSent = '';
@@ -441,6 +469,7 @@ test('Security & routing guardrails: /api/ai routes are admin-only and JSON limi
     "router.post('/ai/parse-booking'",
     "router.post('/ai/voice-entry'",
     "router.post('/ai/ops-assistant'",
+    "router.post('/ai/tts'",
   ]) {
     const idx = routesSrc.indexOf(aiRoute);
     assert.ok(idx > requireAdminIdx, `${aiRoute} must be registered AFTER router.use(requireAdmin)`);
@@ -474,6 +503,8 @@ test('React SSR render tests for WifiQrModal, unified AdminAiDrawer (Ops & Quick
   assert.match(drawerOpsHtml, /CK AI Assistant/);
   assert.match(drawerOpsHtml, /Ask Ops/);
   assert.match(drawerOpsHtml, /Quick Entry/);
+  assert.match(drawerOpsHtml, /aria-label="Ask by voice"/);
+  assert.match(drawerOpsHtml, /aria-label="Mute voice replies"/);
   assert.match(drawerOpsHtml, /Which Baguio holiday weekends are still open\?/);
   assert.match(drawerOpsHtml, /Who still has an unpaid balance checking in this week\?/);
 
@@ -859,7 +890,8 @@ test('SSE client & UI wiring: api.ts postSseJson, routes.ts SSE headers, unified
   assert.match(routesSrc, /text\/event-stream; charset=utf-8/);
   assert.match(routesSrc, /isStreamRequested\(req\)/);
   assert.match(routesSrc, /streamAdminOpsAssistant/);
-  assert.match(routesSrc, /req\.on\('close', onClientClose\)/);
+  assert.match(routesSrc, /res\.on\('close', onClientClose\)/);
+  assert.match(routesSrc, /if \(!res\.writableEnded\)/);
 
   const drawerSrc = readRepoFile('apps/web/src/components/AdminAiDrawer.tsx');
   assert.match(drawerSrc, /new AbortController\(\)/);
@@ -868,6 +900,11 @@ test('SSE client & UI wiring: api.ts postSseJson, routes.ts SSE headers, unified
   assert.match(drawerSrc, /onChunk:/);
   assert.match(drawerSrc, /onStatus:\s*\(text\)\s*=>\s*setEntryStatusText\(text\)/);
   assert.match(drawerSrc, /role="tablist"/);
+  assert.match(drawerSrc, /intent === 'ops_question'/);
+  assert.match(drawerSrc, /handOffToOpsQuestion/);
+  assert.match(drawerSrc, /Ask Ops anyway/);
+  assert.match(drawerSrc, /synthesizeAiSpeech/);
+  assert.match(drawerSrc, /speakAssistantText/);
 
   const appSrc = readRepoFile('apps/web/src/App.tsx');
   assert.match(appSrc, /aria-label="CK AI Assistant"/);
@@ -877,4 +914,74 @@ test('SSE client & UI wiring: api.ts postSseJson, routes.ts SSE headers, unified
   assert.match(genHtml, /\/api\/ai\/parse-booking\?stream=1/);
   assert.match(genHtml, /readAiSseResponse/);
   assert.match(genHtml, /renderAiStatusBanner/);
+});
+
+test('Gemini TTS backend: normalizeTextForSpeech & synthesizeOpsSpeechWithGemini call v1beta/interactions', async () => {
+  const geminiPath = path.join(REPO_ROOT, 'apps/server/dist/geminiAi.js');
+  const { normalizeTextForSpeech, synthesizeOpsSpeechWithGemini } = await import(
+    pathToFileURL(geminiPath).href
+  );
+
+  const normalized = normalizeTextForSpeech(
+    '• **Unit 4-224**: Dec 22 → Dec 24\n• Remaining balance: ₱4,500'
+  );
+  assert.equal(normalized, 'Unit 4-224: Dec 22 to Dec 24. Remaining balance: 4,500 pesos.');
+
+  const longSpoken = normalizeTextForSpeech('Unit 4-224 is open. '.repeat(40));
+  assert.ok(longSpoken.length <= 500, `Expected <= 500 chars, got ${longSpoken.length}`);
+
+  const origKey = process.env.GEMINI_API_KEY;
+  const origTtsModel = process.env.GEMINI_TTS_MODEL;
+  const origFetch = globalThis.fetch;
+
+  try {
+    process.env.GEMINI_API_KEY = 'test-tts-key';
+    delete process.env.GEMINI_TTS_MODEL;
+    let capturedUrl = '';
+    let capturedHeaders = null;
+    let capturedBody = null;
+
+    globalThis.fetch = async (url, init) => {
+      capturedUrl = String(url);
+      capturedHeaders = init.headers;
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            steps: [
+              {
+                type: 'model_output',
+                content: [
+                  {
+                    type: 'audio',
+                    mime_type: 'audio/wav',
+                    data: 'UklGRiQAAABXQVZFZm10IBAAAAABAAEA',
+                  },
+                ],
+              },
+            ],
+          }),
+      };
+    };
+
+    const ttsResult = await synthesizeOpsSpeechWithGemini({
+      text: '• Available dates: Dec 20–21 (₱1,800/night)',
+    });
+
+    assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+    assert.equal(capturedHeaders['x-goog-api-key'], 'test-tts-key');
+    assert.equal(capturedBody.model, 'gemini-3.8-flash-lite-tts');
+    assert.equal(capturedBody.response_format.type, 'audio');
+    assert.equal(capturedBody.generation_config.speech_config[0].voice, 'Kore');
+    assert.equal(ttsResult.audioBase64, 'UklGRiQAAABXQVZFZm10IBAAAAABAAEA');
+    assert.equal(ttsResult.mimeType, 'audio/wav');
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+    if (origTtsModel === undefined) delete process.env.GEMINI_TTS_MODEL;
+    else process.env.GEMINI_TTS_MODEL = origTtsModel;
+  }
 });
