@@ -7,13 +7,14 @@ const MAX_PORT_ATTEMPTS = 20;
 const PORT_FILE = path.resolve(__dirname, '../.port');
 
 function startServer(port: number, attempt = 0): void {
-  const server = app.listen(port, () => {
+  const host = process.env.HOST || '127.0.0.1';
+  const server = app.listen(port, host, () => {
     try {
       fs.writeFileSync(PORT_FILE, String(port), 'utf8');
     } catch {
       // Non-fatal in read-only dev environments
     }
-    console.log(`[CK-Planner API] running on http://localhost:${port}`);
+    console.log(`[CK-Planner API] running on http://${host}:${port}`);
   });
 
   server.on('error', (err: NodeJS.ErrnoException) => {

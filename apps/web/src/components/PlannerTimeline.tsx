@@ -27,11 +27,13 @@ import {
   Pencil,
   Copy,
   CalendarRange,
+  Camera,
+  ExternalLink,
 } from 'lucide-react';
 import { BookingRecord, BookingPlatform } from '../types.js';
 import { updateBookingStatus, UnauthorizedError } from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
-import { formatMonthlyOpenDatesReply } from '../utils/bookingSummary.js';
+import { formatMonthlyOpenDatesReply, GuestSummaryInput } from '../utils/bookingSummary.js';
 import {
   CalendarArtMode,
   getPhCalendarEvent,
@@ -49,6 +51,7 @@ import logoHorizontalColor from '../assets/icons/ck-horizontal-color.svg';
 import logoHorizontalDark from '../assets/icons/ck-horizontal-on-dark.svg';
 import { CalendarThemeMotif } from './CalendarThemeMotif.js';
 import { PlatformIcon } from './PlatformIcon.js';
+import { CheckInCopyPromptModal } from './CheckInCopyPromptModal.js';
 
 interface PlannerTimelineProps {
   bookings: BookingRecord[];
@@ -61,6 +64,8 @@ interface PlannerTimelineProps {
   onExportPromoTextChange?: (text: string) => void;
   weekdayRate?: number;
   weekendRate?: number;
+  wifiPassword?: string;
+  lockboxPin?: string;
   onChangeDisplayMonth: (month: Date) => void;
   onSelectBookingDate?: (selectedIsoDate: string, selectedCheckOutIso?: string) => void;
   onEditBooking?: (booking: BookingRecord) => void;
@@ -103,6 +108,8 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   onExportPromoTextChange,
   weekdayRate = 1500,
   weekendRate = 1800,
+  wifiPassword,
+  lockboxPin,
   onChangeDisplayMonth,
   onSelectBookingDate,
   onEditBooking,
@@ -138,6 +145,7 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
   const iosPreviewUrlRef = useRef<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
+  const [quickPeekCopySummary, setQuickPeekCopySummary] = useState<GuestSummaryInput | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
   const handleArtModeChange = (next: CalendarArtMode) => {
@@ -1168,6 +1176,36 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
                         <span>{isConfirming ? 'Confirming...' : 'Confirm'}</span>
                       </button>
                     )}
+                    {activeSelectedBooking.status !== 'cancelled' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQuickPeekCopySummary({
+                            ...activeSelectedBooking,
+                            wifiPassword,
+                            lockboxPin,
+                          })
+                        }
+                        className="px-3 py-2 rounded-lg text-xs font-medium border border-[var(--unit-border)] bg-[var(--unit-surface-muted)] text-[var(--unit-fg)] hover:opacity-85 transition-opacity inline-flex items-center gap-1.5"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy Check-in</span>
+                      </button>
+                    )}
+                    {activeSelectedBooking.status !== 'cancelled' && (
+                      <a
+                        href={`/booth?bookingId=${encodeURIComponent(activeSelectedBooking.id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-2 rounded-lg text-xs font-medium border border-[var(--unit-border)] bg-[var(--unit-surface-muted)] text-[var(--unit-fg)] hover:opacity-85 transition-opacity inline-flex items-center gap-1.5"
+                      >
+                        <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          Album{activeSelectedBooking.boothPin ? ` (${activeSelectedBooking.boothPin})` : ''}
+                        </span>
+                        <ExternalLink className="w-3 h-3 opacity-70" aria-hidden="true" />
+                      </a>
+                    )}
                     {onEditBooking && (
                       <button
                         type="button"
@@ -1213,6 +1251,14 @@ export const PlannerTimeline: React.FC<PlannerTimelineProps> = ({
           </div>
         </div>
       )}
+
+      <CheckInCopyPromptModal
+        isOpen={Boolean(quickPeekCopySummary)}
+        booking={quickPeekCopySummary}
+        lockboxPin={lockboxPin}
+        onClose={() => setQuickPeekCopySummary(null)}
+        onCopied={(msg) => onExportNotice?.(msg)}
+      />
 
       {iosSavePreview && (
         <div

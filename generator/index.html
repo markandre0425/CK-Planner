@@ -1830,6 +1830,11 @@
           </button>
         </div>
 
+        <label id="boothQrToggleWrap" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer;padding:6px 10px;border:1px solid var(--border-color);border-radius:8px;background:var(--bg-card);" title="Stamp a compact Stay Photo Booth QR &amp; PIN footer at the bottom of the Receipt PNG">
+          <input type="checkbox" id="chkIncludeBoothQr" onchange="updatePreviews()" />
+          <span>Booth QR Footer</span>
+        </label>
+
         <div class="preview-actions">
           <button class="btn-primary" onclick="copyImageToClipboard()" title="Copy PNG to Clipboard">
             <svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg> Copy
@@ -2665,6 +2670,199 @@
           drawTextAutofit(ctx, list[i].age, visitorCfg.startPos[0] + visitorCfg.columns.age.offset, rowY, cfg.fonts.small, visitorCfg.columns.age.maxWidth);
         }
       }
+
+      const chkBooth = document.getElementById('chkIncludeBoothQr');
+      if (chkBooth && chkBooth.checked && (currentBoothUrl || currentBoothPin)) {
+        const baseW = canvas.width;
+        const baseH = canvas.height;
+        const footerH = Math.max(118, Math.round(baseW * 0.17));
+        const snapshot = (typeof document.createElement === 'function') ? document.createElement('canvas') : null;
+        if (snapshot && snapshot.getContext) {
+          snapshot.width = baseW;
+          snapshot.height = baseH;
+          snapshot.getContext('2d').drawImage(canvas, 0, 0);
+          canvas.height = baseH + footerH;
+          ctx.drawImage(snapshot, 0, 0);
+        }
+        // Baguio Pine & Warm Brass Stay Booth Footer (uses only fillRect & fillText)
+        ctx.fillStyle = '#1E4D3B';
+        ctx.fillRect(0, baseH, baseW, footerH);
+        ctx.fillStyle = '#C89B54';
+        ctx.fillRect(0, baseH, baseW, 4);
+
+        const qrTarget = currentBoothUrl || 'https://cktransientinn.tech/booth';
+        const qrPad = 14;
+        const qrBox = footerH - qrPad * 2;
+        const qrX = 20;
+        const qrY = baseH + qrPad;
+        ctx.fillStyle = '#FAF6EE';
+        ctx.fillRect(qrX, qrY, qrBox, qrBox);
+        const matrix = buildBoothFooterQrMatrix(qrTarget);
+        if (matrix) {
+          const n = matrix.length;
+          const cell = (qrBox - 12) / n;
+          ctx.fillStyle = '#161A18';
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              if (matrix[r][c]) {
+                ctx.fillRect(qrX + 6 + c * cell, qrY + 6 + r * cell, Math.ceil(cell), Math.ceil(cell));
+              }
+            }
+          }
+        }
+
+        const textX = qrX + qrBox + 18;
+        const maxTextW = Math.max(140, baseW - textX - 20);
+        ctx.textBaseline = 'top';
+        drawTextAutofit(ctx, 'FREE GUEST PERK · STAY PHOTO BOOTH', textX, baseH + 20, 15, maxTextW, true, '#C89B54');
+        drawTextAutofit(ctx, 'Scan to open your private Baguio album', textX, baseH + 44, 18, maxTextW, true, '#FAF6EE');
+        const pinLine = currentBoothPin
+          ? `Booth PIN: ${currentBoothPin}  ·  cktransientinn.tech/booth`
+          : 'cktransientinn.tech/booth';
+        drawTextAutofit(ctx, pinLine, textX, baseH + 72, 15, maxTextW, false, '#D7E6DF');
+        drawTextAutofit(ctx, 'Active check-in (2 PM) until check-out + 3 days', textX, baseH + 94, 13, maxTextW, false, '#B5CFC4');
+      }
+    }
+
+    let currentBoothPin = '';
+    let currentBoothUrl = '';
+
+    // Compact ISO/IEC 18004 Byte-mode ECC-M QR generator (Versions 1..6, up to 106 UTF-8 bytes)
+    const BOOTH_QR_GF_EXP = new Uint8Array(512);
+    const BOOTH_QR_GF_LOG = new Uint8Array(256);
+    (() => {
+      let v = 1;
+      for (let i = 0; i < 255; i++) {
+        BOOTH_QR_GF_EXP[i] = v;
+        BOOTH_QR_GF_LOG[v] = i;
+        v <<= 1;
+        if (v & 0x100) v ^= 0x11d;
+      }
+      for (let i = 255; i < 512; i++) BOOTH_QR_GF_EXP[i] = BOOTH_QR_GF_EXP[i - 255];
+    })();
+
+    function buildBoothFooterQrMatrix(text) {
+      try {
+        const bytes = typeof TextEncoder !== 'undefined'
+          ? new TextEncoder().encode(String(text || ''))
+          : Uint8Array.from(String(text || ''), (ch) => ch.charCodeAt(0) & 0xff);
+        const specs = [
+          { size: 21, dc: 16, ec: 10, blocks: 1, align: [] },
+          { size: 25, dc: 28, ec: 16, blocks: 1, align: [6, 18] },
+          { size: 29, dc: 44, ec: 26, blocks: 1, align: [6, 22] },
+          { size: 33, dc: 64, ec: 18, blocks: 2, align: [6, 26] },
+          { size: 37, dc: 86, ec: 24, blocks: 2, align: [6, 30] },
+          { size: 41, dc: 108, ec: 16, blocks: 4, align: [6, 34] },
+        ];
+        const spec = specs.find((s) => bytes.length + 2 <= s.dc);
+        if (!spec) return null;
+
+        const gfMul = (a, b) => (a === 0 || b === 0 ? 0 : BOOTH_QR_GF_EXP[BOOTH_QR_GF_LOG[a] + BOOTH_QR_GF_LOG[b]]);
+        const rsRem = (data, ecCount) => {
+          let poly = new Uint8Array([1]);
+          for (let i = 0; i < ecCount; i++) {
+            const next = new Uint8Array(poly.length + 1);
+            const f = BOOTH_QR_GF_EXP[i];
+            for (let j = 0; j < poly.length; j++) {
+              next[j] ^= poly[j];
+              next[j + 1] ^= gfMul(poly[j], f);
+            }
+            poly = next;
+          }
+          const rem = new Uint8Array(ecCount);
+          for (let i = 0; i < data.length; i++) {
+            const f = data[i] ^ rem[0];
+            rem.copyWithin(0, 1);
+            rem[ecCount - 1] = 0;
+            if (f !== 0) for (let j = 0; j < ecCount; j++) rem[j] ^= gfMul(poly[j + 1], f);
+          }
+          return rem;
+        };
+
+        const bits = [];
+        const push = (val, cnt) => { for (let i = cnt - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+        push(0b0100, 4);
+        push(bytes.length, 8);
+        for (const b of bytes) push(b, 8);
+        const capBits = spec.dc * 8;
+        push(0, Math.min(4, capBits - bits.length));
+        while (bits.length % 8 !== 0) bits.push(0);
+        const pads = [0xec, 0x11];
+        let pIdx = 0;
+        while (bits.length < capBits) { push(pads[pIdx++ % 2], 8); }
+
+        const dataCW = new Uint8Array(spec.dc);
+        for (let i = 0; i < spec.dc; i++) {
+          let byte = 0;
+          for (let b = 0; b < 8; b++) byte = (byte << 1) | bits[i * 8 + b];
+          dataCW[i] = byte;
+        }
+        const blockLen = spec.dc / spec.blocks;
+        const dBlocks = [];
+        const eBlocks = [];
+        for (let b = 0; b < spec.blocks; b++) {
+          const slice = dataCW.subarray(b * blockLen, (b + 1) * blockLen);
+          dBlocks.push(slice);
+          eBlocks.push(rsRem(slice, spec.ec));
+        }
+        const finalBits = [];
+        for (let i = 0; i < blockLen; i++) for (let b = 0; b < spec.blocks; b++) for (let k = 7; k >= 0; k--) finalBits.push((dBlocks[b][i] >>> k) & 1);
+        for (let i = 0; i < spec.ec; i++) for (let b = 0; b < spec.blocks; b++) for (let k = 7; k >= 0; k--) finalBits.push((eBlocks[b][i] >>> k) & 1);
+
+        const n = spec.size;
+        const mat = Array.from({ length: n }, () => Array(n).fill(false));
+        const res = Array.from({ length: n }, () => Array(n).fill(false));
+        const setMod = (r, c, dark) => {
+          if (r >= 0 && r < n && c >= 0 && c < n) { mat[r][c] = dark; res[r][c] = true; }
+        };
+        const finder = (or, oc) => {
+          for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
+            const inB = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+            const dark = inB && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
+            setMod(or + r, oc + c, dark);
+          }
+        };
+        finder(0, 0); finder(0, n - 7); finder(n - 7, 0);
+        for (let i = 8; i < n - 8; i++) { setMod(6, i, i % 2 === 0); setMod(i, 6, i % 2 === 0); }
+        setMod(n - 8, 8, true);
+        for (const r0 of spec.align) for (const c0 of spec.align) {
+          if (res[r0][c0]) continue;
+          for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+            setMod(r0 + dr, c0 + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+          }
+        }
+        for (let i = 0; i < 9; i++) { if (i !== 6) { res[8][i] = true; res[i][8] = true; } }
+        for (let i = 0; i < 8; i++) { res[8][n - 1 - i] = true; res[n - 1 - i][8] = true; }
+
+        let bitIdx = 0;
+        let dirUp = true;
+        for (let col = n - 1; col > 0; col -= 2) {
+          if (col === 6) col--;
+          for (let step = 0; step < n; step++) {
+            const r = dirUp ? n - 1 - step : step;
+            for (let dx = 0; dx < 2; dx++) {
+              const c = col - dx;
+              if (res[r][c]) continue;
+              const bit = bitIdx < finalBits.length ? finalBits[bitIdx++] === 1 : false;
+              mat[r][c] = ((r + c) % 2 === 0) ? !bit : bit; // Mask 0
+            }
+          }
+          dirUp = !dirUp;
+        }
+        const fmt = 0x5412; // ECC M + Mask 0
+        for (let i = 0; i < 15; i++) {
+          const dark = ((fmt >>> i) & 1) === 1;
+          if (i < 6) mat[i][8] = dark;
+          else if (i < 8) mat[i + 1][8] = dark;
+          else mat[n - 15 + i][8] = dark;
+          if (i < 8) mat[8][n - 1 - i] = dark;
+          else if (i < 9) mat[8][15 - i] = dark;
+          else mat[8][14 - i] = dark;
+        }
+        return mat;
+      } catch {
+        return null;
+      }
     }
 
     // 10. Render Authorization Canvas (assets/Courtyards new Authorization_pages-to-jpg-0001.jpg)
@@ -2859,6 +3057,8 @@
 
     function detachEditingBooking() {
       editingBookingId = null;
+      currentBoothPin = '';
+      currentBoothUrl = '';
       updateEditingBookingUi();
       renderBookingPickerOptions();
       const pickerLabel = document.getElementById('bookingPickerLabel');
@@ -2866,6 +3066,7 @@
         pickerLabel.textContent = 'Select a Unit 4-224 reservation…';
         pickerLabel.classList.add('is-placeholder');
       }
+      updatePreviews();
       scheduleDraftSave();
       showToast('Detached — saving will create a new reservation');
     }
@@ -3701,6 +3902,10 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
 
     function clearForm() {
       editingBookingId = null;
+      currentBoothPin = '';
+      currentBoothUrl = '';
+      const chkBooth = document.getElementById('chkIncludeBoothQr');
+      if (chkBooth) chkBooth.checked = false;
       setBookingStatus('confirmed');
       document.getElementById('chatInput').value = '';
       document.getElementById('inputGuest').value = '';
@@ -4275,6 +4480,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       const amountNum = typeof bookingRecord.amount === 'number' ? bookingRecord.amount : parseInt(bookingRecord.amount || '0', 10);
       const dpNum = typeof bookingRecord.dp === 'number' ? bookingRecord.dp : parseInt(bookingRecord.dp || '0', 10) || 0;
       const notesStr = String(bookingRecord.notes || '');
+      currentBoothPin = String(bookingRecord.boothPin || '').trim();
+      currentBoothUrl = String(bookingRecord.boothUrl || '').trim();
 
       document.getElementById('inputGuest').value = guestName;
       if (checkinStr) {
@@ -4848,7 +5055,10 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
         }
         if (responsePayload.booking && responsePayload.booking.id) {
           editingBookingId = responsePayload.booking.id;
+          currentBoothPin = String(responsePayload.booking.boothPin || '').trim();
+          currentBoothUrl = String(responsePayload.booking.boothUrl || '').trim();
           updateEditingBookingUi();
+          updatePreviews();
         }
         showToast(
           isUpdating
@@ -4880,7 +5090,7 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       if (!raw) return false;
 
       const params = new URLSearchParams(raw);
-      const keys = ['bookingId', 'guest', 'contact', 'checkin', 'checkout', 'amount', 'dp', 'vehicle', 'plate', 'companions', 'pax', 'doc', 'platform', 'status', 'notes'];
+      const keys = ['bookingId', 'guest', 'contact', 'checkin', 'checkout', 'amount', 'dp', 'vehicle', 'plate', 'companions', 'pax', 'doc', 'platform', 'status', 'notes', 'boothPin', 'boothUrl'];
       if (!keys.some((paramKey) => params.has(paramKey))) return false;
 
       const bookingIdParam = (params.get('bookingId') || '').trim();
@@ -4897,6 +5107,8 @@ Companions: Maria Dela Cruz (28) Passport, Pedro Dela Cruz (5) N/A`;
       const platformParam = (params.get('platform') || '').trim();
       const statusParam = (params.get('status') || '').trim().toLowerCase();
       const doc = (params.get('doc') || '').trim().toLowerCase();
+      currentBoothPin = (params.get('boothPin') || '').trim();
+      currentBoothUrl = (params.get('boothUrl') || '').trim();
 
       editingBookingId = bookingIdParam || null;
       if (statusParam === 'pending' || statusParam === 'confirmed') {

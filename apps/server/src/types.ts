@@ -20,8 +20,33 @@ export interface Booking {
   notes?: string;
   externalUid?: string;
   externalFeedId?: string;
+  boothPin?: string;
+  boothToken?: string;
+  boothUrl?: string;
+  driveFolderId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type BoothLayout = 'strip' | 'grid' | 'polaroid';
+
+export type BoothWindowState =
+  | 'before_checkin'
+  | 'active_stay'
+  | 'grace_download_only'
+  | 'expired';
+
+export interface BoothPhoto {
+  id: string;
+  bookingId: string;
+  driveFileId: string;
+  authorName: string;
+  layout: BoothLayout;
+  frameId: string;
+  caption: string;
+  mimeType: 'image/jpeg' | 'image/png';
+  byteSize: number;
+  createdAt: string;
 }
 
 export type UnitArtMode = 'watermark' | 'full';
@@ -35,6 +60,7 @@ export interface UnitPreferences {
   weekendRate: number;
   wifiSsid: string;
   wifiPassword: string;
+  lockboxPin: string;
   updatedAt?: string;
 }
 
@@ -47,6 +73,7 @@ export interface UpdateUnitPreferencesInput {
   weekendRate?: number;
   wifiSsid?: string;
   wifiPassword?: string;
+  lockboxPin?: string;
 }
 
 export interface IcalFeed {

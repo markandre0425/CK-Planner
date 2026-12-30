@@ -19367,14 +19367,14 @@ var require_etag = __commonJS({
   "../../node_modules/.pnpm/etag@1.8.1/node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto5 = require("crypto");
+    var crypto8 = require("crypto");
     var Stats = require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto5.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto8.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -21267,7 +21267,7 @@ var require_application = __commonJS({
   "../../node_modules/.pnpm/express@4.22.3/node_modules/express/lib/application.js"(exports2, module2) {
     "use strict";
     var finalhandler = require_finalhandler();
-    var Router2 = require_router();
+    var Router3 = require_router();
     var methods = require_methods();
     var middleware = require_init();
     var query = require_query();
@@ -21332,7 +21332,7 @@ var require_application = __commonJS({
     };
     app2.lazyrouter = function lazyrouter() {
       if (!this._router) {
-        this._router = new Router2({
+        this._router = new Router3({
           caseSensitive: this.enabled("case sensitive routing"),
           strict: this.enabled("strict routing")
         });
@@ -22283,11 +22283,11 @@ var require_request = __commonJS({
 // ../../node_modules/.pnpm/cookie-signature@1.0.7/node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "../../node_modules/.pnpm/cookie-signature@1.0.7/node_modules/cookie-signature/index.js"(exports2) {
-    var crypto5 = require("crypto");
+    var crypto8 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto5.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto8.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -22296,7 +22296,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto5.createHash("sha1").update(str).digest("hex");
+      return crypto8.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -23196,7 +23196,7 @@ var require_express = __commonJS({
     var mixin = require_merge_descriptors();
     var proto = require_application();
     var Route = require_route();
-    var Router2 = require_router();
+    var Router3 = require_router();
     var req = require_request();
     var res = require_response();
     exports2 = module2.exports = createApplication;
@@ -23219,7 +23219,7 @@ var require_express = __commonJS({
     exports2.request = req;
     exports2.response = res;
     exports2.Route = Route;
-    exports2.Router = Router2;
+    exports2.Router = Router3;
     exports2.json = bodyParser.json;
     exports2.query = require_query();
     exports2.raw = bodyParser.raw;
@@ -23741,8 +23741,8 @@ var require_bson = __commonJS({
       return crypto.getRandomValues(nodeJsByteUtils.allocate(byteLength));
     }
     var nodejsRandomBytes = (() => {
-      const { crypto: crypto5 } = globalThis;
-      if (crypto5 != null && typeof crypto5.getRandomValues === "function") {
+      const { crypto: crypto8 } = globalThis;
+      if (crypto8 != null && typeof crypto8.getRandomValues === "function") {
         return nodejsSecureRandomBytes;
       } else {
         return nodejsMathRandomBytes;
@@ -23847,10 +23847,10 @@ var require_bson = __commonJS({
       return webByteUtils.fromNumberArray(Array.from({ length: byteLength }, () => Math.floor(Math.random() * 256)));
     }
     var webRandomBytes = (() => {
-      const { crypto: crypto5 } = globalThis;
-      if (crypto5 != null && typeof crypto5.getRandomValues === "function") {
+      const { crypto: crypto8 } = globalThis;
+      if (crypto8 != null && typeof crypto8.getRandomValues === "function") {
         return (byteLength) => {
-          return crypto5.getRandomValues(webByteUtils.allocate(byteLength));
+          return crypto8.getRandomValues(webByteUtils.allocate(byteLength));
         };
       } else {
         if (isReactNative()) {
@@ -43361,7 +43361,7 @@ var require_URLSearchParams = __commonJS({
         return;
       }
       const ctorRegistry = utils.initCtorRegistry(globalObject);
-      class URLSearchParams {
+      class URLSearchParams2 {
         constructor() {
           const args = [];
           {
@@ -43676,7 +43676,7 @@ var require_URLSearchParams = __commonJS({
           return esValue[implSymbol]["size"];
         }
       }
-      Object.defineProperties(URLSearchParams.prototype, {
+      Object.defineProperties(URLSearchParams2.prototype, {
         append: { enumerable: true },
         delete: { enumerable: true },
         get: { enumerable: true },
@@ -43691,9 +43691,9 @@ var require_URLSearchParams = __commonJS({
         forEach: { enumerable: true },
         size: { enumerable: true },
         [Symbol.toStringTag]: { value: "URLSearchParams", configurable: true },
-        [Symbol.iterator]: { value: URLSearchParams.prototype.entries, configurable: true, writable: true }
+        [Symbol.iterator]: { value: URLSearchParams2.prototype.entries, configurable: true, writable: true }
       });
-      ctorRegistry[interfaceName] = URLSearchParams;
+      ctorRegistry[interfaceName] = URLSearchParams2;
       ctorRegistry["URLSearchParams Iterator"] = Object.create(ctorRegistry["%IteratorPrototype%"], {
         [Symbol.toStringTag]: {
           configurable: true,
@@ -43720,7 +43720,7 @@ var require_URLSearchParams = __commonJS({
       Object.defineProperty(globalObject, interfaceName, {
         configurable: true,
         writable: true,
-        value: URLSearchParams
+        value: URLSearchParams2
       });
     };
     var Impl = require_URLSearchParams_impl();
@@ -43733,7 +43733,7 @@ var require_URL_impl = __commonJS({
     "use strict";
     var usm = require_url_state_machine();
     var urlencoded = require_urlencoded2();
-    var URLSearchParams = require_URLSearchParams();
+    var URLSearchParams2 = require_URLSearchParams();
     exports2.implementation = class URLImpl {
       // Unlike the spec, we duplicate some code between the constructor and canParse, because we want to give useful error
       // messages in the constructor that distinguish between the different causes of failure.
@@ -43751,7 +43751,7 @@ var require_URL_impl = __commonJS({
         }
         const query = parsedURL.query !== null ? parsedURL.query : "";
         this._url = parsedURL;
-        this._query = URLSearchParams.createImpl(globalObject, [query], { doNotStripQMark: true });
+        this._query = URLSearchParams2.createImpl(globalObject, [query], { doNotStripQMark: true });
         this._query._url = this;
       }
       static parse(globalObject, input, base) {
@@ -44321,9 +44321,9 @@ var require_webidl2js_wrapper = __commonJS({
   "../../node_modules/.pnpm/whatwg-url@15.1.0/node_modules/whatwg-url/webidl2js-wrapper.js"(exports2) {
     "use strict";
     var URL2 = require_URL();
-    var URLSearchParams = require_URLSearchParams();
+    var URLSearchParams2 = require_URLSearchParams();
     exports2.URL = URL2;
-    exports2.URLSearchParams = URLSearchParams;
+    exports2.URLSearchParams = URLSearchParams2;
   }
 });
 
@@ -44331,12 +44331,12 @@ var require_webidl2js_wrapper = __commonJS({
 var require_whatwg_url = __commonJS({
   "../../node_modules/.pnpm/whatwg-url@15.1.0/node_modules/whatwg-url/index.js"(exports2) {
     "use strict";
-    var { URL: URL2, URLSearchParams } = require_webidl2js_wrapper();
+    var { URL: URL2, URLSearchParams: URLSearchParams2 } = require_webidl2js_wrapper();
     var urlStateMachine = require_url_state_machine();
     var percentEncoding = require_percent_encoding();
     var sharedGlobalObject = { Array, Object, Promise, String, TypeError };
     URL2.install(sharedGlobalObject, ["Window"]);
-    URLSearchParams.install(sharedGlobalObject, ["Window"]);
+    URLSearchParams2.install(sharedGlobalObject, ["Window"]);
     exports2.URL = sharedGlobalObject.URL;
     exports2.URLSearchParams = sharedGlobalObject.URLSearchParams;
     exports2.parseURL = urlStateMachine.parseURL;
@@ -56099,7 +56099,7 @@ __export(app_exports, {
 module.exports = __toCommonJS(app_exports);
 var import_node_fs = __toESM(require("node:fs"));
 var import_node_path = __toESM(require("node:path"));
-var import_express2 = __toESM(require_express2());
+var import_express3 = __toESM(require_express2());
 var import_cors = __toESM(require_lib3());
 
 // src/auth.ts
@@ -56426,6 +56426,18 @@ async function getRateLimitsCollection() {
   const db = await getDb();
   return db.collection("rate_limits");
 }
+async function getBoothDriveConfigCollection() {
+  const db = await getDb();
+  return db.collection("booth_drive_config");
+}
+async function getBoothPhotosCollection() {
+  const db = await getDb();
+  return db.collection("booth_photos");
+}
+function toBoothPhoto(doc) {
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest };
+}
 async function getAllBookings() {
   const col = await getBookingsCollection();
   const docs = await col.find({}).sort({ when: 1 }).toArray();
@@ -56447,6 +56459,74 @@ async function updateBooking(booking) {
 }
 async function deleteBooking(id) {
   const col = await getBookingsCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+async function setBookingBoothPin(id, boothPin, updatedAt) {
+  const col = await getBookingsCollection();
+  const updated = await col.findOneAndUpdate(
+    { _id: id },
+    { $set: { boothPin, updatedAt } },
+    { returnDocument: "after" }
+  );
+  return updated ? toBooking(updated) : null;
+}
+async function claimBookingDriveFolderId(id, driveFolderId, updatedAt) {
+  const col = await getBookingsCollection();
+  const res = await col.updateOne(
+    {
+      _id: id,
+      $or: [
+        { driveFolderId: { $exists: false } },
+        { driveFolderId: null },
+        { driveFolderId: "" }
+      ]
+    },
+    { $set: { driveFolderId, updatedAt } }
+  );
+  if (res.modifiedCount > 0) {
+    return { folderId: driveFolderId, claimed: true };
+  }
+  const existing = await col.findOne({ _id: id });
+  if (existing?.driveFolderId) {
+    return { folderId: existing.driveFolderId, claimed: false };
+  }
+  return { folderId: driveFolderId, claimed: true };
+}
+async function getBoothDriveRootFolderId() {
+  const col = await getBoothDriveConfigCollection();
+  const doc = await col.findOne({ _id: "default" });
+  return typeof doc?.rootFolderId === "string" && doc.rootFolderId.trim() ? doc.rootFolderId.trim() : null;
+}
+async function saveBoothDriveRootFolderId(rootFolderId) {
+  const col = await getBoothDriveConfigCollection();
+  await col.updateOne(
+    { _id: "default" },
+    { $set: { rootFolderId, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } },
+    { upsert: true }
+  );
+}
+async function getBoothPhotosByBookingId(bookingId) {
+  const col = await getBoothPhotosCollection();
+  const docs = await col.find({ bookingId }).sort({ createdAt: -1 }).toArray();
+  return docs.map(toBoothPhoto);
+}
+async function countBoothPhotosByBookingId(bookingId) {
+  const col = await getBoothPhotosCollection();
+  return col.countDocuments({ bookingId });
+}
+async function getBoothPhotoById(id) {
+  const col = await getBoothPhotosCollection();
+  const doc = await col.findOne({ _id: id });
+  return doc ? toBoothPhoto(doc) : null;
+}
+async function insertBoothPhoto(photo) {
+  const col = await getBoothPhotosCollection();
+  const { id, ...rest } = photo;
+  await col.insertOne({ _id: id, ...rest });
+}
+async function deleteBoothPhotoById(id) {
+  const col = await getBoothPhotosCollection();
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
 }
@@ -56752,6 +56832,7 @@ async function saveTaxiSettings(settings, updatedAt) {
 }
 var DEFAULT_UNIT_WIFI_SSID = "CK Transient Inn 4-224";
 var DEFAULT_UNIT_WIFI_PASSWORD = "224@CKtransientinn";
+var DEFAULT_UNIT_LOCKBOX_PIN = "2424";
 async function getUnitPreferences() {
   const prefsCollection = await getUnitPreferencesCollection();
   const prefDoc = await prefsCollection.findOne({ _id: "default" });
@@ -56765,6 +56846,7 @@ async function getUnitPreferences() {
     weekendRate: validNonNegOrFallback(prefDoc?.weekendRate, 1800),
     wifiSsid: typeof prefDoc?.wifiSsid === "string" && prefDoc.wifiSsid.trim() ? prefDoc.wifiSsid.trim() : DEFAULT_UNIT_WIFI_SSID,
     wifiPassword: typeof prefDoc?.wifiPassword === "string" && prefDoc.wifiPassword.trim() ? prefDoc.wifiPassword.trim() : DEFAULT_UNIT_WIFI_PASSWORD,
+    lockboxPin: typeof prefDoc?.lockboxPin === "string" && prefDoc.lockboxPin.trim() ? prefDoc.lockboxPin.trim() : DEFAULT_UNIT_LOCKBOX_PIN,
     updatedAt: prefDoc?.updatedAt
   };
 }
@@ -56814,6 +56896,43 @@ async function recordLoginFailure(key, nowMs = Date.now()) {
   return { blocked, retryAfterSec, count: nextCount };
 }
 async function clearLoginRateLimit(key) {
+  const col = await getRateLimitsCollection();
+  await col.deleteOne({ _id: key });
+}
+async function checkCustomRateLimit(key, maxAttempts, nowMs = Date.now()) {
+  const col = await getRateLimitsCollection();
+  const doc = await col.findOne({ _id: key });
+  if (!doc || doc.resetAt <= nowMs) {
+    return { blocked: false, retryAfterSec: 0, count: 0 };
+  }
+  const blocked = doc.count >= maxAttempts;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((doc.resetAt - nowMs) / 1e3)) : 0;
+  return { blocked, retryAfterSec, count: doc.count };
+}
+async function recordCustomRateLimitHit(key, maxAttempts, windowMs, nowMs = Date.now()) {
+  const col = await getRateLimitsCollection();
+  const nowIso = new Date(nowMs).toISOString();
+  const existing = await col.findOne({ _id: key });
+  if (!existing || existing.resetAt <= nowMs) {
+    const resetAt = nowMs + windowMs;
+    await col.updateOne(
+      { _id: key },
+      { $set: { count: 1, resetAt, updatedAt: nowIso } },
+      { upsert: true }
+    );
+    return { blocked: false, retryAfterSec: 0, count: 1 };
+  }
+  const nextCount = existing.count + 1;
+  const nextResetAt = nextCount >= maxAttempts ? nowMs + windowMs : existing.resetAt;
+  await col.updateOne(
+    { _id: key },
+    { $set: { count: nextCount, resetAt: nextResetAt, updatedAt: nowIso } }
+  );
+  const blocked = nextCount >= maxAttempts;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((nextResetAt - nowMs) / 1e3)) : 0;
+  return { blocked, retryAfterSec, count: nextCount };
+}
+async function clearCustomRateLimit(key) {
   const col = await getRateLimitsCollection();
   await col.deleteOne({ _id: key });
 }
@@ -57212,9 +57331,767 @@ function requireAdmin(req, res, next) {
   }
 }
 
-// src/routes.ts
+// src/boothRoutes.ts
+var import_node_crypto5 = __toESM(require("node:crypto"));
 var import_express = __toESM(require_express2());
+
+// src/boothUtils.ts
 var import_node_crypto3 = __toESM(require("node:crypto"));
+var DEFAULT_PUBLIC_BASE_URL = "https://cktransientinn.tech";
+var BOOTH_COOKIE_NAME = "ck_booth";
+var MAX_BOOTH_PHOTOS_PER_BOOKING = 50;
+var MAX_BOOTH_IMAGE_BYTES = 35e5;
+var GRACE_WINDOW_MS = 72 * 60 * 60 * 1e3;
+var PIN_COLLISION_BUFFER_MS = 14 * 24 * 60 * 60 * 1e3;
+function getPublicBaseUrl() {
+  const raw = process.env.PUBLIC_BASE_URL?.trim();
+  if (!raw) return DEFAULT_PUBLIC_BASE_URL;
+  return raw.replace(/\/+$/, "");
+}
+function computeBoothWindow(whenIso, untilWhenIso, nowMs = Date.now()) {
+  const checkInAtMs = Date.parse(`${whenIso.trim()}T14:00:00+08:00`);
+  const checkOutAtMs = Date.parse(`${untilWhenIso.trim()}T11:00:00+08:00`);
+  if (!Number.isFinite(checkInAtMs) || !Number.isFinite(checkOutAtMs) || checkOutAtMs <= checkInAtMs) {
+    return {
+      state: "expired",
+      checkInAtMs: Number.isFinite(checkInAtMs) ? checkInAtMs : 0,
+      checkOutAtMs: Number.isFinite(checkOutAtMs) ? checkOutAtMs : 0,
+      graceEndsAtMs: 0,
+      nowMs
+    };
+  }
+  const graceEndsAtMs = checkOutAtMs + GRACE_WINDOW_MS;
+  let state;
+  if (nowMs < checkInAtMs) {
+    state = "before_checkin";
+  } else if (nowMs < checkOutAtMs) {
+    state = "active_stay";
+  } else if (nowMs < graceEndsAtMs) {
+    state = "grace_download_only";
+  } else {
+    state = "expired";
+  }
+  return { state, checkInAtMs, checkOutAtMs, graceEndsAtMs, nowMs };
+}
+function generateNonCollidingBoothPin(params) {
+  const targetStart = Date.parse(`${params.when.trim()}T00:00:00+08:00`);
+  const targetEnd = Date.parse(`${params.untilWhen.trim()}T23:59:59+08:00`);
+  const forbidden = /* @__PURE__ */ new Set(["0000"]);
+  for (const pin of params.avoidPins ?? []) {
+    if (pin && pin.trim()) forbidden.add(pin.trim());
+  }
+  for (const b of params.existingBookings) {
+    if (b.id === params.excludeBookingId) continue;
+    if (b.status === "cancelled" || !b.boothPin) continue;
+    const bStart = Date.parse(`${b.when.trim()}T00:00:00+08:00`);
+    const bEnd = Date.parse(`${b.untilWhen.trim()}T23:59:59+08:00`);
+    const overlaps = !Number.isFinite(targetStart) || !Number.isFinite(targetEnd) || !Number.isFinite(bStart) || !Number.isFinite(bEnd) || bStart - PIN_COLLISION_BUFFER_MS <= targetEnd && bEnd + PIN_COLLISION_BUFFER_MS >= targetStart;
+    if (overlaps) {
+      forbidden.add(b.boothPin.trim());
+    }
+  }
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const candidate = String(import_node_crypto3.default.randomInt(1e3, 1e4));
+    if (!forbidden.has(candidate)) {
+      return candidate;
+    }
+  }
+  for (let code = 1e3; code <= 9999; code++) {
+    const candidate = String(code);
+    if (!forbidden.has(candidate)) return candidate;
+  }
+  return String(import_node_crypto3.default.randomInt(1e3, 1e4));
+}
+function createSignedBoothLinkToken(bookingId, boothPin, secret) {
+  const sig = import_node_crypto3.default.createHmac("sha256", secret).update(`booth-link:${bookingId}:${boothPin}`).digest("base64url").slice(0, 14);
+  return `${bookingId}.${sig}`;
+}
+function parseSignedBoothLinkToken(token) {
+  const trimmed = token.trim();
+  const dotIdx = trimmed.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === trimmed.length - 1) return null;
+  const bookingId = trimmed.slice(0, dotIdx);
+  const sig = trimmed.slice(dotIdx + 1);
+  if (!bookingId || sig.length < 10 || sig.length > 32) return null;
+  return { bookingId, sig };
+}
+function verifySignedBoothLinkToken(token, bookingId, boothPin, secret) {
+  const parsed = parseSignedBoothLinkToken(token);
+  if (!parsed || parsed.bookingId !== bookingId || !boothPin) return false;
+  const expected = createSignedBoothLinkToken(bookingId, boothPin, secret);
+  return safeEqual(token.trim(), expected);
+}
+function buildBookingBoothUrl(bookingId, boothPin, secret, baseUrl = getPublicBaseUrl()) {
+  const boothToken = createSignedBoothLinkToken(bookingId, boothPin, secret);
+  return {
+    boothToken,
+    boothUrl: `${baseUrl.replace(/\/+$/, "")}/booth/s/${boothToken}`
+  };
+}
+function createBoothCookieToken(bookingId, boothPin, expMs, secret) {
+  const payloadObj = { b: bookingId, p: boothPin, exp: expMs };
+  const payload = Buffer.from(JSON.stringify(payloadObj)).toString("base64url");
+  const sig = import_node_crypto3.default.createHmac("sha256", secret).update(`booth-cookie:${payload}`).digest("base64url");
+  return `${payload}.${sig}`;
+}
+function verifyBoothCookieToken(raw, secret, nowMs = Date.now()) {
+  if (!raw) return null;
+  const parts = raw.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [payload, sig] = parts;
+  const expectedSig = import_node_crypto3.default.createHmac("sha256", secret).update(`booth-cookie:${payload}`).digest("base64url");
+  if (!safeEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (parsed && typeof parsed === "object" && typeof parsed.b === "string" && typeof parsed.p === "string" && typeof parsed.exp === "number" && parsed.exp > nowMs) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function buildBoothCookieHeader(value, maxAgeSeconds) {
+  const parts = [
+    `${BOOTH_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    "HttpOnly",
+    "Path=/api/booth",
+    "SameSite=Lax",
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`
+  ];
+  if (process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL)) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+function setBoothSessionCookie(res, token, maxAgeSeconds) {
+  res.setHeader("Set-Cookie", buildBoothCookieHeader(token, maxAgeSeconds));
+}
+function clearBoothSessionCookie(res) {
+  res.setHeader("Set-Cookie", buildBoothCookieHeader("", 0));
+}
+var PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+function parseAndValidateBoothImageDataUrl(raw, maxBytes = MAX_BOOTH_IMAGE_BYTES) {
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    return { ok: false, error: "Image data is required." };
+  }
+  const match = raw.trim().match(/^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match) {
+    return { ok: false, error: "Only JPEG and PNG image uploads are supported." };
+  }
+  const mimeType = match[1];
+  const base64Clean = match[2].replace(/\s+/g, "");
+  if (!base64Clean || base64Clean.length > Math.ceil(maxBytes * 4 / 3) + 16) {
+    return { ok: false, error: "Image exceeds the 3.5 MB size limit." };
+  }
+  const buffer = Buffer.from(base64Clean, "base64");
+  if (buffer.length === 0 || buffer.length > maxBytes) {
+    return { ok: false, error: "Image exceeds the 3.5 MB size limit." };
+  }
+  if (mimeType === "image/jpeg") {
+    if (buffer.length < 3 || buffer[0] !== 255 || buffer[1] !== 216 || buffer[2] !== 255) {
+      return { ok: false, error: "Invalid JPEG file header." };
+    }
+  } else {
+    if (buffer.length < 8 || !buffer.subarray(0, 8).equals(PNG_MAGIC)) {
+      return { ok: false, error: "Invalid PNG file header." };
+    }
+  }
+  return { ok: true, mimeType, buffer };
+}
+
+// src/googleDrive.ts
+var import_node_crypto4 = __toESM(require("node:crypto"));
+var BOOTH_ROOT_FOLDER_NAME = "CK Stay Booth \u2014 Unit 4-224";
+var cachedAccessToken = null;
+var cachedExpiresAtMs = 0;
+var bookingFolderLocks = /* @__PURE__ */ new Map();
+function isGoogleDriveConfigured() {
+  return Boolean(
+    process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() && process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() && process.env.GOOGLE_DRIVE_REFRESH_TOKEN?.trim()
+  );
+}
+async function getDriveAccessToken() {
+  const now = Date.now();
+  if (cachedAccessToken && cachedExpiresAtMs - 6e4 > now) {
+    return cachedAccessToken;
+  }
+  const clientId = process.env.GOOGLE_DRIVE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim();
+  const refreshToken = process.env.GOOGLE_DRIVE_REFRESH_TOKEN?.trim();
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new Error("Google Drive OAuth credentials are not configured.");
+  }
+  const body = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+    grant_type: "refresh_token"
+  });
+  const resp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString()
+  });
+  if (!resp.ok) {
+    throw new Error(`Google Drive OAuth token refresh failed (${resp.status}).`);
+  }
+  const data = await resp.json();
+  if (!data.access_token) {
+    throw new Error("Google Drive OAuth response missing access_token.");
+  }
+  cachedAccessToken = data.access_token;
+  const ttlSec = typeof data.expires_in === "number" && data.expires_in > 0 ? data.expires_in : 3500;
+  cachedExpiresAtMs = now + ttlSec * 1e3;
+  return cachedAccessToken;
+}
+async function verifyDriveFolderExists(folderId, token) {
+  const resp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,name,trashed`,
+    {
+      headers: { Authorization: `Bearer ${token}` }
+    }
+  );
+  if (!resp.ok) return false;
+  const data = await resp.json();
+  return Boolean(data.id) && data.trashed !== true;
+}
+async function createDriveFolder(name, token, parentId) {
+  const metadata = {
+    name,
+    mimeType: "application/vnd.google-apps.folder"
+  };
+  if (parentId) {
+    metadata.parents = [parentId];
+  }
+  const resp = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(metadata)
+  });
+  if (!resp.ok) {
+    throw new Error(`Failed to create Google Drive folder (${resp.status}).`);
+  }
+  const created = await resp.json();
+  if (!created.id) {
+    throw new Error("Google Drive folder creation did not return an ID.");
+  }
+  return { id: created.id, name: created.name || name };
+}
+var defaultDeps = {
+  getRootFolderId: getBoothDriveRootFolderId,
+  saveRootFolderId: saveBoothDriveRootFolderId,
+  getBookingById,
+  claimBookingFolderId: claimBookingDriveFolderId
+};
+async function ensureBoothRootFolder(deps = defaultDeps) {
+  const token = await getDriveAccessToken();
+  const existingId = await deps.getRootFolderId();
+  if (existingId && await verifyDriveFolderExists(existingId, token)) {
+    return { rootFolderId: existingId, folderName: BOOTH_ROOT_FOLDER_NAME };
+  }
+  const created = await createDriveFolder(BOOTH_ROOT_FOLDER_NAME, token);
+  await deps.saveRootFolderId(created.id);
+  return { rootFolderId: created.id, folderName: created.name };
+}
+function sanitizeFolderSegment(raw) {
+  return raw.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "Guest";
+}
+async function ensureBookingDriveFolder(booking, deps = defaultDeps) {
+  const inflight = bookingFolderLocks.get(booking.id);
+  if (inflight) return inflight;
+  const task = (async () => {
+    const token = await getDriveAccessToken();
+    const latest = await deps.getBookingById(booking.id) ?? booking;
+    if (latest.driveFolderId && await verifyDriveFolderExists(latest.driveFolderId, token)) {
+      return latest.driveFolderId;
+    }
+    const { rootFolderId } = await ensureBoothRootFolder(deps);
+    const folderName = `${latest.when} to ${latest.untilWhen} \u2014 ${sanitizeFolderSegment(latest.who)}`;
+    const created = await createDriveFolder(folderName, token, rootFolderId);
+    const claimed = await deps.claimBookingFolderId(
+      latest.id,
+      created.id,
+      (/* @__PURE__ */ new Date()).toISOString()
+    );
+    if (!claimed.claimed && claimed.folderId !== created.id) {
+      await trashDriveFile(created.id).catch(() => {
+      });
+    }
+    return claimed.folderId;
+  })();
+  bookingFolderLocks.set(booking.id, task);
+  try {
+    return await task;
+  } finally {
+    bookingFolderLocks.delete(booking.id);
+  }
+}
+async function uploadBoothPhotoToDrive(params, deps = defaultDeps) {
+  const token = await getDriveAccessToken();
+  const folderId = await ensureBookingDriveFolder(params.booking, deps);
+  const boundary = `ck_booth_${import_node_crypto4.default.randomBytes(12).toString("hex")}`;
+  const metadataJson = JSON.stringify({
+    name: params.fileName,
+    parents: [folderId],
+    ...params.description ? { description: params.description } : {}
+  });
+  const prefix = Buffer.from(
+    `--${boundary}\r
+Content-Type: application/json; charset=UTF-8\r
+\r
+${metadataJson}\r
+--${boundary}\r
+Content-Type: ${params.mimeType}\r
+\r
+`,
+    "utf8"
+  );
+  const suffix = Buffer.from(`\r
+--${boundary}--`, "utf8");
+  const multipartBody = Buffer.concat([prefix, params.buffer, suffix]);
+  const resp = await fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`,
+        "Content-Length": String(multipartBody.length)
+      },
+      body: multipartBody
+    }
+  );
+  if (!resp.ok) {
+    throw new Error(`Google Drive upload failed (${resp.status}).`);
+  }
+  const uploaded = await resp.json();
+  if (!uploaded.id) {
+    throw new Error("Google Drive upload did not return a file ID.");
+  }
+  return { driveFileId: uploaded.id };
+}
+async function downloadBoothPhotoFromDrive(driveFileId) {
+  const token = await getDriveAccessToken();
+  const resp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`,
+    {
+      headers: { Authorization: `Bearer ${token}` }
+    }
+  );
+  if (!resp.ok) {
+    throw new Error(`Google Drive download failed (${resp.status}).`);
+  }
+  const arrayBuf = await resp.arrayBuffer();
+  return {
+    buffer: Buffer.from(arrayBuf),
+    contentType: resp.headers.get("content-type") || "image/jpeg"
+  };
+}
+async function trashDriveFile(driveFileId) {
+  const token = await getDriveAccessToken();
+  await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ trashed: true })
+    }
+  );
+}
+
+// src/boothRoutes.ts
+var boothRouter = (0, import_express.Router)();
+var PIN_MAX_ATTEMPTS = 10;
+var PIN_WINDOW_MS = 15 * 60 * 1e3;
+var UPLOAD_MAX_PER_WINDOW = 20;
+var UPLOAD_WINDOW_MS = 10 * 60 * 1e3;
+var VALID_LAYOUTS = ["strip", "grid", "polaroid"];
+var UPCOMING_PIN_PREVIEW_MS = 7 * 24 * 60 * 60 * 1e3;
+function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  if (Array.isArray(forwarded) && forwarded.length > 0 && forwarded[0]) {
+    return forwarded[0].split(",")[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+boothRouter.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+});
+async function resolveBoothContext(req, res, options = {}) {
+  const { sessionSecret } = getAuthConfig();
+  const adminSession = getAuthenticatedSession(req);
+  const isAdmin = adminSession?.r === "admin";
+  if (options.allowAdminBookingId && isAdmin && typeof req.query.bookingId === "string" && req.query.bookingId.trim()) {
+    const booking2 = await getBookingById(req.query.bookingId.trim());
+    if (!booking2) {
+      return { ctx: null, explicitError: { status: 404, message: "Booking not found." } };
+    }
+    return {
+      ctx: {
+        booking: booking2,
+        isAdminViewer: true,
+        window: computeBoothWindow(booking2.when, booking2.untilWhen)
+      }
+    };
+  }
+  if (options.allowTokenQuery && typeof req.query.token === "string" && req.query.token.trim()) {
+    const rawToken = req.query.token.trim();
+    const parsed = parseSignedBoothLinkToken(rawToken);
+    if (!parsed) {
+      return { ctx: null, explicitError: { status: 401, message: "Invalid Stay Booth link." } };
+    }
+    const booking2 = await getBookingById(parsed.bookingId);
+    if (!booking2 || !booking2.boothPin || !verifySignedBoothLinkToken(rawToken, booking2.id, booking2.boothPin, sessionSecret)) {
+      return { ctx: null, explicitError: { status: 401, message: "This Stay Booth link is invalid or has been rotated." } };
+    }
+    if (booking2.status !== "confirmed" && !isAdmin) {
+      return { ctx: null, explicitError: { status: 403, message: "Stay Booth is only available for confirmed reservations." } };
+    }
+    const window2 = computeBoothWindow(booking2.when, booking2.untilWhen);
+    const cookieExpMs = Math.max(Date.now() + 3600 * 1e3, window2.graceEndsAtMs + 24 * 3600 * 1e3);
+    const cookieToken = createBoothCookieToken(booking2.id, booking2.boothPin, cookieExpMs, sessionSecret);
+    setBoothSessionCookie(res, cookieToken, Math.max(3600, Math.floor((cookieExpMs - Date.now()) / 1e3)));
+    return {
+      ctx: {
+        booking: booking2,
+        isAdminViewer: isAdmin,
+        window: window2
+      }
+    };
+  }
+  const cookieRaw = parseCookie(req.headers.cookie, BOOTH_COOKIE_NAME);
+  if (!cookieRaw) {
+    return { ctx: null };
+  }
+  const cookiePayload = verifyBoothCookieToken(cookieRaw, sessionSecret);
+  if (!cookiePayload) {
+    clearBoothSessionCookie(res);
+    return { ctx: null };
+  }
+  const booking = await getBookingById(cookiePayload.b);
+  if (!booking || !booking.boothPin || booking.boothPin !== cookiePayload.p) {
+    clearBoothSessionCookie(res);
+    return { ctx: null };
+  }
+  if (booking.status !== "confirmed" && !isAdmin) {
+    clearBoothSessionCookie(res);
+    return { ctx: null, explicitError: { status: 403, message: "This reservation is no longer confirmed." } };
+  }
+  return {
+    ctx: {
+      booking,
+      isAdminViewer: isAdmin,
+      window: computeBoothWindow(booking.when, booking.untilWhen)
+    }
+  };
+}
+async function buildSessionResponse(ctx) {
+  const photoCount = await countBoothPhotosByBookingId(ctx.booking.id);
+  return {
+    authenticated: true,
+    isAdminViewer: ctx.isAdminViewer,
+    state: ctx.window.state,
+    bookingId: ctx.booking.id,
+    guestName: ctx.booking.who,
+    when: ctx.booking.when,
+    untilWhen: ctx.booking.untilWhen,
+    checkInAtMs: ctx.window.checkInAtMs,
+    checkOutAtMs: ctx.window.checkOutAtMs,
+    graceEndsAtMs: ctx.window.graceEndsAtMs,
+    nowMs: ctx.window.nowMs,
+    photoCount,
+    maxPhotos: MAX_BOOTH_PHOTOS_PER_BOOKING,
+    driveConfigured: isGoogleDriveConfigured()
+  };
+}
+boothRouter.get("/session", async (req, res, next) => {
+  try {
+    const { ctx, explicitError } = await resolveBoothContext(req, res, {
+      allowTokenQuery: true,
+      allowAdminBookingId: true
+    });
+    if (explicitError) {
+      res.status(explicitError.status).json({ authenticated: false, error: explicitError.message });
+      return;
+    }
+    if (!ctx) {
+      res.json({ authenticated: false, driveConfigured: isGoogleDriveConfigured() });
+      return;
+    }
+    res.json(await buildSessionResponse(ctx));
+  } catch (err) {
+    next(err);
+  }
+});
+boothRouter.post("/unlock-pin", async (req, res, next) => {
+  try {
+    const rawPin = req.body?.pin;
+    const pin = typeof rawPin === "string" ? rawPin.trim() : "";
+    if (!/^\d{4}$/.test(pin)) {
+      res.status(400).json({ error: "Enter a valid 4-digit Booth PIN." });
+      return;
+    }
+    const ip = getClientIp(req);
+    const rateKey = `booth_pin:${ip}`;
+    const rateCheck = await checkCustomRateLimit(rateKey, PIN_MAX_ATTEMPTS);
+    if (rateCheck.blocked) {
+      res.setHeader("Retry-After", String(rateCheck.retryAfterSec));
+      res.status(429).json({
+        error: `Too many PIN attempts. Please wait ${Math.ceil(rateCheck.retryAfterSec / 60)} minute(s) and try again.`
+      });
+      return;
+    }
+    const bookings = await getAllBookings();
+    const nowMs = Date.now();
+    const candidates = bookings.filter((b) => b.status === "confirmed" && b.boothPin === pin).map((b) => ({ booking: b, window: computeBoothWindow(b.when, b.untilWhen, nowMs) }));
+    const activeMatch = candidates.find((c) => c.window.state === "active_stay") ?? candidates.find((c) => c.window.state === "grace_download_only") ?? candidates.find(
+      (c) => c.window.state === "before_checkin" && c.window.checkInAtMs - nowMs <= UPCOMING_PIN_PREVIEW_MS
+    );
+    if (!activeMatch) {
+      const hit = await recordCustomRateLimitHit(rateKey, PIN_MAX_ATTEMPTS, PIN_WINDOW_MS);
+      if (hit.blocked) {
+        res.setHeader("Retry-After", String(hit.retryAfterSec));
+      }
+      res.status(401).json({
+        error: "Booth PIN not found for an active or upcoming stay. Double-check the 4-digit Booth PIN on your confirmation."
+      });
+      return;
+    }
+    await clearCustomRateLimit(rateKey);
+    const { sessionSecret } = getAuthConfig();
+    const adminSession = getAuthenticatedSession(req);
+    const isAdminViewer = adminSession?.r === "admin";
+    const cookieExpMs = Math.max(nowMs + 3600 * 1e3, activeMatch.window.graceEndsAtMs + 24 * 3600 * 1e3);
+    const cookieToken = createBoothCookieToken(
+      activeMatch.booking.id,
+      activeMatch.booking.boothPin,
+      cookieExpMs,
+      sessionSecret
+    );
+    setBoothSessionCookie(res, cookieToken, Math.max(3600, Math.floor((cookieExpMs - nowMs) / 1e3)));
+    res.json(
+      await buildSessionResponse({
+        booking: activeMatch.booking,
+        isAdminViewer,
+        window: activeMatch.window
+      })
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+boothRouter.post("/logout", (_req, res) => {
+  clearBoothSessionCookie(res);
+  res.json({ success: true });
+});
+boothRouter.get("/photos", async (req, res, next) => {
+  try {
+    const { ctx, explicitError } = await resolveBoothContext(req, res, {
+      allowAdminBookingId: true
+    });
+    if (explicitError) {
+      res.status(explicitError.status).json({ error: explicitError.message });
+      return;
+    }
+    if (!ctx) {
+      res.status(401).json({ error: "Stay Booth session required." });
+      return;
+    }
+    const canView = ctx.isAdminViewer || ctx.window.state === "active_stay" || ctx.window.state === "grace_download_only";
+    if (!canView) {
+      res.status(403).json({
+        error: ctx.window.state === "before_checkin" ? "Your Stay Album opens at check-in (2:00 PM)." : "This Stay Album window has expired."
+      });
+      return;
+    }
+    const photos = await getBoothPhotosByBookingId(ctx.booking.id);
+    res.json({
+      photos: photos.map((p) => ({
+        id: p.id,
+        bookingId: p.bookingId,
+        authorName: p.authorName,
+        layout: p.layout,
+        frameId: p.frameId,
+        caption: p.caption,
+        mimeType: p.mimeType,
+        byteSize: p.byteSize,
+        createdAt: p.createdAt,
+        url: `/api/booth/photos/${encodeURIComponent(p.id)}`
+      }))
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+boothRouter.get("/photos/:photoId", async (req, res, next) => {
+  try {
+    const photoId = String(req.params.photoId || "").trim();
+    if (!photoId) {
+      res.status(400).json({ error: "Photo ID is required." });
+      return;
+    }
+    const photo = await getBoothPhotoById(photoId);
+    if (!photo) {
+      res.status(404).json({ error: "Photo not found." });
+      return;
+    }
+    const adminSession = getAuthenticatedSession(req);
+    const isAdmin = adminSession?.r === "admin";
+    if (!isAdmin) {
+      const { ctx, explicitError } = await resolveBoothContext(req, res);
+      if (explicitError) {
+        res.status(explicitError.status).json({ error: explicitError.message });
+        return;
+      }
+      if (!ctx || ctx.booking.id !== photo.bookingId) {
+        res.status(403).json({ error: "Access denied for this photo." });
+        return;
+      }
+      if (ctx.window.state !== "active_stay" && ctx.window.state !== "grace_download_only") {
+        res.status(403).json({ error: "This Stay Album is not currently open." });
+        return;
+      }
+    }
+    const { buffer, contentType } = await downloadBoothPhotoFromDrive(photo.driveFileId);
+    res.setHeader("Content-Type", photo.mimeType || contentType);
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+});
+boothRouter.post("/photos", async (req, res, next) => {
+  try {
+    const { ctx, explicitError } = await resolveBoothContext(req, res, {
+      allowAdminBookingId: true
+    });
+    if (explicitError) {
+      res.status(explicitError.status).json({ error: explicitError.message });
+      return;
+    }
+    if (!ctx) {
+      res.status(401).json({ error: "Stay Booth session required." });
+      return;
+    }
+    if (ctx.window.state !== "active_stay") {
+      res.status(403).json({
+        error: ctx.window.state === "grace_download_only" ? "Camera closed after check-out; your album is download-only." : ctx.window.state === "before_checkin" ? "Booth uploads unlock at check-in (2:00 PM)." : "This Stay Booth window has expired."
+      });
+      return;
+    }
+    if (!isGoogleDriveConfigured()) {
+      res.status(503).json({
+        error: "Shared Group Album storage is not connected yet. You can still save strips directly to your phone."
+      });
+      return;
+    }
+    const ip = getClientIp(req);
+    const uploadRateKey = `booth_upload:${ip}`;
+    const rateCheck = await checkCustomRateLimit(uploadRateKey, UPLOAD_MAX_PER_WINDOW);
+    if (rateCheck.blocked) {
+      res.setHeader("Retry-After", String(rateCheck.retryAfterSec));
+      res.status(429).json({ error: "Upload limit reached. Please wait a few minutes." });
+      return;
+    }
+    const currentCount = await countBoothPhotosByBookingId(ctx.booking.id);
+    if (currentCount >= MAX_BOOTH_PHOTOS_PER_BOOKING) {
+      res.status(400).json({
+        error: `This stay album reached the ${MAX_BOOTH_PHOTOS_PER_BOOKING}-photo limit. You can still save new strips directly to your phone.`
+      });
+      return;
+    }
+    const body = req.body;
+    const parsedImg = parseAndValidateBoothImageDataUrl(body.imageDataUrl);
+    if (!parsedImg.ok) {
+      res.status(400).json({ error: parsedImg.error });
+      return;
+    }
+    const layout = VALID_LAYOUTS.includes(body.layout) ? body.layout : "strip";
+    const frameId = typeof body.frameId === "string" && body.frameId.trim().length > 0 && body.frameId.trim().length <= 32 ? body.frameId.trim() : "pine-brass";
+    const authorName = typeof body.authorName === "string" && body.authorName.trim().length > 0 ? body.authorName.trim().slice(0, 24) : "Guest";
+    const caption = typeof body.caption === "string" ? body.caption.trim().slice(0, 40) : "";
+    await recordCustomRateLimitHit(uploadRateKey, UPLOAD_MAX_PER_WINDOW, UPLOAD_WINDOW_MS);
+    const ext = parsedImg.mimeType === "image/png" ? "png" : "jpg";
+    const safeAuthor = authorName.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 18) || "guest";
+    const fileName = `CK-4224-${layout}-${safeAuthor}-${Date.now()}.${ext}`;
+    const { driveFileId } = await uploadBoothPhotoToDrive({
+      booking: ctx.booking,
+      fileName,
+      mimeType: parsedImg.mimeType,
+      buffer: parsedImg.buffer,
+      description: `${authorName}${caption ? ` \u2014 ${caption}` : ""} (${layout}/${frameId})`
+    });
+    const photo = {
+      id: `bp-${Date.now()}-${import_node_crypto5.default.randomBytes(4).toString("hex")}`,
+      bookingId: ctx.booking.id,
+      driveFileId,
+      authorName,
+      layout,
+      frameId,
+      caption,
+      mimeType: parsedImg.mimeType,
+      byteSize: parsedImg.buffer.length,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await insertBoothPhoto(photo);
+    res.status(201).json({
+      photo: {
+        id: photo.id,
+        bookingId: photo.bookingId,
+        authorName: photo.authorName,
+        layout: photo.layout,
+        frameId: photo.frameId,
+        caption: photo.caption,
+        mimeType: photo.mimeType,
+        byteSize: photo.byteSize,
+        createdAt: photo.createdAt,
+        url: `/api/booth/photos/${encodeURIComponent(photo.id)}`
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+boothRouter.delete(
+  "/photos/:photoId",
+  requireAdmin,
+  async (req, res, next) => {
+    try {
+      const photoId = String(req.params.photoId || "").trim();
+      const photo = await getBoothPhotoById(photoId);
+      if (!photo) {
+        res.status(404).json({ error: "Photo not found." });
+        return;
+      }
+      await deleteBoothPhotoById(photoId);
+      if (isGoogleDriveConfigured() && photo.driveFileId) {
+        await trashDriveFile(photo.driveFileId).catch(() => {
+        });
+      }
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+var boothRoutes_default = boothRouter;
+
+// src/routes.ts
+var import_express2 = __toESM(require_express2());
+var import_node_crypto6 = __toESM(require("node:crypto"));
 
 // src/icalUtils.ts
 function escapeIcsText(value) {
@@ -58187,7 +59064,7 @@ async function synthesizeOpsSpeechWithGemini(input, externalSignal) {
 }
 
 // src/routes.ts
-var router = (0, import_express.Router)();
+var router = (0, import_express2.Router)();
 var VALID_PLATFORMS2 = [
   "Facebook",
   "Airbnb",
@@ -58218,7 +59095,7 @@ router.get("/auth/me", async (req, res, next) => {
     next(err);
   }
 });
-function getClientIp(req) {
+function getClientIp2(req) {
   const forwarded = req.headers["x-forwarded-for"];
   if (typeof forwarded === "string" && forwarded.trim()) {
     return forwarded.split(",")[0].trim();
@@ -58236,7 +59113,7 @@ router.post("/auth/login", async (req, res, next) => {
       return;
     }
     const normalizedUsername = username.trim();
-    const loginThrottleKey = `login:${getClientIp(req)}:${normalizedUsername.toLowerCase()}`;
+    const loginThrottleKey = `login:${getClientIp2(req)}:${normalizedUsername.toLowerCase()}`;
     const limitCheck = await checkLoginRateLimit(loginThrottleKey);
     if (limitCheck.blocked) {
       res.setHeader("Retry-After", String(limitCheck.retryAfterSec));
@@ -58392,7 +59269,7 @@ router.post(
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const wednesdayNote = {
-        id: `wnote-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+        id: `wnote-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
         driverId: effectiveDriverId,
         driverName: authorDriverName,
         text: noteText,
@@ -58583,7 +59460,7 @@ router.post(
       }
       const roundedAmount = roundCurrency2(rawAmount);
       const expense = {
-        id: `exp-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+        id: `exp-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
         date: body.date,
         category: body.category,
         amount: roundedAmount,
@@ -58639,7 +59516,7 @@ router.get("/ical/unit-4224.ics", async (req, res, next) => {
     const config = await getOrCreateUnitIcalConfig();
     const expectedBuf = Buffer.from(config.exportToken, "utf8");
     const providedBuf = Buffer.from(providedToken, "utf8");
-    const tokenValid = providedToken.length > 0 && expectedBuf.length === providedBuf.length && import_node_crypto3.default.timingSafeEqual(expectedBuf, providedBuf);
+    const tokenValid = providedToken.length > 0 && expectedBuf.length === providedBuf.length && import_node_crypto6.default.timingSafeEqual(expectedBuf, providedBuf);
     if (!tokenValid) {
       res.status(401).type("text/plain").send("Unauthorized: invalid or missing iCal token.");
       return;
@@ -58680,10 +59557,39 @@ router.get("/check-availability", async (req, res, next) => {
     next(err);
   }
 });
+async function enrichBookingsWithBoothAccess(bookings, collisionPool) {
+  const { sessionSecret } = getAuthConfig();
+  const prefs = await getUnitPreferences();
+  const working = bookings.map((b) => ({ ...b }));
+  const pool = collisionPool ? [...collisionPool] : working;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  for (let i = 0; i < working.length; i++) {
+    const b = working[i];
+    if (b.status === "cancelled") continue;
+    let pin = b.boothPin?.trim();
+    if (!pin || !/^\d{4}$/.test(pin)) {
+      pin = generateNonCollidingBoothPin({
+        when: b.when,
+        untilWhen: b.untilWhen,
+        existingBookings: pool,
+        excludeBookingId: b.id,
+        avoidPins: [prefs.lockboxPin]
+      });
+      b.boothPin = pin;
+      await setBookingBoothPin(b.id, pin, nowIso).catch(() => {
+      });
+    }
+    const { boothToken, boothUrl } = buildBookingBoothUrl(b.id, pin, sessionSecret);
+    b.boothToken = boothToken;
+    b.boothUrl = boothUrl;
+  }
+  return working;
+}
 router.get("/bookings", async (_req, res, next) => {
   try {
     const bookings = await getAllBookings();
-    res.json({ bookings });
+    const enriched = await enrichBookingsWithBoothAccess(bookings);
+    res.json({ bookings: enriched });
   } catch (err) {
     next(err);
   }
@@ -58719,9 +59625,16 @@ router.post("/bookings", async (req, res, next) => {
       });
       return;
     }
+    const prefs = await getUnitPreferences();
     const now = (/* @__PURE__ */ new Date()).toISOString();
+    const boothPin = (body.status || "confirmed") !== "cancelled" ? generateNonCollidingBoothPin({
+      when: body.when.trim(),
+      untilWhen: body.untilWhen.trim(),
+      existingBookings: bookings,
+      avoidPins: [prefs.lockboxPin]
+    }) : void 0;
     const newBooking = {
-      id: `bk-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      id: `bk-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
       who: body.who.trim(),
       where: body.where,
       when: body.when.trim(),
@@ -58730,13 +59643,16 @@ router.post("/bookings", async (req, res, next) => {
       amount: parsedAmount ?? 0,
       dp: parsedDp ?? 0,
       notes: body.notes?.trim() || "",
+      ...boothPin ? { boothPin } : {},
       createdAt: now,
       updatedAt: now
     };
     await insertBooking(newBooking);
+    const { sessionSecret } = getAuthConfig();
+    const enrichedBooking = boothPin ? { ...newBooking, ...buildBookingBoothUrl(newBooking.id, boothPin, sessionSecret) } : newBooking;
     res.status(201).json({
       success: true,
-      booking: newBooking
+      booking: enrichedBooking
     });
   } catch (err) {
     next(err);
@@ -58794,9 +59710,14 @@ router.patch("/bookings/:id", async (req, res, next) => {
       res.status(404).json({ error: `Booking with ID "${id}" not found.` });
       return;
     }
+    const allBookingsForPool = !updatedBooking.boothPin && updatedBooking.status !== "cancelled" ? await getAllBookings() : void 0;
+    const [enrichedBooking] = await enrichBookingsWithBoothAccess(
+      [updatedBooking],
+      allBookingsForPool
+    );
     res.json({
       success: true,
-      booking: updatedBooking
+      booking: enrichedBooking
     });
   } catch (err) {
     next(err);
@@ -58811,6 +59732,37 @@ router.delete("/bookings/:id", async (req, res, next) => {
       return;
     }
     res.json({ success: true, message: `Booking ${id} deleted.` });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post("/bookings/:id/rotate-booth-pin", async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const current = await getBookingById(id);
+    if (!current) {
+      res.status(404).json({ error: `Booking with ID "${id}" not found.` });
+      return;
+    }
+    const [bookings, prefs] = await Promise.all([getAllBookings(), getUnitPreferences()]);
+    const nextPin = generateNonCollidingBoothPin({
+      when: current.when,
+      untilWhen: current.untilWhen,
+      existingBookings: bookings,
+      excludeBookingId: current.id,
+      avoidPins: [prefs.lockboxPin, ...current.boothPin ? [current.boothPin] : []]
+    });
+    const updated = await setBookingBoothPin(current.id, nextPin, (/* @__PURE__ */ new Date()).toISOString());
+    if (!updated) {
+      res.status(404).json({ error: `Booking with ID "${id}" not found.` });
+      return;
+    }
+    const { sessionSecret } = getAuthConfig();
+    const enriched = {
+      ...updated,
+      ...buildBookingBoothUrl(updated.id, nextPin, sessionSecret)
+    };
+    res.json({ success: true, booking: enriched });
   } catch (err) {
     next(err);
   }
@@ -58894,13 +59846,60 @@ router.patch("/unit/preferences", async (req, res, next) => {
       }
       wifiPassword = body.wifiPassword.trim();
     }
+    let lockboxPin = current.lockboxPin;
+    if (body.lockboxPin !== void 0) {
+      if (typeof body.lockboxPin !== "string" || !/^[A-Za-z0-9#* -]{3,12}$/.test(body.lockboxPin.trim())) {
+        res.status(400).json({ error: "Lockbox PIN must be 3 to 12 digits or characters." });
+        return;
+      }
+      lockboxPin = body.lockboxPin.trim();
+    }
     const preferences = await saveUnitPreferences(
-      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate, wifiSsid, wifiPassword },
+      {
+        theme,
+        font,
+        artMode,
+        exportPromoText,
+        weekdayRate,
+        weekendRate,
+        wifiSsid,
+        wifiPassword,
+        lockboxPin
+      },
       (/* @__PURE__ */ new Date()).toISOString()
     );
     res.json({ success: true, preferences });
   } catch (err) {
     next(err);
+  }
+});
+router.get("/unit/booth-drive-status", async (_req, res, next) => {
+  try {
+    const configured = isGoogleDriveConfigured();
+    const rootFolderId = configured ? await getBoothDriveRootFolderId() : null;
+    res.json({ configured, rootFolderId });
+  } catch (err) {
+    next(err);
+  }
+});
+router.post("/unit/booth-drive-test", async (_req, res) => {
+  if (!isGoogleDriveConfigured()) {
+    res.status(400).json({
+      configured: false,
+      connected: false,
+      error: "Add GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, and GOOGLE_DRIVE_REFRESH_TOKEN first."
+    });
+    return;
+  }
+  try {
+    const { rootFolderId, folderName } = await ensureBoothRootFolder();
+    res.json({ configured: true, connected: true, rootFolderId, folderName });
+  } catch (err) {
+    res.status(502).json({
+      configured: true,
+      connected: false,
+      error: err instanceof Error ? err.message : "Could not connect to Google Drive."
+    });
   }
 });
 router.get("/ical/config", async (_req, res, next) => {
@@ -58939,7 +59938,7 @@ router.post("/ical/feeds", async (req, res, next) => {
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const feed = {
-      id: `ical-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      id: `ical-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
       platform,
       label,
       url: rawUrl,
@@ -59032,7 +60031,7 @@ router.post("/ical/sync", async (_req, res, next) => {
           const guestLabel = ev.summary && !/^(reserved|not available|blocked|unavailable)$/i.test(ev.summary) ? ev.summary.slice(0, 80) : `${feed.platform} Guest (iCal)`;
           const nowIso = (/* @__PURE__ */ new Date()).toISOString();
           const newBooking = {
-            id: `bk-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+            id: `bk-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
             who: guestLabel,
             where: feed.platform,
             when: ev.checkIn,
@@ -59225,7 +60224,7 @@ router.post("/taxi/drivers", async (req, res, next) => {
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const driver = {
-      id: `drv-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      id: `drv-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
       name: trimmedName,
       initialCashbond: roundCurrency2(rawInitial),
       cashbondCap: parsedCap,
@@ -59318,7 +60317,7 @@ router.post(
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const deduction = {
-        id: `ded-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+        id: `ded-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
         date: body.date,
         amount: roundCurrency2(amount),
         reason,
@@ -59494,7 +60493,7 @@ router.post("/taxi/expenses", async (req, res, next) => {
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const expense = {
-      id: `exp-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      id: `exp-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
       date: body.date,
       category: body.category,
       amount: roundCurrency2(amount),
@@ -59639,7 +60638,7 @@ router.post("/taxi/petty-cash", async (req, res, next) => {
       return;
     }
     const entry = {
-      id: `pc-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      id: `pc-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
       date: body.date,
       type: body.type,
       amount: roundCurrency2(amount),
@@ -59727,7 +60726,7 @@ router.post("/taxi/staff", async (req, res, next) => {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const passwordHash = await hashStaffPassword(password);
     const account = {
-      id: `staff-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`,
+      id: `staff-${Date.now()}-${import_node_crypto6.default.randomBytes(3).toString("hex")}`,
       username,
       usernameLower: username.toLowerCase(),
       passwordHash,
@@ -60189,13 +61188,16 @@ if (!process.env.VERCEL) {
   } catch {
   }
 }
-var app = (0, import_express2.default)();
-var corsOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean) : !process.env.VERCEL && process.env.NODE_ENV !== "production" ? ["http://localhost:5173"] : [];
+var app = (0, import_express3.default)();
+var corsOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean) : [];
 if (corsOrigins.length > 0) {
   app.use((0, import_cors.default)({ origin: corsOrigins, credentials: true }));
+} else if (!process.env.VERCEL && process.env.NODE_ENV !== "production") {
+  app.use((0, import_cors.default)({ origin: /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/, credentials: true }));
 }
-app.use("/api/ai", import_express2.default.json({ limit: "10mb" }));
-app.use(import_express2.default.json({ limit: "2mb" }));
+app.use("/api/ai", import_express3.default.json({ limit: "10mb" }));
+app.use("/api/booth", import_express3.default.json({ limit: "5mb" }), boothRoutes_default);
+app.use(import_express3.default.json({ limit: "2mb" }));
 app.get(["/health", "/api/health"], (_req, res) => {
   res.json({ status: "ok", service: "CK-Planner API" });
 });
@@ -60231,7 +61233,7 @@ app.use("/generator", (req, res, next) => {
   next();
 });
 if (GENERATOR_DIR) {
-  app.use("/generator", import_express2.default.static(GENERATOR_DIR, { index: "index.html" }));
+  app.use("/generator", import_express3.default.static(GENERATOR_DIR, { index: "index.html" }));
 }
 app.use((err, _req, res, _next) => {
   console.error("[CK-Planner API Error]", err);

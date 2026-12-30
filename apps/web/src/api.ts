@@ -2,6 +2,9 @@ import {
   BookingPlatform,
   BookingRecord,
   BookingStatus,
+  BoothLayout,
+  BoothPhotoRecord,
+  BoothSessionResponse,
   CreateBookingPayload,
   UpdateBookingPayload,
   AvailabilityCheckResponse,
@@ -968,4 +971,146 @@ export async function synthesizeAiSpeech(
     },
     'Failed to synthesize speech with Gemini TTS'
   );
+}
+
+// ── Stay Photo Booth & Google Drive APIs ──
+
+export async function rotateBookingBoothPin(bookingId: string): Promise<BookingRecord> {
+  const response = await fetch(
+    `${API_BASE_URL}/bookings/${encodeURIComponent(bookingId)}/rotate-booth-pin`,
+    {
+      method: 'POST',
+      credentials: 'include',
+    }
+  );
+  if (response.status === 401) throw new UnauthorizedError();
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(
+      typeof body.error === 'string' ? body.error : 'Failed to rotate Booth PIN.'
+    );
+  }
+  return body.booking as BookingRecord;
+}
+
+export interface BoothDriveStatusResponse {
+  configured: boolean;
+  connected?: boolean;
+  rootFolderId?: string | null;
+  folderName?: string;
+  error?: string;
+}
+
+export async function fetchBoothDriveStatus(): Promise<BoothDriveStatusResponse> {
+  const response = await fetch(`${API_BASE_URL}/unit/booth-drive-status`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(typeof body.error === 'string' ? body.error : 'Failed to check Drive status.');
+  }
+  return body as unknown as BoothDriveStatusResponse;
+}
+
+export async function testBoothDriveConnection(): Promise<BoothDriveStatusResponse> {
+  const response = await fetch(`${API_BASE_URL}/unit/booth-drive-test`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(typeof body.error === 'string' ? body.error : 'Google Drive connection failed.');
+  }
+  return body as unknown as BoothDriveStatusResponse;
+}
+
+export async function fetchBoothSession(params?: {
+  token?: string;
+  bookingId?: string;
+}): Promise<BoothSessionResponse> {
+  const query = new URLSearchParams();
+  if (params?.token) query.set('token', params.token);
+  if (params?.bookingId) query.set('bookingId', params.bookingId);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  const response = await fetch(`${API_BASE_URL}/booth/session${qs}`, {
+    credentials: 'include',
+  });
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    return {
+      authenticated: false,
+      error: typeof body.error === 'string' ? body.error : 'Unable to open Stay Booth.',
+    };
+  }
+  return body as unknown as BoothSessionResponse;
+}
+
+export async function unlockBoothWithPin(pin: string): Promise<BoothSessionResponse> {
+  const response = await fetch(`${API_BASE_URL}/booth/unlock-pin`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin }),
+  });
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(typeof body.error === 'string' ? body.error : 'Invalid Booth PIN.');
+  }
+  return body as unknown as BoothSessionResponse;
+}
+
+export async function logoutBoothSession(): Promise<void> {
+  await fetch(`${API_BASE_URL}/booth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+}
+
+export async function fetchBoothPhotos(bookingId?: string): Promise<BoothPhotoRecord[]> {
+  const qs = bookingId ? `?bookingId=${encodeURIComponent(bookingId)}` : '';
+  const response = await fetch(`${API_BASE_URL}/booth/photos${qs}`, {
+    credentials: 'include',
+  });
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(typeof body.error === 'string' ? body.error : 'Failed to load Stay Album.');
+  }
+  return (body.photos as BoothPhotoRecord[]) || [];
+}
+
+export async function uploadBoothPhoto(
+  payload: {
+    imageDataUrl: string;
+    authorName: string;
+    layout: BoothLayout;
+    frameId: string;
+    caption: string;
+  },
+  bookingId?: string
+): Promise<BoothPhotoRecord> {
+  const qs = bookingId ? `?bookingId=${encodeURIComponent(bookingId)}` : '';
+  const response = await fetch(`${API_BASE_URL}/booth/photos${qs}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(typeof body.error === 'string' ? body.error : 'Failed to upload photo.');
+  }
+  return body.photo as BoothPhotoRecord;
+}
+
+export async function deleteBoothPhoto(photoId: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/booth/photos/${encodeURIComponent(photoId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  const body = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(typeof body.error === 'string' ? body.error : 'Failed to delete photo.');
+  }
 }

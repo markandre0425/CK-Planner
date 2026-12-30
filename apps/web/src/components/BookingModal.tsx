@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { addDays, format, parseISO } from 'date-fns';
-import { X, AlertTriangle, CheckCircle, Copy, Check } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle, Copy, Check, Camera, RefreshCw, ExternalLink } from 'lucide-react';
 import {
   BookingPlatform,
   BookingRecord,
@@ -10,13 +10,14 @@ import {
 import {
   checkDatesAvailability,
   createNewBooking,
+  rotateBookingBoothPin,
   updateBooking,
   UnauthorizedError,
 } from '../api.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
 import { calculateSuggestedStayRate } from '../utils/stayRates.js';
-import { formatGuestCheckInSummary } from '../utils/bookingSummary.js';
 import { PlatformIcon } from './PlatformIcon.js';
+import { CheckInCopyPromptModal } from './CheckInCopyPromptModal.js';
 
 interface BookingModalProps {
   isOpen: boolean;
@@ -27,8 +28,10 @@ interface BookingModalProps {
   weekdayRate?: number;
   weekendRate?: number;
   wifiPassword?: string;
+  lockboxPin?: string;
   onCloseModal: () => void;
   onBookingCreated: () => void;
+  onNotify?: (message: string) => void;
   onUnauthorized?: () => void;
 }
 
@@ -50,12 +53,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   weekdayRate = 1500,
   weekendRate = 1800,
   wifiPassword,
+  lockboxPin,
   onCloseModal,
   onBookingCreated,
+  onNotify,
   onUnauthorized,
 }) => {
   const isEditing = Boolean(editingBooking);
   const [guestName, setGuestName] = useState(editingBooking?.who ?? prefillDraft?.who ?? '');
+  const [activeBoothPin, setActiveBoothPin] = useState<string | undefined>(editingBooking?.boothPin);
+  const [activeBoothUrl, setActiveBoothUrl] = useState<string | undefined>(editingBooking?.boothUrl);
+  const [isRotatingPin, setIsRotatingPin] = useState(false);
+  const [isCopyPromptOpen, setIsCopyPromptOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveBoothPin(editingBooking?.boothPin);
+    setActiveBoothUrl(editingBooking?.boothUrl);
+  }, [editingBooking]);
   const [platform, setPlatform] = useState<BookingPlatform>(
     editingBooking?.where ?? prefillDraft?.where ?? 'Facebook'
   );
@@ -158,13 +172,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !isCopyPromptOpen) {
         onCloseModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onCloseModal]);
+  }, [isOpen, isCopyPromptOpen, onCloseModal]);
 
   useEffect(() => {
     if (!checkInDate || !checkOutDate) {
@@ -595,25 +609,72 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             />
           </div>
 
+          {/* Stay Photo Booth Access (existing non-cancelled bookings) */}
+          {editingBooking && editingBooking.status !== 'cancelled' && (
+            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+                  <Camera className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                  <span>Stay Photo Booth</span>
+                  {activeBoothPin && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 font-mono text-emerald-300">
+                      PIN: {activeBoothPin}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={`/booth?bookingId=${encodeURIComponent(editingBooking.id)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-200 inline-flex items-center gap-1 transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    <span>Open Album</span>
+                  </a>
+                  <button
+                    type="button"
+                    disabled={isRotatingPin}
+                    onClick={async () => {
+                      try {
+                        setIsRotatingPin(true);
+                        const rotated = await rotateBookingBoothPin(editingBooking.id);
+                        setActiveBoothPin(rotated.boothPin);
+                        setActiveBoothUrl(rotated.boothUrl);
+                        onBookingCreated();
+                        onNotify?.(`Rotated Booth PIN to ${rotated.boothPin}`);
+                      } catch (err) {
+                        if (err instanceof UnauthorizedError) {
+                          onUnauthorized?.();
+                          return;
+                        }
+                        onNotify?.(
+                          err instanceof Error ? err.message : 'Failed to rotate Booth PIN.'
+                        );
+                      } finally {
+                        setIsRotatingPin(false);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-300 hover:text-zinc-100 disabled:opacity-50 inline-flex items-center gap-1 transition-colors"
+                    title="Generate a new 4-digit Booth PIN and revoke previous booth links"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${isRotatingPin ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Rotate PIN</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-zinc-800">
             {guestName.trim() && checkInDate && checkOutDate ? (
               <button
                 type="button"
-                onClick={() => {
-                  const text = formatGuestCheckInSummary({
-                    who: guestName,
-                    when: checkInDate,
-                    untilWhen: checkOutDate,
-                    amount: amountInput.trim() === '' ? 0 : Number(amountInput) || 0,
-                    dp: dpInput.trim() === '' ? 0 : Number(dpInput) || 0,
-                    notes,
-                    wifiPassword,
-                  });
-                  void navigator.clipboard?.writeText(text);
-                  setCopiedSummary(true);
-                  window.setTimeout(() => setCopiedSummary(false), 2000);
-                }}
+                onClick={() => setIsCopyPromptOpen(true)}
                 className="px-3 py-2 text-xs font-medium text-zinc-300 hover:text-zinc-50 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors inline-flex items-center gap-1.5"
                 title="Copy guest check-in confirmation message"
               >
@@ -632,6 +693,28 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             ) : (
               <span />
             )}
+            <CheckInCopyPromptModal
+              isOpen={isCopyPromptOpen}
+              booking={{
+                who: guestName,
+                when: checkInDate,
+                untilWhen: checkOutDate,
+                amount: amountInput.trim() === '' ? 0 : Number(amountInput) || 0,
+                dp: dpInput.trim() === '' ? 0 : Number(dpInput) || 0,
+                notes,
+                wifiPassword,
+                lockboxPin,
+                boothPin: activeBoothPin,
+                boothUrl: activeBoothUrl,
+              }}
+              lockboxPin={lockboxPin}
+              onClose={() => setIsCopyPromptOpen(false)}
+              onCopied={(msg) => {
+                setCopiedSummary(true);
+                window.setTimeout(() => setCopiedSummary(false), 2000);
+                onNotify?.(msg);
+              }}
+            />
             <div className="flex items-center gap-2.5">
               <button
                 type="button"

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { MongoClient, Collection, Db } from 'mongodb';
 import {
   Booking,
+  BoothPhoto,
   IcalFeed,
   TaxiDayEntry,
   TaxiDeduction,
@@ -52,8 +53,15 @@ type UnitPreferencesDoc = {
   weekendRate?: number;
   wifiSsid?: string;
   wifiPassword?: string;
+  lockboxPin?: string;
   updatedAt: string;
 };
+type BoothDriveConfigDoc = {
+  _id: string;
+  rootFolderId: string;
+  updatedAt: string;
+};
+type BoothPhotoDoc = Omit<BoothPhoto, 'id'> & { _id: string };
 type RateLimitDoc = {
   _id: string;
   count: number;
@@ -250,6 +258,21 @@ async function getRateLimitsCollection(): Promise<Collection<RateLimitDoc>> {
   return db.collection<RateLimitDoc>('rate_limits');
 }
 
+async function getBoothDriveConfigCollection(): Promise<Collection<BoothDriveConfigDoc>> {
+  const db = await getDb();
+  return db.collection<BoothDriveConfigDoc>('booth_drive_config');
+}
+
+async function getBoothPhotosCollection(): Promise<Collection<BoothPhotoDoc>> {
+  const db = await getDb();
+  return db.collection<BoothPhotoDoc>('booth_photos');
+}
+
+function toBoothPhoto(doc: BoothPhotoDoc): BoothPhoto {
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest };
+}
+
 export async function getAllBookings(): Promise<Booking[]> {
   const col = await getBookingsCollection();
   const docs = await col.find({}).sort({ when: 1 }).toArray();
@@ -275,6 +298,93 @@ export async function updateBooking(booking: Booking): Promise<boolean> {
 
 export async function deleteBooking(id: string): Promise<boolean> {
   const col = await getBookingsCollection();
+  const res = await col.deleteOne({ _id: id });
+  return res.deletedCount > 0;
+}
+
+export async function setBookingBoothPin(
+  id: string,
+  boothPin: string,
+  updatedAt: string
+): Promise<Booking | null> {
+  const col = await getBookingsCollection();
+  const updated = await col.findOneAndUpdate(
+    { _id: id },
+    { $set: { boothPin, updatedAt } },
+    { returnDocument: 'after' }
+  );
+  return updated ? toBooking(updated) : null;
+}
+
+export async function claimBookingDriveFolderId(
+  id: string,
+  driveFolderId: string,
+  updatedAt: string
+): Promise<{ folderId: string; claimed: boolean }> {
+  const col = await getBookingsCollection();
+  const res = await col.updateOne(
+    {
+      _id: id,
+      $or: [
+        { driveFolderId: { $exists: false } },
+        { driveFolderId: null },
+        { driveFolderId: '' },
+      ],
+    },
+    { $set: { driveFolderId, updatedAt } }
+  );
+  if (res.modifiedCount > 0) {
+    return { folderId: driveFolderId, claimed: true };
+  }
+  const existing = await col.findOne({ _id: id });
+  if (existing?.driveFolderId) {
+    return { folderId: existing.driveFolderId, claimed: false };
+  }
+  return { folderId: driveFolderId, claimed: true };
+}
+
+export async function getBoothDriveRootFolderId(): Promise<string | null> {
+  const col = await getBoothDriveConfigCollection();
+  const doc = await col.findOne({ _id: 'default' });
+  return typeof doc?.rootFolderId === 'string' && doc.rootFolderId.trim()
+    ? doc.rootFolderId.trim()
+    : null;
+}
+
+export async function saveBoothDriveRootFolderId(rootFolderId: string): Promise<void> {
+  const col = await getBoothDriveConfigCollection();
+  await col.updateOne(
+    { _id: 'default' },
+    { $set: { rootFolderId, updatedAt: new Date().toISOString() } },
+    { upsert: true }
+  );
+}
+
+export async function getBoothPhotosByBookingId(bookingId: string): Promise<BoothPhoto[]> {
+  const col = await getBoothPhotosCollection();
+  const docs = await col.find({ bookingId }).sort({ createdAt: -1 }).toArray();
+  return docs.map(toBoothPhoto);
+}
+
+export async function countBoothPhotosByBookingId(bookingId: string): Promise<number> {
+  const col = await getBoothPhotosCollection();
+  return col.countDocuments({ bookingId });
+}
+
+export async function getBoothPhotoById(id: string): Promise<BoothPhoto | null> {
+  const col = await getBoothPhotosCollection();
+  const doc = await col.findOne({ _id: id });
+  return doc ? toBoothPhoto(doc) : null;
+}
+
+export async function insertBoothPhoto(photo: BoothPhoto): Promise<void> {
+  const col = await getBoothPhotosCollection();
+  const { id, ...rest } = photo;
+  await col.insertOne({ _id: id, ...rest });
+}
+
+export async function deleteBoothPhotoById(id: string): Promise<boolean> {
+  const col = await getBoothPhotosCollection();
   const res = await col.deleteOne({ _id: id });
   return res.deletedCount > 0;
 }
@@ -681,6 +791,7 @@ export async function saveTaxiSettings(
 
 export const DEFAULT_UNIT_WIFI_SSID = 'CK Transient Inn 4-224';
 export const DEFAULT_UNIT_WIFI_PASSWORD = '224@CKtransientinn';
+export const DEFAULT_UNIT_LOCKBOX_PIN = '2424';
 
 export async function getUnitPreferences(): Promise<UnitPreferences> {
   const prefsCollection = await getUnitPreferencesCollection();
@@ -701,6 +812,10 @@ export async function getUnitPreferences(): Promise<UnitPreferences> {
       typeof prefDoc?.wifiPassword === 'string' && prefDoc.wifiPassword.trim()
         ? prefDoc.wifiPassword.trim()
         : DEFAULT_UNIT_WIFI_PASSWORD,
+    lockboxPin:
+      typeof prefDoc?.lockboxPin === 'string' && prefDoc.lockboxPin.trim()
+        ? prefDoc.lockboxPin.trim()
+        : DEFAULT_UNIT_LOCKBOX_PIN,
     updatedAt: prefDoc?.updatedAt,
   };
 }
@@ -715,6 +830,7 @@ export async function saveUnitPreferences(
     weekendRate: number;
     wifiSsid: string;
     wifiPassword: string;
+    lockboxPin: string;
   },
   updatedAt: string
 ): Promise<UnitPreferences> {
@@ -775,6 +891,57 @@ export async function recordLoginFailure(
 }
 
 export async function clearLoginRateLimit(key: string): Promise<void> {
+  const col = await getRateLimitsCollection();
+  await col.deleteOne({ _id: key });
+}
+
+export async function checkCustomRateLimit(
+  key: string,
+  maxAttempts: number,
+  nowMs = Date.now()
+): Promise<{ blocked: boolean; retryAfterSec: number; count: number }> {
+  const col = await getRateLimitsCollection();
+  const doc = await col.findOne({ _id: key });
+  if (!doc || doc.resetAt <= nowMs) {
+    return { blocked: false, retryAfterSec: 0, count: 0 };
+  }
+  const blocked = doc.count >= maxAttempts;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((doc.resetAt - nowMs) / 1000)) : 0;
+  return { blocked, retryAfterSec, count: doc.count };
+}
+
+export async function recordCustomRateLimitHit(
+  key: string,
+  maxAttempts: number,
+  windowMs: number,
+  nowMs = Date.now()
+): Promise<{ blocked: boolean; retryAfterSec: number; count: number }> {
+  const col = await getRateLimitsCollection();
+  const nowIso = new Date(nowMs).toISOString();
+  const existing = await col.findOne({ _id: key });
+
+  if (!existing || existing.resetAt <= nowMs) {
+    const resetAt = nowMs + windowMs;
+    await col.updateOne(
+      { _id: key },
+      { $set: { count: 1, resetAt, updatedAt: nowIso } },
+      { upsert: true }
+    );
+    return { blocked: false, retryAfterSec: 0, count: 1 };
+  }
+
+  const nextCount = existing.count + 1;
+  const nextResetAt = nextCount >= maxAttempts ? nowMs + windowMs : existing.resetAt;
+  await col.updateOne(
+    { _id: key },
+    { $set: { count: nextCount, resetAt: nextResetAt, updatedAt: nowIso } }
+  );
+  const blocked = nextCount >= maxAttempts;
+  const retryAfterSec = blocked ? Math.max(1, Math.ceil((nextResetAt - nowMs) / 1000)) : 0;
+  return { blocked, retryAfterSec, count: nextCount };
+}
+
+export async function clearCustomRateLimit(key: string): Promise<void> {
   const col = await getRateLimitsCollection();
   await col.deleteOne({ _id: key });
 }

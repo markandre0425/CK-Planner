@@ -18,8 +18,50 @@ export interface BookingRecord {
   amount?: number;
   dp?: number;
   notes?: string;
+  boothPin?: string;
+  boothToken?: string;
+  boothUrl?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type BoothLayout = 'strip' | 'grid' | 'polaroid';
+
+export type BoothWindowState =
+  | 'before_checkin'
+  | 'active_stay'
+  | 'grace_download_only'
+  | 'expired';
+
+export interface BoothSessionResponse {
+  authenticated: boolean;
+  isAdminViewer?: boolean;
+  state?: BoothWindowState;
+  bookingId?: string;
+  guestName?: string;
+  when?: string;
+  untilWhen?: string;
+  checkInAtMs?: number;
+  checkOutAtMs?: number;
+  graceEndsAtMs?: number;
+  nowMs?: number;
+  photoCount?: number;
+  maxPhotos?: number;
+  driveConfigured?: boolean;
+  error?: string;
+}
+
+export interface BoothPhotoRecord {
+  id: string;
+  bookingId: string;
+  authorName: string;
+  layout: BoothLayout;
+  frameId: string;
+  caption: string;
+  mimeType: 'image/jpeg' | 'image/png';
+  byteSize: number;
+  createdAt: string;
+  url: string;
 }
 
 export interface CreateBookingPayload {
@@ -55,6 +97,7 @@ export interface UnitPreferences {
   weekendRate?: number;
   wifiSsid?: string;
   wifiPassword?: string;
+  lockboxPin?: string;
   updatedAt?: string;
 }
 
@@ -67,6 +110,7 @@ export interface UpdateUnitPreferencesPayload {
   weekendRate?: number;
   wifiSsid?: string;
   wifiPassword?: string;
+  lockboxPin?: string;
 }
 
 export interface IcalFeed {

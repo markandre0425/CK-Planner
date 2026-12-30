@@ -17,8 +17,9 @@ import {
 } from 'lucide-react';
 import { BookingPlatform, BookingRecord } from '../types.js';
 import { getPlatformVisualConfig } from '../utils/platformColors.js';
-import { formatGuestCheckInSummary } from '../utils/bookingSummary.js';
+import { GuestSummaryInput } from '../utils/bookingSummary.js';
 import { PlatformIcon } from './PlatformIcon.js';
+import { CheckInCopyPromptModal } from './CheckInCopyPromptModal.js';
 import {
   deleteBookingById,
   updateBooking,
@@ -32,9 +33,11 @@ interface BookingsTableProps {
   initialStatusFilter?: string;
   isLight?: boolean;
   wifiPassword?: string;
+  lockboxPin?: string;
   onBookingsChanged: () => void;
   onEditBooking?: (booking: BookingRecord) => void;
   onOpenGenerator?: (booking: BookingRecord) => void;
+  onNotify?: (message: string) => void;
   onUnauthorized?: () => void;
 }
 
@@ -77,9 +80,11 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   initialStatusFilter = 'all',
   isLight = false,
   wifiPassword,
+  lockboxPin,
   onBookingsChanged,
   onEditBooking,
   onOpenGenerator,
+  onNotify,
   onUnauthorized,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -98,6 +103,10 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null);
   const [settlingPaymentId, setSettlingPaymentId] = useState<string | null>(null);
   const [copiedBookingId, setCopiedBookingId] = useState<string | null>(null);
+  const [copyPromptBooking, setCopyPromptBooking] = useState<{
+    id: string;
+    summary: GuestSummaryInput;
+  } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -276,12 +285,14 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
   };
 
   const handleCopyCheckInSummary = (bookingEntry: BookingRecord) => {
-    const text = formatGuestCheckInSummary({ ...bookingEntry, wifiPassword });
-    void navigator.clipboard?.writeText(text);
-    setCopiedBookingId(bookingEntry.id);
-    window.setTimeout(() => {
-      setCopiedBookingId((prev) => (prev === bookingEntry.id ? null : prev));
-    }, 2000);
+    setCopyPromptBooking({
+      id: bookingEntry.id,
+      summary: {
+        ...bookingEntry,
+        wifiPassword,
+        lockboxPin,
+      },
+    });
   };
 
   const handleDeleteBooking = async (bookingId: string) => {
@@ -888,6 +899,22 @@ export const BookingsTable: React.FC<BookingsTableProps> = ({
           </tbody>
         </table>
       </div>
+      <CheckInCopyPromptModal
+        isOpen={Boolean(copyPromptBooking)}
+        booking={copyPromptBooking?.summary ?? null}
+        lockboxPin={lockboxPin}
+        onClose={() => setCopyPromptBooking(null)}
+        onCopied={(msg) => {
+          if (copyPromptBooking) {
+            const targetId = copyPromptBooking.id;
+            setCopiedBookingId(targetId);
+            window.setTimeout(() => {
+              setCopiedBookingId((prev) => (prev === targetId ? null : prev));
+            }, 2000);
+          }
+          onNotify?.(msg);
+        }}
+      />
     </div>
   );
 };

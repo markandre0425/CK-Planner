@@ -9,7 +9,8 @@
     "test:generator": "node --test tests/generator/test_frontend.mjs tests/generator/test_agoda_parser.mjs tests/generator/test_generator_auth.mjs",
     "test:taxi": "node --test tests/taxi/test_taxi_upgrades.mjs",
     "test:ai": "node --test tests/ai/test_ai_and_wifi.mjs",
-    "test:all": "npm run test:generator && npm run test:taxi && npm run test:ai"
+    "test:booth": "node --test tests/booth/test_stay_booth.mjs",
+    "test:all": "npm run test:generator && npm run test:taxi && npm run test:ai && npm run test:booth"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

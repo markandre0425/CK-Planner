@@ -12,6 +12,8 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/generator", "destination": "/api" },
-    { "source": "/generator/(.*)", "destination": "/api" }
+    { "source": "/generator/(.*)", "destination": "/api" },
+    { "source": "/booth", "destination": "/index.html" },
+    { "source": "/booth/(.*)", "destination": "/index.html" }
   ]
 }

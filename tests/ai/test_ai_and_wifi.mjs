@@ -620,7 +620,7 @@ test('Production hardening: Vercel 60s timeout, LOW thinkingLevel, 32kbps voice,
   );
   assert.match(customWifiHtml, /value="CK Unit 4-224 5G"/);
   assert.match(customWifiHtml, /value="NewBaguioPass!2027"/);
-  assert.match(customWifiHtml, /Save Wi-Fi Settings/);
+  assert.match(customWifiHtml, /Save Access Settings/);
 });
 
 test('Ops assistant context windowing keeps all-time monthly totals while windowing raw detail to last 12 months + future', async () => {

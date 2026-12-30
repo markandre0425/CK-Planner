@@ -35,6 +35,8 @@ import {
   insertBooking,
   updateBooking,
   deleteBooking,
+  setBookingBoothPin,
+  getBoothDriveRootFolderId,
   getAllTaxiDrivers,
   getTaxiDriverById,
   insertTaxiDriver,
@@ -81,6 +83,8 @@ import {
 } from './db.js';
 import { generateBookingsIcs, parseIcsEvents } from './icalUtils.js';
 import { checkBookingConflict } from './conflictEngine.js';
+import { buildBookingBoothUrl, generateNonCollidingBoothPin } from './boothUtils.js';
+import { ensureBoothRootFolder, isGoogleDriveConfigured } from './googleDrive.js';
 import {
   askAdminOpsAssistant,
   GeminiConfigError,
@@ -698,11 +702,45 @@ router.get('/check-availability', async (req: Request, res: Response, next: Next
   }
 });
 
+async function enrichBookingsWithBoothAccess(
+  bookings: Booking[],
+  collisionPool?: Booking[]
+): Promise<Booking[]> {
+  const { sessionSecret } = getAuthConfig();
+  const prefs = await getUnitPreferences();
+  const working = bookings.map((b) => ({ ...b }));
+  const pool = collisionPool ? [...collisionPool] : working;
+  const nowIso = new Date().toISOString();
+
+  for (let i = 0; i < working.length; i++) {
+    const booking = working[i];
+    if (booking.status === 'cancelled') continue;
+    let pin = booking.boothPin?.trim();
+    if (!pin || !/^\d{4}$/.test(pin)) {
+      pin = generateNonCollidingBoothPin({
+        when: booking.when,
+        untilWhen: booking.untilWhen,
+        existingBookings: pool,
+        excludeBookingId: booking.id,
+        avoidPins: [prefs.lockboxPin],
+      });
+      booking.boothPin = pin;
+      await setBookingBoothPin(booking.id, pin, nowIso).catch(() => {});
+    }
+    const { boothToken, boothUrl } = buildBookingBoothUrl(booking.id, pin, sessionSecret);
+    booking.boothToken = boothToken;
+    booking.boothUrl = boothUrl;
+  }
+
+  return working;
+}
+
 // GET /api/bookings
 router.get('/bookings', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const bookings = await getAllBookings();
-    res.json({ bookings });
+    const enriched = await enrichBookingsWithBoothAccess(bookings);
+    res.json({ bookings: enriched });
   } catch (err) {
     next(err);
   }
@@ -746,7 +784,18 @@ router.post('/bookings', async (req: Request, res: Response, next: NextFunction)
       return;
     }
 
+    const prefs = await getUnitPreferences();
     const now = new Date().toISOString();
+    const boothPin =
+      (body.status || 'confirmed') !== 'cancelled'
+        ? generateNonCollidingBoothPin({
+            when: body.when.trim(),
+            untilWhen: body.untilWhen.trim(),
+            existingBookings: bookings,
+            avoidPins: [prefs.lockboxPin],
+          })
+        : undefined;
+
     const newBooking: Booking = {
       id: `bk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
       who: body.who.trim(),
@@ -757,15 +806,21 @@ router.post('/bookings', async (req: Request, res: Response, next: NextFunction)
       amount: parsedAmount ?? 0,
       dp: parsedDp ?? 0,
       notes: body.notes?.trim() || '',
+      ...(boothPin ? { boothPin } : {}),
       createdAt: now,
       updatedAt: now,
     };
 
     await insertBooking(newBooking);
 
+    const { sessionSecret } = getAuthConfig();
+    const enrichedBooking: Booking = boothPin
+      ? { ...newBooking, ...buildBookingBoothUrl(newBooking.id, boothPin, sessionSecret) }
+      : newBooking;
+
     res.status(201).json({
       success: true,
-      booking: newBooking,
+      booking: enrichedBooking,
     });
   } catch (err) {
     next(err);
@@ -838,9 +893,16 @@ router.patch('/bookings/:id', async (req: Request, res: Response, next: NextFunc
       return;
     }
 
+    const allBookingsForPool = !updatedBooking.boothPin && updatedBooking.status !== 'cancelled'
+      ? await getAllBookings()
+      : undefined;
+    const [enrichedBooking] = await enrichBookingsWithBoothAccess(
+      [updatedBooking],
+      allBookingsForPool
+    );
     res.json({
       success: true,
-      booking: updatedBooking,
+      booking: enrichedBooking,
     });
   } catch (err) {
     next(err);
@@ -859,6 +921,42 @@ router.delete('/bookings/:id', async (req: Request, res: Response, next: NextFun
     }
 
     res.json({ success: true, message: `Booking ${id} deleted.` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/bookings/:id/rotate-booth-pin
+router.post('/bookings/:id/rotate-booth-pin', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const current = await getBookingById(id);
+    if (!current) {
+      res.status(404).json({ error: `Booking with ID "${id}" not found.` });
+      return;
+    }
+
+    const [bookings, prefs] = await Promise.all([getAllBookings(), getUnitPreferences()]);
+    const nextPin = generateNonCollidingBoothPin({
+      when: current.when,
+      untilWhen: current.untilWhen,
+      existingBookings: bookings,
+      excludeBookingId: current.id,
+      avoidPins: [prefs.lockboxPin, ...(current.boothPin ? [current.boothPin] : [])],
+    });
+
+    const updated = await setBookingBoothPin(current.id, nextPin, new Date().toISOString());
+    if (!updated) {
+      res.status(404).json({ error: `Booking with ID "${id}" not found.` });
+      return;
+    }
+
+    const { sessionSecret } = getAuthConfig();
+    const enriched: Booking = {
+      ...updated,
+      ...buildBookingBoothUrl(updated.id, nextPin, sessionSecret),
+    };
+    res.json({ success: true, booking: enriched });
   } catch (err) {
     next(err);
   }
@@ -956,13 +1054,68 @@ router.patch('/unit/preferences', async (req: Request, res: Response, next: Next
       wifiPassword = body.wifiPassword.trim();
     }
 
+    let lockboxPin = current.lockboxPin;
+    if (body.lockboxPin !== undefined) {
+      if (
+        typeof body.lockboxPin !== 'string' ||
+        !/^[A-Za-z0-9#* -]{3,12}$/.test(body.lockboxPin.trim())
+      ) {
+        res.status(400).json({ error: 'Lockbox PIN must be 3 to 12 digits or characters.' });
+        return;
+      }
+      lockboxPin = body.lockboxPin.trim();
+    }
+
     const preferences = await saveUnitPreferences(
-      { theme, font, artMode, exportPromoText, weekdayRate, weekendRate, wifiSsid, wifiPassword },
+      {
+        theme,
+        font,
+        artMode,
+        exportPromoText,
+        weekdayRate,
+        weekendRate,
+        wifiSsid,
+        wifiPassword,
+        lockboxPin,
+      },
       new Date().toISOString()
     );
     res.json({ success: true, preferences });
   } catch (err) {
     next(err);
+  }
+});
+
+// GET /api/unit/booth-drive-status
+router.get('/unit/booth-drive-status', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const configured = isGoogleDriveConfigured();
+    const rootFolderId = configured ? await getBoothDriveRootFolderId() : null;
+    res.json({ configured, rootFolderId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/unit/booth-drive-test
+router.post('/unit/booth-drive-test', async (_req: Request, res: Response): Promise<void> => {
+  if (!isGoogleDriveConfigured()) {
+    res.status(400).json({
+      configured: false,
+      connected: false,
+      error: 'Add GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, and GOOGLE_DRIVE_REFRESH_TOKEN first.',
+    });
+    return;
+  }
+  try {
+    const { rootFolderId, folderName } = await ensureBoothRootFolder();
+    res.json({ configured: true, connected: true, rootFolderId, folderName });
+  } catch (err) {
+    res.status(502).json({
+      configured: true,
+      connected: false,
+      error: err instanceof Error ? err.message : 'Could not connect to Google Drive.',
+    });
   }
 });
 

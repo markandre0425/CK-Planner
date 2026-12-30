@@ -8,6 +8,8 @@ import {
 } from 'date-fns';
 
 export const DEFAULT_UNIT_WIFI_PASSWORD = '224@CKtransientinn';
+export const DEFAULT_UNIT_LOCKBOX_PIN = '2424';
+export const DEFAULT_PUBLIC_BOOTH_ORIGIN = 'https://cktransientinn.tech';
 
 export interface GuestSummaryInput {
   who: string;
@@ -17,6 +19,11 @@ export interface GuestSummaryInput {
   dp?: number;
   notes?: string;
   wifiPassword?: string;
+  includeLockboxPin?: boolean;
+  lockboxPin?: string;
+  boothUrl?: string;
+  boothPin?: string;
+  nowMs?: number;
 }
 
 export interface MonthlyOpenDatesInput {
@@ -37,6 +44,95 @@ function formatReadableDate(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+export function formatDurationShort(ms: number): string {
+  const totalMin = Math.max(0, Math.floor(ms / 60_000));
+  const days = Math.floor(totalMin / 1440);
+  const hours = Math.floor((totalMin % 1440) / 60);
+  const mins = totalMin % 60;
+  return `${days}d ${hours}h ${mins}m`;
+}
+
+export interface StayBoothTiming {
+  checkInAtMs: number;
+  checkOutAtMs: number;
+  graceEndsAtMs: number;
+  graceEndLabel: string;
+  remainingLabel: string;
+  isExpired: boolean;
+}
+
+export function computeStayBoothTiming(
+  whenIso: string,
+  untilWhenIso: string,
+  nowMs = Date.now()
+): StayBoothTiming {
+  const checkInAtMs = Date.parse(`${whenIso.trim()}T14:00:00+08:00`);
+  const checkOutAtMs = Date.parse(`${untilWhenIso.trim()}T11:00:00+08:00`);
+  const graceEndsAtMs = Number.isFinite(checkOutAtMs)
+    ? checkOutAtMs + 72 * 60 * 60 * 1000
+    : 0;
+
+  let graceEndLabel = untilWhenIso;
+  if (Number.isFinite(graceEndsAtMs) && graceEndsAtMs > 0) {
+    // Format in fixed UTC+8 regardless of viewer timezone
+    const phDate = new Date(graceEndsAtMs + 8 * 60 * 60 * 1000);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    graceEndLabel = `${months[phDate.getUTCMonth()]} ${phDate.getUTCDate()}, ${phDate.getUTCFullYear()}, 11:00 AM`;
+  }
+
+  if (!Number.isFinite(checkInAtMs) || !Number.isFinite(graceEndsAtMs) || graceEndsAtMs <= checkInAtMs) {
+    return {
+      checkInAtMs: 0,
+      checkOutAtMs: 0,
+      graceEndsAtMs: 0,
+      graceEndLabel,
+      remainingLabel: 'expired',
+      isExpired: true,
+    };
+  }
+
+  if (nowMs < checkInAtMs) {
+    const opensIn = formatDurationShort(checkInAtMs - nowMs);
+    const total = formatDurationShort(graceEndsAtMs - checkInAtMs);
+    return {
+      checkInAtMs,
+      checkOutAtMs,
+      graceEndsAtMs,
+      graceEndLabel,
+      remainingLabel: `opens in ${opensIn} (${total} total access)`,
+      isExpired: false,
+    };
+  }
+  if (nowMs < checkOutAtMs) {
+    return {
+      checkInAtMs,
+      checkOutAtMs,
+      graceEndsAtMs,
+      graceEndLabel,
+      remainingLabel: `${formatDurationShort(graceEndsAtMs - nowMs)} remaining`,
+      isExpired: false,
+    };
+  }
+  if (nowMs < graceEndsAtMs) {
+    return {
+      checkInAtMs,
+      checkOutAtMs,
+      graceEndsAtMs,
+      graceEndLabel,
+      remainingLabel: `${formatDurationShort(graceEndsAtMs - nowMs)} remaining (download-only)`,
+      isExpired: false,
+    };
+  }
+  return {
+    checkInAtMs,
+    checkOutAtMs,
+    graceEndsAtMs,
+    graceEndLabel,
+    remainingLabel: 'expired',
+    isExpired: true,
+  };
 }
 
 export function formatGuestCheckInSummary(booking: GuestSummaryInput): string {
@@ -77,10 +173,58 @@ export function formatGuestCheckInSummary(booking: GuestSummaryInput): string {
     lines.push(`Notes: ${booking.notes.trim()}`);
   }
 
+  if (booking.includeLockboxPin) {
+    const effectiveLockbox = booking.lockboxPin?.trim() || DEFAULT_UNIT_LOCKBOX_PIN;
+    lines.push('');
+    lines.push(`Self Check-in Lockbox PIN: ${effectiveLockbox}`);
+  }
+
   const effectiveWifiPassword = booking.wifiPassword?.trim() || DEFAULT_UNIT_WIFI_PASSWORD;
   lines.push('');
   lines.push(`Wi-Fi Password: ${effectiveWifiPassword}`);
 
+  if (booking.boothUrl || booking.boothPin) {
+    const timing = computeStayBoothTiming(booking.when, booking.untilWhen, booking.nowMs);
+    lines.push('');
+    lines.push('Stay Photo Booth (Free Guest Perk):');
+    if (booking.boothUrl) {
+      lines.push(`• Open Booth & Group Album: ${booking.boothUrl}`);
+    }
+    if (booking.boothPin) {
+      lines.push(`• Unit 4-224 Wall QR Booth PIN: ${booking.boothPin}`);
+    }
+    lines.push(
+      `• Active: Check-in (${formatReadableDate(booking.when)}, 2:00 PM) → Check-out + 3 days (${timing.graceEndLabel}) — ${timing.remainingLabel}`
+    );
+  }
+
+  return lines.join('\n');
+}
+
+export function formatGuestBoothInvite(booking: GuestSummaryInput): string {
+  const timing = computeStayBoothTiming(booking.when, booking.untilWhen, booking.nowMs);
+  const lines = ['Welcome to CK Transient Inn — Unit 4-224!'];
+
+  if (booking.includeLockboxPin) {
+    const effectiveLockbox = booking.lockboxPin?.trim() || DEFAULT_UNIT_LOCKBOX_PIN;
+    lines.push('');
+    lines.push(`Self Check-in Lockbox PIN: ${effectiveLockbox}`);
+  }
+
+  lines.push('');
+  lines.push('We unlocked your private Baguio Stay Photo Booth & shared group album:');
+  if (booking.boothUrl) {
+    lines.push(booking.boothUrl);
+  }
+  if (booking.boothPin) {
+    lines.push(
+      `Or scan the tabletop QR inside the unit (${DEFAULT_PUBLIC_BOOTH_ORIGIN.replace(/^https?:\/\//, '')}/booth) and enter Booth PIN: ${booking.boothPin}`
+    );
+  }
+  lines.push('');
+  lines.push(
+    `Active from check-in until check-out + 3 days (${timing.graceEndLabel}) — ${timing.remainingLabel}.`
+  );
   return lines.join('\n');
 }
 

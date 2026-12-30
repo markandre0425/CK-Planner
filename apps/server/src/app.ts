@@ -3,6 +3,7 @@ import path from 'node:path';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import { getAuthenticatedSession, SessionPayload } from './auth.js';
+import boothRouter from './boothRoutes.js';
 import router from './routes.js';
 
 if (!process.env.VERCEL) {
@@ -42,15 +43,16 @@ const corsOrigins = process.env.CORS_ORIGIN
   ? process.env.CORS_ORIGIN.split(',')
       .map((origin) => origin.trim())
       .filter(Boolean)
-  : !process.env.VERCEL && process.env.NODE_ENV !== 'production'
-    ? ['http://localhost:5173']
-    : [];
+  : [];
 
 if (corsOrigins.length > 0) {
   app.use(cors({ origin: corsOrigins, credentials: true }));
+} else if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
+  app.use(cors({ origin: /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/, credentials: true }));
 }
 
 app.use('/api/ai', express.json({ limit: '10mb' }));
+app.use('/api/booth', express.json({ limit: '5mb' }), boothRouter);
 app.use(express.json({ limit: '2mb' }));
 
 // Routes

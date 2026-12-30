@@ -20,6 +20,7 @@ import { TaxiPlanner } from './components/TaxiPlanner.js';
 import { TaxiAddDriverModal } from './components/TaxiAddDriverModal.js';
 import { IcalSyncModal } from './components/IcalSyncModal.js';
 import { WifiQrModal, DEFAULT_WIFI_SSID, UNIT_WIFI_PASSWORD } from './components/WifiQrModal.js';
+import { DEFAULT_UNIT_LOCKBOX_PIN } from './utils/bookingSummary.js';
 import { AdminAiDrawer } from './components/AdminAiDrawer.js';
 import { ThemePicker } from './components/ThemePicker.js';
 import { FontPicker } from './components/FontPicker.js';
@@ -135,6 +136,13 @@ export function App() {
       return window.localStorage.getItem('ck_unit_wifi_password_v1') || UNIT_WIFI_PASSWORD;
     } catch {
       return UNIT_WIFI_PASSWORD;
+    }
+  });
+  const [unitLockboxPin, setUnitLockboxPin] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('ck_unit_lockbox_pin_v1') || DEFAULT_UNIT_LOCKBOX_PIN;
+    } catch {
+      return DEFAULT_UNIT_LOCKBOX_PIN;
     }
   });
   const promoSaveTimerRef = useRef<number | null>(null);
@@ -294,6 +302,15 @@ export function App() {
             // Ignore storage errors
           }
         }
+        if (typeof prefs.lockboxPin === 'string' && prefs.lockboxPin.trim().length > 0) {
+          const syncedLockbox = prefs.lockboxPin.trim();
+          setUnitLockboxPin(syncedLockbox);
+          try {
+            window.localStorage.setItem('ck_unit_lockbox_pin_v1', syncedLockbox);
+          } catch {
+            // Ignore storage errors
+          }
+        }
       })
       .catch(() => {
         // Keep localStorage values silently if offline or unavailable
@@ -432,6 +449,8 @@ export function App() {
       if (booking.amount && booking.amount > 0) params.set('amount', String(booking.amount));
       if (booking.dp && booking.dp > 0) params.set('dp', String(booking.dp));
       if (booking.notes) params.set('notes', booking.notes);
+      if (booking.boothPin) params.set('boothPin', booking.boothPin);
+      if (booking.boothUrl) params.set('boothUrl', booking.boothUrl);
       setGeneratorUrl(`/generator/?${params.toString()}`);
       if (generatorReadyRef.current && generatorIframeRef.current?.contentWindow) {
         generatorIframeRef.current.contentWindow.postMessage(
@@ -549,14 +568,21 @@ export function App() {
     }
   };
 
-  const handleUnitWifiSave = async (nextWifi: { wifiSsid: string; wifiPassword: string }) => {
+  const handleUnitWifiSave = async (nextWifi: {
+    wifiSsid: string;
+    wifiPassword: string;
+    lockboxPin: string;
+  }) => {
     const cleanedSsid = nextWifi.wifiSsid.trim() || DEFAULT_WIFI_SSID;
     const cleanedPassword = nextWifi.wifiPassword.trim() || UNIT_WIFI_PASSWORD;
+    const cleanedLockbox = nextWifi.lockboxPin.trim() || DEFAULT_UNIT_LOCKBOX_PIN;
     setUnitWifiSsid(cleanedSsid);
     setUnitWifiPassword(cleanedPassword);
+    setUnitLockboxPin(cleanedLockbox);
     try {
       window.localStorage.setItem('ck_unit_wifi_ssid_v1', cleanedSsid);
       window.localStorage.setItem('ck_unit_wifi_password_v1', cleanedPassword);
+      window.localStorage.setItem('ck_unit_lockbox_pin_v1', cleanedLockbox);
     } catch {
       // Ignore storage errors
     }
@@ -573,8 +599,9 @@ export function App() {
     await saveUnitPreferences({
       wifiSsid: cleanedSsid,
       wifiPassword: cleanedPassword,
+      lockboxPin: cleanedLockbox,
     });
-    showToast(`Saved Wi-Fi settings (${cleanedSsid})`);
+    showToast(`Saved Wi-Fi & Lockbox settings (${cleanedSsid})`);
   };
 
   return (
@@ -939,6 +966,8 @@ export function App() {
               onExportPromoTextChange={handleUnitExportPromoChange}
               weekdayRate={unitWeekdayRate}
               weekendRate={unitWeekendRate}
+              wifiPassword={unitWifiPassword}
+              lockboxPin={unitLockboxPin}
               onChangeDisplayMonth={setDisplayMonth}
               onSelectBookingDate={openModalWithDate}
               onEditBooking={openModalToEdit}
@@ -956,9 +985,11 @@ export function App() {
               initialStatusFilter={tableStatusFilter}
               isLight={activeUnitTheme.isLight}
               wifiPassword={unitWifiPassword}
+              lockboxPin={unitLockboxPin}
               onBookingsChanged={loadAllBookings}
               onEditBooking={openModalToEdit}
               onOpenGenerator={openInGenerator}
+              onNotify={showToast}
               onUnauthorized={handleUnauthorized}
             />
           )}
@@ -1003,6 +1034,7 @@ export function App() {
             weekdayRate={unitWeekdayRate}
             weekendRate={unitWeekendRate}
             wifiPassword={unitWifiPassword}
+            lockboxPin={unitLockboxPin}
             onCloseModal={() => {
               setIsModalOpen(false);
               setPrefillCheckInDate(undefined);
@@ -1011,6 +1043,7 @@ export function App() {
               setPrefillBookingDraft(null);
             }}
             onBookingCreated={loadAllBookings}
+            onNotify={showToast}
             onUnauthorized={handleUnauthorized}
           />
 
@@ -1018,7 +1051,9 @@ export function App() {
             isOpen={isWifiModalOpen}
             initialSsid={unitWifiSsid}
             initialPassword={unitWifiPassword}
+            initialLockboxPin={unitLockboxPin}
             onSaveWifi={handleUnitWifiSave}
+            onNotice={showToast}
             onClose={() => setIsWifiModalOpen(false)}
           />
 
