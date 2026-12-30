@@ -1629,3 +1629,149 @@ test('Taxi Petty Cash: balance math, paymentSource validation, CSV export, route
     fs.rmSync(tmpFile, { force: true });
   }
 });
+
+test('Oil change odometer forecast: pace projection, overdue/soon tones, single-reading fallback, and panel SSR', async () => {
+  const { computeOilChangeForecast, formatOilChangeEta } = await importBundledWebModule(
+    'apps/web/src/utils/taxiOilChangeForecast.ts'
+  );
+
+  // 3 weekly Wednesday readings: 700 km/week = 100 km/day pace
+  // Last oil change at 120,000 km + 5,000 km interval = due at 125,000 km
+  // Latest reading 123,600 km on 2026-12-16 => 1,400 km remaining => 14 days => 2026-12-30
+  const okForecast = computeOilChangeForecast({
+    readings: [
+      { date: '2026-12-02', reading: 122200 },
+      { date: '2026-12-09', reading: 122900 },
+      { date: '2026-12-16', reading: 123600 },
+    ],
+    lastPmsOdometer: 120000,
+    pmsIntervalKm: 5000,
+    today: new Date(2026, 11, 16), // Dec 16, 2026
+  });
+  assert.ok(okForecast, 'Expected forecast for valid readings');
+  assert.equal(okForecast.nextDueKm, 125000);
+  assert.equal(okForecast.kmSinceLastPms, 3600);
+  assert.equal(okForecast.remainingKm, 1400);
+  assert.equal(okForecast.progressPct, 72);
+  assert.equal(okForecast.avgKmPerDay, 100);
+  assert.equal(okForecast.avgKmPerWeek, 700);
+  assert.equal(okForecast.estimatedDateIso, '2026-12-30');
+  assert.equal(okForecast.daysUntilDue, 14);
+  assert.equal(okForecast.tone, 'ok');
+  assert.equal(formatOilChangeEta(okForecast), 'Est. Dec 30 (~14d · 1,400 km left)');
+
+  // Soon tone when <= 10 days away even if > 500 km left
+  const soonForecast = computeOilChangeForecast({
+    readings: [
+      { date: '2026-12-09', reading: 123700 },
+      { date: '2026-12-16', reading: 124400 },
+    ],
+    lastPmsOdometer: 120000,
+    pmsIntervalKm: 5000,
+    today: new Date(2026, 11, 16),
+  });
+  assert.ok(soonForecast);
+  assert.equal(soonForecast.remainingKm, 600);
+  assert.equal(soonForecast.daysUntilDue, 6);
+  assert.equal(soonForecast.tone, 'soon');
+
+  // Overdue tone when odometer exceeds nextDueKm
+  const overdueForecast = computeOilChangeForecast({
+    readings: [
+      { date: '2026-12-09', reading: 124500 },
+      { date: '2026-12-16', reading: 125250 },
+    ],
+    lastPmsOdometer: 120000,
+    pmsIntervalKm: 5000,
+    today: new Date(2026, 11, 16),
+  });
+  assert.ok(overdueForecast);
+  assert.equal(overdueForecast.remainingKm, -250);
+  assert.equal(overdueForecast.progressPct, 100);
+  assert.equal(overdueForecast.tone, 'overdue');
+  assert.equal(formatOilChangeEta(overdueForecast), 'Overdue by 250 km');
+
+  // Single reading fallback: computes km remaining & progress without date estimate
+  const singleReading = computeOilChangeForecast({
+    readings: [{ date: '2026-12-16', reading: 123000 }],
+    lastPmsOdometer: 120000,
+    pmsIntervalKm: 5000,
+    today: new Date(2026, 11, 16),
+  });
+  assert.ok(singleReading);
+  assert.equal(singleReading.remainingKm, 2000);
+  assert.equal(singleReading.estimatedDateIso, null);
+  assert.equal(singleReading.avgKmPerWeek, null);
+  assert.equal(formatOilChangeEta(singleReading), 'At 125,000 km (2,000 km left)');
+
+  // SSR render of TaxiExpensesPanel with forecast card
+  const webRequire = createRequire(path.join(REPO_ROOT, 'apps/web/package.json'));
+  const React = webRequire('react');
+  const { renderToStaticMarkup } = webRequire('react-dom/server');
+  const esbuildBin = path.join(REPO_ROOT, 'apps/server/node_modules/.bin/esbuild');
+  const tmpFile = path.join(
+    REPO_ROOT,
+    'apps/web',
+    `.tmp-test-TaxiExpensesForecast-${Date.now()}.cjs`
+  );
+  execFileSync(
+    esbuildBin,
+    [
+      path.join(REPO_ROOT, 'apps/web/src/components/TaxiExpensesPanel.tsx'),
+      '--bundle',
+      '--format=cjs',
+      '--platform=node',
+      '--jsx=automatic',
+      '--external:react',
+      '--external:react/jsx-runtime',
+      '--external:react-dom',
+      `--outfile=${tmpFile}`,
+    ],
+    { cwd: path.join(REPO_ROOT, 'apps/web'), stdio: 'pipe' }
+  );
+  try {
+    const { TaxiExpensesPanel } = webRequire(tmpFile);
+    const html = renderToStaticMarkup(
+      React.createElement(TaxiExpensesPanel, {
+        expenses: [],
+        displayMonth: new Date(2026, 11, 1),
+        latestOdometer: { date: '2026-12-16', reading: 123600, deltaKm: 700 },
+        settings: {
+          defaultBoundary: 1700,
+          defaultCashbond: 100,
+          pmsIntervalKm: 5000,
+          lastPmsOdometer: 120000,
+          ltoExpiry: null,
+          franchiseExpiry: null,
+          insuranceExpiry: null,
+        },
+        oilChangeForecast: okForecast,
+        onStateChanged: () => {},
+      })
+    );
+    assert.match(html, /Next Oil Change/);
+    assert.match(html, /at 125,000 km/);
+    assert.match(html, /Est\. Dec 30 \(~14d · 1,400 km left\)/);
+    assert.match(html, /Pace: ~700 km\/wk \(~100 km\/day\)/);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
+
+  // Calendar pinning + modal callout wiring
+  const plannerSrc = readRepoFile('apps/web/src/components/TaxiPlanner.tsx');
+  assert.match(plannerSrc, /oilChangeMarkerDateIso/, 'Expected oilChangeMarkerDateIso in TaxiPlanner');
+  assert.match(plannerSrc, /Est\. Oil Change/, 'Expected Est. Oil Change badge on calendar cells');
+  assert.match(plannerSrc, /isProjectedOilChangeDate=/, 'Expected isProjectedOilChangeDate passed to TaxiDayModal');
+
+  const dayModalSrc = readRepoFile('apps/web/src/components/TaxiDayModal.tsx');
+  assert.match(dayModalSrc, /Projected Oil Change Date/, 'Expected Projected Oil Change Date banner in TaxiDayModal');
+
+  // Upgraded LoginScreen source checks (Option B: Split-Screen Showcase, minimal text)
+  const loginSrc = readRepoFile('apps/web/src/components/LoginScreen.tsx');
+  assert.match(loginSrc, /PROPERTY_BACKDROPS/, 'Expected crossfading property backdrops in LoginScreen');
+  assert.match(loginSrc, /md:grid-cols-2/, 'Expected split-screen layout in LoginScreen');
+  assert.match(loginSrc, /Show password/, 'Expected show/hide password toggle in LoginScreen');
+  assert.match(loginSrc, /Caps Lock is on/, 'Expected Caps Lock warning in LoginScreen');
+  assert.doesNotMatch(loginSrc, /Encrypted session/, 'Should not render unnecessary footer text');
+  assert.doesNotMatch(loginSrc, /Good afternoon/, 'Should not render unnecessary greeting text');
+});

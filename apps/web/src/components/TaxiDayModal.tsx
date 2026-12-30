@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Droplets,
   Gauge,
   Plus,
   Trash2,
@@ -35,6 +36,7 @@ import {
 import { formatPhp, isWednesdayIso } from './TaxiCashbondPanel.js';
 import { CategoryDropdown, ExpenseCategoryIcon } from './TaxiExpensesPanel.js';
 import { getDriverColor } from '../utils/taxiDriverColors.js';
+import { formatOilChangeEta, type OilChangeForecast } from '../utils/taxiOilChangeForecast.js';
 
 interface DriverSelectOption {
   value: string;
@@ -237,6 +239,8 @@ interface TaxiDayModalProps {
   driverBalances: Map<string, number>;
   dayExpenses: TaxiExpense[];
   latestOdometer?: { date: string; reading: number; deltaKm: number | null } | null;
+  oilChangeForecast?: OilChangeForecast | null;
+  isProjectedOilChangeDate?: boolean;
   previousDriverId?: string | null;
   defaultBoundary: number;
   defaultCashbond: number;
@@ -255,6 +259,8 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
   driverBalances,
   dayExpenses,
   latestOdometer = null,
+  oilChangeForecast = null,
+  isProjectedOilChangeDate = false,
   previousDriverId = null,
   defaultBoundary,
   defaultCashbond,
@@ -1050,6 +1056,38 @@ export const TaxiDayModal: React.FC<TaxiDayModalProps> = ({
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
+
+      {isProjectedOilChangeDate && oilChangeForecast && (
+        <div
+          className={`mx-4 sm:mx-5 mt-4 p-3 rounded-lg border space-y-1 text-xs ${
+            oilChangeForecast.tone === 'overdue'
+              ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+              : oilChangeForecast.tone === 'soon'
+              ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+              : 'bg-sky-500/10 border-sky-500/35 text-sky-200'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 font-semibold">
+            <span className="inline-flex items-center gap-1.5">
+              <Droplets className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {oilChangeForecast.remainingKm <= 0
+                  ? 'Oil Change Overdue'
+                  : 'Projected Oil Change Date'}
+              </span>
+            </span>
+            <span className="tabular-nums">
+              Due at {oilChangeForecast.nextDueKm.toLocaleString('en-PH')} km
+            </span>
+          </div>
+          <div className="text-[11px] opacity-90 tabular-nums">
+            {formatOilChangeEta(oilChangeForecast)}
+            {oilChangeForecast.avgKmPerWeek !== null
+              ? ` · Pace ~${oilChangeForecast.avgKmPerWeek.toLocaleString('en-PH')} km/wk`
+              : ''}
+          </div>
+        </div>
+      )}
 
       {isWednesday ? (
         <div className="p-4 sm:p-5 space-y-4">

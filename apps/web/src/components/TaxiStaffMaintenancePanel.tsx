@@ -25,6 +25,10 @@ import { compressReceiptImage } from '../utils/receiptImage.js';
 import { formatPhp } from './TaxiCashbondPanel.js';
 import { CategoryDropdown, ExpenseCategoryIcon } from './TaxiExpensesPanel.js';
 import { TaxiReceiptLightbox } from './TaxiReceiptLightbox.js';
+import {
+  computeOilChangeForecast,
+  type OilChangeForecast,
+} from '../utils/taxiOilChangeForecast.js';
 
 interface QuickIssueChip {
   label: string;
@@ -42,6 +46,7 @@ const QUICK_ISSUE_CHIPS: QuickIssueChip[] = [
 interface TaxiStaffMaintenancePanelProps {
   expenses: TaxiExpense[];
   latestOdometer?: { date: string; reading: number; deltaKm: number | null } | null;
+  oilChangeForecast?: OilChangeForecast | null;
   settings?: TaxiSettings;
   onStateChanged: () => Promise<void> | void;
   onUnauthorized?: () => void;
@@ -50,6 +55,7 @@ interface TaxiStaffMaintenancePanelProps {
 export const TaxiStaffMaintenancePanel: React.FC<TaxiStaffMaintenancePanelProps> = ({
   expenses,
   latestOdometer = null,
+  oilChangeForecast = null,
   settings,
   onStateChanged,
   onUnauthorized,
@@ -78,33 +84,36 @@ export const TaxiStaffMaintenancePanel: React.FC<TaxiStaffMaintenancePanelProps>
     )
     .slice(0, 10);
 
+  const activeForecast =
+    oilChangeForecast ??
+    computeOilChangeForecast({
+      readings: latestOdometer ? [{ date: latestOdometer.date, reading: latestOdometer.reading }] : [],
+      latestOdometer,
+      lastPmsOdometer: settings?.lastPmsOdometer,
+      pmsIntervalKm: settings?.pmsIntervalKm,
+    });
+
   const pmsStatus = (() => {
-    if (
-      !latestOdometer ||
-      !settings ||
-      settings.lastPmsOdometer === null ||
-      settings.lastPmsOdometer === undefined ||
-      !settings.pmsIntervalKm
-    ) {
-      return null;
-    }
-    const nextDueKm = settings.lastPmsOdometer + settings.pmsIntervalKm;
-    const remainingKm = nextDueKm - latestOdometer.reading;
-    if (remainingKm <= 0) {
+    if (!activeForecast) return null;
+    const etaSuffix =
+      activeForecast.estimatedDateIso && activeForecast.remainingKm > 0
+        ? ` · Est. ${format(parseISO(activeForecast.estimatedDateIso), 'MMM d')}`
+        : '';
+    if (activeForecast.remainingKm <= 0) {
       return {
         tone: 'overdue' as const,
-        label: `PMS overdue by ${Math.abs(remainingKm).toLocaleString('en-PH')} km`,
+        label: `PMS overdue by ${Math.abs(activeForecast.remainingKm).toLocaleString('en-PH')} km`,
       };
     }
-    if (remainingKm <= 500) {
+    if (activeForecast.remainingKm <= 500) {
       return {
         tone: 'soon' as const,
-        label: `PMS due in ${remainingKm.toLocaleString('en-PH')} km`,
+        label: `PMS due in ${activeForecast.remainingKm.toLocaleString('en-PH')} km${etaSuffix}`,
       };
     }
     return {
       tone: 'ok' as const,
-      label: `Next PMS: ${nextDueKm.toLocaleString('en-PH')} km (${remainingKm.toLocaleString('en-PH')} km left)`,
+      label: `Next PMS: ${activeForecast.nextDueKm.toLocaleString('en-PH')} km (${activeForecast.remainingKm.toLocaleString('en-PH')} km left${etaSuffix})`,
     };
   })();
 

@@ -38,6 +38,11 @@ import {
 } from '../api.js';
 import { formatPhp } from './TaxiCashbondPanel.js';
 import { TaxiReceiptLightbox } from './TaxiReceiptLightbox.js';
+import {
+  computeOilChangeForecast,
+  formatOilChangeEta,
+  type OilChangeForecast,
+} from '../utils/taxiOilChangeForecast.js';
 
 const EXPENSE_CATEGORIES: TaxiExpenseCategory[] = [
   'Maintenance',
@@ -219,6 +224,8 @@ interface TaxiExpensesPanelProps {
   displayMonth: Date;
   latestOdometer?: { date: string; reading: number; deltaKm: number | null } | null;
   settings: TaxiSettings;
+  oilChangeForecast?: OilChangeForecast | null;
+  onJumpToDate?: (dateIso: string) => void;
   onStateChanged: () => Promise<void> | void;
   onUnauthorized?: () => void;
 }
@@ -228,6 +235,8 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
   displayMonth,
   latestOdometer = null,
   settings,
+  oilChangeForecast = null,
+  onJumpToDate,
   onStateChanged,
   onUnauthorized,
 }) => {
@@ -331,32 +340,41 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
     0
   );
 
+  const effectiveForecast =
+    oilChangeForecast ??
+    computeOilChangeForecast({
+      readings: latestOdometer
+        ? [{ date: latestOdometer.date, reading: latestOdometer.reading }]
+        : [],
+      latestOdometer,
+      lastPmsOdometer: settings.lastPmsOdometer,
+      pmsIntervalKm: settings.pmsIntervalKm,
+    });
+
   const pmsStatus = (() => {
-    if (
-      !latestOdometer ||
-      settings.lastPmsOdometer === null ||
-      settings.lastPmsOdometer === undefined ||
-      !settings.pmsIntervalKm
-    ) {
+    if (!effectiveForecast) {
       return null;
     }
-    const nextDueKm = settings.lastPmsOdometer + settings.pmsIntervalKm;
-    const remainingKm = nextDueKm - latestOdometer.reading;
+    const { nextDueKm, remainingKm, tone, estimatedDateIso } = effectiveForecast;
+    const estSuffix =
+      estimatedDateIso && remainingKm > 0
+        ? ` · Est. ${format(parseISO(estimatedDateIso), 'MMM d')}`
+        : '';
     if (remainingKm <= 0) {
       return {
         tone: 'overdue' as const,
         label: `PMS overdue by ${Math.abs(remainingKm).toLocaleString('en-PH')} km`,
       };
     }
-    if (remainingKm <= 500) {
+    if (tone === 'soon') {
       return {
         tone: 'soon' as const,
-        label: `PMS due in ${remainingKm.toLocaleString('en-PH')} km`,
+        label: `PMS due in ${remainingKm.toLocaleString('en-PH')} km${estSuffix}`,
       };
     }
     return {
       tone: 'ok' as const,
-      label: `Next PMS: ${nextDueKm.toLocaleString('en-PH')} km (${remainingKm.toLocaleString('en-PH')} km left)`,
+      label: `Next PMS: ${nextDueKm.toLocaleString('en-PH')} km (${remainingKm.toLocaleString('en-PH')} km left)${estSuffix}`,
     };
   })();
 
@@ -769,6 +787,94 @@ export const TaxiExpensesPanel: React.FC<TaxiExpensesPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Next Oil Change Forecast Card */}
+      {effectiveForecast && (
+        <div
+          className={`p-3 rounded-lg border space-y-2 ${
+            effectiveForecast.tone === 'overdue'
+              ? 'bg-rose-500/[0.06] border-rose-500/35'
+              : effectiveForecast.tone === 'soon'
+              ? 'bg-amber-500/[0.06] border-amber-500/35'
+              : 'bg-zinc-950/80 border-zinc-800/80'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+              <Droplets
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  effectiveForecast.tone === 'overdue'
+                    ? 'text-rose-400'
+                    : effectiveForecast.tone === 'soon'
+                    ? 'text-amber-400'
+                    : 'text-sky-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Next Oil Change</span>
+              <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+                at {effectiveForecast.nextDueKm.toLocaleString('en-PH')} km
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`text-xs font-semibold tabular-nums ${
+                  effectiveForecast.tone === 'overdue'
+                    ? 'text-rose-300'
+                    : effectiveForecast.tone === 'soon'
+                    ? 'text-amber-300'
+                    : 'text-emerald-300'
+                }`}
+              >
+                {formatOilChangeEta(effectiveForecast)}
+              </span>
+              {onJumpToDate && effectiveForecast.estimatedDateIso && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onJumpToDate(
+                      effectiveForecast.remainingKm <= 0
+                        ? format(new Date(), 'yyyy-MM-dd')
+                        : effectiveForecast.estimatedDateIso!
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] font-medium text-zinc-200 transition-colors"
+                >
+                  View on Calendar
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                effectiveForecast.tone === 'overdue'
+                  ? 'bg-rose-500'
+                  : effectiveForecast.tone === 'soon'
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-500'
+              }`}
+              style={{ width: `${effectiveForecast.progressPct}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-400 tabular-nums">
+            <span>
+              Last oil change: {effectiveForecast.lastPmsOdometer.toLocaleString('en-PH')} km
+              {' · '}
+              {effectiveForecast.kmSinceLastPms.toLocaleString('en-PH')} /{' '}
+              {effectiveForecast.pmsIntervalKm.toLocaleString('en-PH')} km (
+              {effectiveForecast.progressPct}%)
+            </span>
+            <span>
+              {effectiveForecast.avgKmPerWeek !== null && effectiveForecast.avgKmPerDay !== null
+                ? `Pace: ~${effectiveForecast.avgKmPerWeek.toLocaleString('en-PH')} km/wk (~${effectiveForecast.avgKmPerDay} km/day)`
+                : 'Log 2+ Wed odometer readings to estimate date'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* PMS & Renewal Dates Settings Drawer */}
       {isEditingService && (
